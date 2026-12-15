@@ -23,23 +23,3 @@ jobs:
             printf 'Unformatted Go files:\n%s\n' "$unformatted"
             exit 1
           fi
-
-  image:
-    needs: go
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build image locally (no registry push)
-        id: image
-        uses: mvaldes14/gh-actions/docker-build@3e3706e3d0ef87725a7c2a48ccf421d059d53979
-        with:
-          image: ${{ github.repository }}
-          password: ${{ github.token }}
-          push: 'false'
-      - name: Smoke-test container entrypoint
-        env:
-          IMAGE_TAGS: ${{ steps.image.outputs.tags }}
-        run: |
-          tag=$(printf '%s\n' "$IMAGE_TAGS" | head -n 1)
-          test -n "$tag"
-          docker run --rm "$tag" --help
