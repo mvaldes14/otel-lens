@@ -1,0 +1,21 @@
+# Synthetic fixture for later graph and shared-component tests. Not validated by a Collector.
+receivers:
+  otlp/ingest:
+    protocols:
+      grpc: {}
+processors:
+  memory_limiter: {}
+  batch: {}
+exporters:
+  otlp/backend:
+    endpoint: backend.example.invalid:4317
+service:
+  pipelines:
+    traces/primary:
+      receivers: [otlp/ingest]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/backend]
+    metrics/ops:
+      receivers: [otlp/ingest]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/backend]

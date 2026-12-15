@@ -1,0 +1,3 @@
+# Local test coverage produced by the shared Go CI action.
+coverage.out
+.build/
