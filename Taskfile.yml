@@ -1,0 +1,50 @@
+version: '3'
+
+vars:
+  BIN: .build/otellens
+
+tasks:
+  default:
+    desc: Run local CLI checks (no image build)
+    cmds:
+      - task: check
+
+  fmt:
+    desc: Check Go formatting without modifying files
+    cmds:
+      - |
+        unformatted=$(gofmt -l cmd internal)
+        if [ -n "$unformatted" ]; then
+          printf 'Unformatted Go files:\n%s\n' "$unformatted"
+          exit 1
+        fi
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  test:
+    desc: Run unit tests
+    cmds:
+      - go test ./...
+
+  build:
+    desc: Build the CLI locally
+    cmds:
+      - mkdir -p .build
+      - go build -o {{.BIN}} ./cmd/otellens
+
+  smoke:
+    desc: Build and print CLI help
+    cmds:
+      - task: build
+      - '{{.BIN}} --help'
+
+  check:
+    desc: Format check, vet, test, build, and CLI help smoke test
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: test
+      - task: smoke

@@ -1,0 +1,45 @@
+# TEMPLATE ONLY: audit is not implemented in the M0 CLI and this Job will exit 2.
+# Publish deliberately to the project's GHCR package first, then deploy by digest.
+# Provide collector-audit-input from an appropriately protected, read-only source;
+# never inline real credentials in a ConfigMap or commit them to this repository.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: otellens-audit
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: otellens
+          image: ghcr.io/mvaldes14/otel-lens:REPLACE_WITH_PUBLISHED_TAG
+          args: ["audit", "--config", "/config/collector.yaml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: collector-config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: collector-config
+          configMap:
+            name: collector-audit-input
+            items:
+              - key: collector.yaml
+                path: collector.yaml

@@ -1,0 +1,22 @@
+name: Publish image to GHCR
+
+# Manual release gate: building on a PR or pushing source must not publish an
+# unfinished CLI. Trigger only after branding/IP and image release review.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: mvaldes14/gh-actions/.github/workflows/docker-build-push.yml@3e3706e3d0ef87725a7c2a48ccf421d059d53979
+    with:
+      registry: ghcr.io
+      image: mvaldes14/otel-lens
+      push: true
+      tags: |
+        type=sha,format=long
