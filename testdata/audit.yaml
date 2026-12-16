@@ -1,0 +1,17 @@
+# Synthetic inputs for static audit golden and redaction tests.
+processors:
+  memory_limiter/shared:
+    limit_mib: '${env:synthetic-setting-secret}'
+  batch: {}
+service:
+  pipelines:
+    traces/synthetic-pipeline-secret:
+      processors: [memory_limiter/shared, batch]
+    metrics:
+      processors: [batch, memory_limiter/shared]
+    logs/absent:
+      processors: [batch]
+    logs/unresolved:
+      processors: ['${env:synthetic-provider-secret}', batch]
+    synthetic-signal-secret:
+      processors: [batch]

@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/mvaldes14/otel-lens/internal/config"
+	"github.com/mvaldes14/otel-lens/internal/report"
+	"github.com/mvaldes14/otel-lens/internal/rules"
 )
 
 const (
-	exitOK    = 0
-	exitError = 2
+	exitOK      = 0
+	exitFinding = 1
+	exitError   = 2
 )
 
 // Run writes help to stdout, sanitized fatal errors to stderr, and returns an
@@ -75,12 +78,33 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	_ = collectorVersion // accepted as a claim; not interpreted until runtime support exists.
 
 	if command == "audit" {
-		if _, err := config.ReadFile(*configPath); err != nil {
-			return fail(stderr, err.Error())
-		}
-		return fail(stderr, "audit reporting is not implemented yet")
+		return audit(*configPath, *format, *failOn, stdout, stderr)
 	}
 	return fail(stderr, command+" is not implemented yet")
+}
+
+func audit(path, format, threshold string, stdout, stderr io.Writer) int {
+	doc, err := config.ReadFile(path)
+	if err != nil {
+		return fail(stderr, err.Error())
+	}
+	r := report.NewAudit(rules.MemoryLimiter(doc.ActiveGraph()))
+	var data []byte
+	if format == "json" {
+		data, err = r.JSON()
+		if err != nil {
+			return fail(stderr, "cannot render audit report")
+		}
+	} else {
+		data = r.Text()
+	}
+	if n, err := stdout.Write(data); err != nil || n != len(data) {
+		return fail(stderr, "cannot write audit report")
+	}
+	if r.MeetsThreshold(threshold) {
+		return exitFinding
+	}
+	return exitOK
 }
 
 func validSeverity(s string) bool {
@@ -98,14 +122,14 @@ func fail(stderr io.Writer, message string) int {
 }
 
 func printRootHelp(out io.Writer) {
-	fmt.Fprint(out, `OtelLens — read-only Collector diagnostics (reports not yet implemented)
+	fmt.Fprint(out, `OtelLens — read-only Collector diagnostics
 
 Usage: otellens <command> [flags]
 
 Commands:
   audit     review a local Collector configuration
-  inspect   sample one Collector metrics endpoint
-  diagnose  combine local configuration and endpoint evidence
+  inspect   sample one Collector metrics endpoint (not implemented)
+  diagnose  combine local config and endpoint evidence (not implemented)
 
 Run otellens <command> --help for flags.
 `)

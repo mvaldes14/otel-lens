@@ -53,6 +53,7 @@ type ActivePipeline struct {
 	ID, Signal                       string
 	Receivers, Processors, Exporters []Reference
 	WiringGaps                       []Gap
+	ProcessorListGaps                []Gap // unresolved wiring affecting the processors list
 }
 
 type ReferenceScope string
@@ -104,6 +105,7 @@ func (d *Document) ActiveGraph() Graph {
 	}
 
 	pipelineGaps := make(map[string][]Gap)
+	processorListGaps := make(map[string][]Gap)
 	for _, gap := range d.gaps {
 		path := gap.path
 		switch {
@@ -124,6 +126,9 @@ func (d *Document) ActiveGraph() Graph {
 				g.PipelineInventoryGaps = append(g.PipelineInventoryGaps, gap.Gap)
 			case path[1] == "pipelines":
 				pipelineGaps[path[2]] = append(pipelineGaps[path[2]], gap.Gap)
+				if len(path) == 3 || path[3] == "processors" {
+					processorListGaps[path[2]] = append(processorListGaps[path[2]], gap.Gap)
+				}
 			}
 		default:
 			kind := ComponentKind(path[0])
@@ -197,6 +202,7 @@ func (d *Document) ActiveGraph() Graph {
 			ID: p.ID, Signal: signal,
 			Receivers: bind(p.Receivers, Receiver), Processors: bind(p.Processors, Processor),
 			Exporters: bind(p.Exporters, Exporter), WiringGaps: pipelineGaps[p.ID],
+			ProcessorListGaps: processorListGaps[p.ID],
 		})
 	}
 	g.ServiceExtensions = bind(d.ServiceExtensions, Extension)

@@ -1,0 +1,30 @@
+OtelLens audit — static checks only; not Collector validation
+Coverage: 2 evaluated | 0 unknown | 0 not applicable
+  CFG001: finding (2 unknown targets)
+  CFG002: finding (2 unknown targets)
+
+Pipeline logs#1
+  CFG001 finding: no memory_limiter in the processor list
+    info: Pipeline has no configured memory limiter to apply backpressure under memory pressure.
+    Next: Consider adding a memory_limiter as the first processor and sizing it for the Collector's memory budget.
+    Reference: https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices
+  CFG002 not_applicable: no memory_limiter to order
+
+Pipeline logs#2
+  CFG001 unknown: processor wiring is unresolved
+  CFG002 unknown: processor wiring is unresolved
+
+Pipeline metrics#1
+  CFG001 pass: processor list contains a memory_limiter (processor 2)
+  CFG002 finding: another processor precedes the first memory_limiter (processor 2)
+    info: Earlier processors can consume resources before the memory limiter applies backpressure.
+    Next: Consider moving the first memory_limiter to the start of the processor list.
+    Reference: https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices
+
+Pipeline other#1
+  CFG001 unknown: memory limiter applicability is unverified for this signal
+  CFG002 unknown: memory limiter applicability is unverified for this signal
+
+Pipeline traces#1
+  CFG001 pass: processor list contains a memory_limiter (processor 1)
+  CFG002 pass: first processor is a memory_limiter (processor 1)
