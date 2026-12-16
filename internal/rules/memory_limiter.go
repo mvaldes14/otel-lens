@@ -1,0 +1,118 @@
+// Package rules evaluates Collector configuration evidence without validating
+// Collector settings or inferring runtime behavior.
+package rules
+
+import (
+	"strings"
+
+	"github.com/mvaldes14/otel-lens/internal/config"
+)
+
+type Outcome string
+
+const (
+	Pass          Outcome = "pass"
+	Finding       Outcome = "finding"
+	Unknown       Outcome = "unknown"
+	NotApplicable Outcome = "not_applicable"
+)
+
+type ID string
+
+const (
+	MissingMemoryLimiter ID = "CFG001"
+	MemoryLimiterOrder   ID = "CFG002"
+)
+
+type Info struct {
+	Title, Severity, Impact, Recommendation, Reference string
+}
+
+func (id ID) Info() Info {
+	const reference = "https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices"
+	switch id {
+	case MissingMemoryLimiter:
+		return Info{"Missing memory limiter", "info", "Pipeline has no configured memory limiter to apply backpressure under memory pressure.", "Consider adding a memory_limiter as the first processor and sizing it for the Collector's memory budget.", reference}
+	case MemoryLimiterOrder:
+		return Info{"Memory limiter ordering", "info", "Earlier processors can consume resources before the memory limiter applies backpressure.", "Consider moving the first memory_limiter to the start of the processor list.", reference}
+	default:
+		return Info{}
+	}
+}
+
+// Result is a value snapshot of one rule on one target. PipelineID is an
+// untrusted structural identifier, not safe to print. Empty means inventory
+// scope. Position is the observed one-based position, or zero if unobserved.
+// Reason contains only rule-owned text, never config strings or settings.
+type Result struct {
+	Rule       ID
+	PipelineID string
+	Outcome    Outcome
+	Position   int
+	Reason     string
+}
+
+// MemoryLimiter checks structural presence and position, not limiter settings.
+// These advisories apply to traces, metrics and logs. Other signals are unknown
+// until reviewed. A declaration alone does not activate a limiter.
+func MemoryLimiter(g config.Graph) []Result {
+	results := make([]Result, 0, 2*len(g.Pipelines)+2)
+	appendPair := func(pipeline string, outcome Outcome, reason string) {
+		results = append(results,
+			Result{Rule: MissingMemoryLimiter, PipelineID: pipeline, Outcome: outcome, Reason: reason},
+			Result{Rule: MemoryLimiterOrder, PipelineID: pipeline, Outcome: outcome, Reason: reason},
+		)
+	}
+	if len(g.PipelineInventoryGaps) != 0 {
+		appendPair("", Unknown, "active pipeline inventory is unresolved")
+	} else if len(g.Pipelines) == 0 {
+		appendPair("", NotApplicable, "no active pipelines")
+	}
+	for _, p := range g.Pipelines {
+		switch p.Signal {
+		case "traces", "metrics", "logs":
+		default:
+			appendPair(p.ID, Unknown, "memory limiter applicability is unverified for this signal")
+			continue
+		}
+		if len(g.PipelineInventoryGaps) != 0 || len(p.ProcessorListGaps) != 0 {
+			appendPair(p.ID, Unknown, "processor wiring is unresolved")
+			continue
+		}
+		position, complete := firstLimiter(p.Processors)
+		if !complete {
+			appendPair(p.ID, Unknown, "a processor reference is unresolved or lacks a matching declaration")
+			continue
+		}
+		if position == 0 {
+			results = append(results,
+				Result{Rule: MissingMemoryLimiter, PipelineID: p.ID, Outcome: Finding, Reason: "no memory_limiter in the processor list"},
+				Result{Rule: MemoryLimiterOrder, PipelineID: p.ID, Outcome: NotApplicable, Reason: "no memory_limiter to order"},
+			)
+			continue
+		}
+		order := Result{Rule: MemoryLimiterOrder, PipelineID: p.ID, Outcome: Pass, Position: position, Reason: "first processor is a memory_limiter"}
+		if position > 1 {
+			order.Outcome = Finding
+			order.Reason = "another processor precedes the first memory_limiter"
+		}
+		results = append(results,
+			Result{Rule: MissingMemoryLimiter, PipelineID: p.ID, Outcome: Pass, Position: position, Reason: "processor list contains a memory_limiter"},
+			order,
+		)
+	}
+	return results
+}
+
+func firstLimiter(refs []config.Reference) (position int, complete bool) {
+	for i, ref := range refs {
+		if ref.Status != config.ReferenceMatched {
+			return 0, false
+		}
+		kind, _, _ := strings.Cut(ref.ID, "/")
+		if position == 0 && kind == "memory_limiter" {
+			position = i + 1
+		}
+	}
+	return position, true
+}

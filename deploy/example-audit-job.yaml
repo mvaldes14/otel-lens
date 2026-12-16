@@ -1,4 +1,4 @@
-# TEMPLATE ONLY: audit is not implemented in the M0 CLI and this Job will exit 2.
+# TEMPLATE ONLY: replace the image placeholder with a digest that supports audit.
 # Publish deliberately to the project's GHCR package first, then deploy by digest.
 # Provide collector-audit-input from an appropriately protected, read-only source;
 # never inline real credentials in a ConfigMap or commit them to this repository.

@@ -66,6 +66,4 @@ wiring remain outside coverage. The graph does not assume defaults or execute
 Collector validation.
 
 Fatal audit input errors are sanitized stderr-only messages (exit 2), also in
-JSON mode. No settings, paths or parser diagnostics are printed. Audit rule
-evaluation and reporting are follow-up work; parse or graph success does not
-yet produce a success report or imply Collector validity.
+JSON mode. No settings, paths or parser diagnostics are printed. A successful parse supplies structural evidence for [static audit checks](../../README.md); it does not imply Collector validity.

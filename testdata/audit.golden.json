@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "command": "audit",
+  "coverage": {
+    "evaluated": 2,
+    "unknown": 0,
+    "not_applicable": 0
+  },
+  "rules": [
+    {
+      "rule": "CFG001",
+      "outcome": "finding",
+      "unknown_targets": 2
+    },
+    {
+      "rule": "CFG002",
+      "outcome": "finding",
+      "unknown_targets": 2
+    }
+  ],
+  "pipelines": [
+    {
+      "label": "logs#1",
+      "checks": [
+        {
+          "rule": "CFG001",
+          "outcome": "finding",
+          "reason": "no memory_limiter in the processor list",
+          "config_path": "service.pipelines.*.processors",
+          "finding": {
+            "title": "Missing memory limiter",
+            "severity": "info",
+            "impact": "Pipeline has no configured memory limiter to apply backpressure under memory pressure.",
+            "confidence": "structural observation",
+            "recommendation": "Consider adding a memory_limiter as the first processor and sizing it for the Collector's memory budget.",
+            "reference": "https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices"
+          }
+        },
+        {
+          "rule": "CFG002",
+          "outcome": "not_applicable",
+          "reason": "no memory_limiter to order",
+          "config_path": "service.pipelines.*.processors"
+        }
+      ]
+    },
+    {
+      "label": "logs#2",
+      "checks": [
+        {
+          "rule": "CFG001",
+          "outcome": "unknown",
+          "reason": "processor wiring is unresolved",
+          "config_path": "service.pipelines.*.processors"
+        },
+        {
+          "rule": "CFG002",
+          "outcome": "unknown",
+          "reason": "processor wiring is unresolved",
+          "config_path": "service.pipelines.*.processors"
+        }
+      ]
+    },
+    {
+      "label": "metrics#1",
+      "checks": [
+        {
+          "rule": "CFG001",
+          "outcome": "pass",
+          "reason": "processor list contains a memory_limiter",
+          "config_path": "service.pipelines.*.processors",
+          "processor_position": 2
+        },
+        {
+          "rule": "CFG002",
+          "outcome": "finding",
+          "reason": "another processor precedes the first memory_limiter",
+          "config_path": "service.pipelines.*.processors",
+          "processor_position": 2,
+          "finding": {
+            "title": "Memory limiter ordering",
+            "severity": "info",
+            "impact": "Earlier processors can consume resources before the memory limiter applies backpressure.",
+            "confidence": "structural observation",
+            "recommendation": "Consider moving the first memory_limiter to the start of the processor list.",
+            "reference": "https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices"
+          }
+        }
+      ]
+    },
+    {
+      "label": "other#1",
+      "checks": [
+        {
+          "rule": "CFG001",
+          "outcome": "unknown",
+          "reason": "memory limiter applicability is unverified for this signal",
+          "config_path": "service.pipelines.*.processors"
+        },
+        {
+          "rule": "CFG002",
+          "outcome": "unknown",
+          "reason": "memory limiter applicability is unverified for this signal",
+          "config_path": "service.pipelines.*.processors"
+        }
+      ]
+    },
+    {
+      "label": "traces#1",
+      "checks": [
+        {
+          "rule": "CFG001",
+          "outcome": "pass",
+          "reason": "processor list contains a memory_limiter",
+          "config_path": "service.pipelines.*.processors",
+          "processor_position": 1
+        },
+        {
+          "rule": "CFG002",
+          "outcome": "pass",
+          "reason": "first processor is a memory_limiter",
+          "config_path": "service.pipelines.*.processors",
+          "processor_position": 1
+        }
+      ]
+    }
+  ],
+  "shared": []
+}

@@ -34,8 +34,6 @@ func TestRunDoesNotReportUnimplementedWorkflowsAsSuccess(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"audit", []string{"audit", "--config", "../../testdata/collector.yaml"}},
-		{"audit json", []string{"audit", "--config", "../../testdata/collector.yaml", "--format", "json", "--fail-on", "warning"}},
 		{"inspect", []string{"inspect", "--endpoint", "http://localhost:8888/metrics"}},
 		{"diagnose", []string{"diagnose", "--config", "collector.yaml", "--endpoint", "https://localhost:8888/metrics", "--duration", "30s", "--interval", "5s", "--timeout", "10s", "--collector-version", "v0.0.0"}},
 	}
@@ -49,6 +47,54 @@ func TestRunDoesNotReportUnimplementedWorkflowsAsSuccess(t *testing.T) {
 				t.Fatalf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
 			}
 		})
+	}
+}
+
+func TestAuditGoldenAndGate(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		want, err := os.ReadFile("../../testdata/audit.golden." + format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			threshold string
+			exit      int
+		}{{"", 0}, {"info", 1}, {"warning", 0}, {"critical", 0}} {
+			t.Run(format+"/"+tc.threshold, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				path := filepath.Join(t.TempDir(), "synthetic-path-secret.yaml")
+				data, err := os.ReadFile("../../testdata/audit.yaml")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				code := Run([]string{"audit", "--config", path, "--format", format, "--fail-on", tc.threshold}, &stdout, &stderr)
+				if code != tc.exit || stderr.Len() != 0 {
+					t.Fatalf("exit = %d, want %d; stderr = %q", code, tc.exit, stderr.String())
+				}
+				if strings.Contains(stdout.String(), "secret") || strings.Contains(stdout.String(), "memory_limiter/shared") {
+					t.Fatal("audit output leaked raw configuration")
+				}
+				if !bytes.Equal(stdout.Bytes(), want) {
+					t.Errorf("report differs from golden:\n%s", stdout.Bytes())
+				}
+			})
+		}
+	}
+}
+
+func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unresolved.yaml")
+	if err := os.WriteFile(path, []byte("service: {pipelines: '${file:private}'}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"audit", "--config", path, "--fail-on", "info"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "2 unknown") ||
+		!strings.Contains(stdout.String(), "Shared (pipeline inventory)") || strings.Contains(stdout.String(), "private") {
+		t.Errorf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 	}
 }
 
