@@ -65,5 +65,22 @@ coverage; arbitrary component fields, storage references and distribution
 wiring remain outside coverage. The graph does not assume defaults or execute
 Collector validation.
 
+## OTLP TLS evidence (DO-954)
+
+Only upstream `otlp` and `otlphttp` declarations project `tls.insecure` and
+`tls.insecure_skip_verify` as literal booleans. Omission is distinct from
+false; YAML strings and numbers are not coerced. A CA file or PEM is reduced
+to presence only. Unresolved TLS wiring or settings make this evidence unknown.
+No endpoint, certificate material, or file path is retained in the projection.
+
+Source spot check (not a Collector compatibility claim): v0.128.0
+[`configtls`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/config/configtls/configtls.go)
+returns no custom TLS config for `insecure: true` without a CA. With that
+result, [`configgrpc`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/config/configgrpc/configgrpc.go)
+still uses TLS for `https://`, and [`confighttp`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/config/confighttp/confighttp.go)
+leaves the HTTP transport's default TLS behavior in place. Do not equate
+`insecure: true` with cleartext for every exporter and endpoint. The graph
+projection does not yet make a transport determination or emit CFG004.
+
 Fatal audit input errors are sanitized stderr-only messages (exit 2), also in
 JSON mode. No settings, paths or parser diagnostics are printed. A successful parse supplies structural evidence for [static audit checks](../../README.md); it does not imply Collector validity.

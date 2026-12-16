@@ -25,6 +25,7 @@ type Component struct {
 	ID                  string
 	SettingsGaps        []Gap
 	ExtensionReferences []Reference // supported explicit settings; does not activate extensions
+	ClientTLS           *ClientTLS  // allowlisted OTLP client settings only
 }
 
 type ReferenceStatus string
@@ -106,6 +107,7 @@ func (d *Document) ActiveGraph() Graph {
 
 	pipelineGaps := make(map[string][]Gap)
 	processorListGaps := make(map[string][]Gap)
+	tlsGaps := make(map[*Component]bool)
 	for _, gap := range d.gaps {
 		path := gap.path
 		switch {
@@ -139,6 +141,9 @@ func (d *Document) ActiveGraph() Graph {
 				}
 			} else if c := definitions[key{kind, path[1]}]; c != nil {
 				c.SettingsGaps = append(c.SettingsGaps, gap.Gap)
+				if kind == Exporter && (len(path) == 2 || path[2] == "tls") {
+					tlsGaps[c] = true
+				}
 			}
 		}
 	}
@@ -206,16 +211,18 @@ func (d *Document) ActiveGraph() Graph {
 		})
 	}
 	g.ServiceExtensions = bind(d.ServiceExtensions, Extension)
-	// The Collector configuration auth example wires an OTLP gRPC exporter
-	// via auth.authenticator. Do not generalize by setting name or to custom
-	// components. A configured reference is evidence even on an inactive exporter.
 	if exporters := literalField(d.root, "exporters"); exporters != nil {
 		_ = fields(exporters, func(id string, settings *yaml.Node) error {
 			componentType, _, _ := strings.Cut(id, "/")
+			c := definitions[key{Exporter, id}]
+			if componentType == "otlp" || componentType == "otlphttp" {
+				c.ClientTLS = projectClientTLS(settings, tlsGaps[c] || len(g.DeclarationGaps[Exporter]) != 0)
+			}
 			if componentType != "otlp" {
 				return nil
 			}
-			c := definitions[key{Exporter, id}]
+			// Only OTLP gRPC auth references are supported. A configured
+			// reference is evidence even on an inactive exporter.
 			auth := literalField(settings, "auth")
 			var authenticator *yaml.Node
 			if auth != nil && (opaque(auth) || (auth.Kind != yaml.MappingNode && auth.Tag != "!!null")) {
