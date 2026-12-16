@@ -9,7 +9,8 @@ import (
 func StaticAudit(g config.Graph) []Result {
 	results := MemoryLimiter(g)
 	results = append(results, unusedComponents(g)...)
-	return append(results, exporterTLS(g)...)
+	results = append(results, exporterTLS(g)...)
+	return append(results, evaluateExporters(g, SendingQueueDisabled, queueOutcome)...)
 }
 
 func unusedComponents(g config.Graph) []Result {
@@ -58,13 +59,17 @@ func unusedComponents(g config.Graph) []Result {
 }
 
 func exporterTLS(g config.Graph) []Result {
+	return evaluateExporters(g, InsecureExporterTLS, tlsOutcome)
+}
+
+func evaluateExporters(g config.Graph, rule ID, evaluate func(*config.Component, string) Result) []Result {
 	var results []Result
 	// One exporter and one observed condition are one item of evidence, even
 	// if several pipeline references reach it. Distinct signal overrides can
 	// still produce different outcomes for the same exporter.
 	seen := make(map[Result]int)
 	if len(g.PipelineInventoryGaps) != 0 {
-		results = append(results, Result{Rule: InsecureExporterTLS, Outcome: Unknown, Reason: "active exporter inventory is unresolved"})
+		results = append(results, Result{Rule: rule, Outcome: Unknown, Reason: "active exporter inventory is unresolved"})
 	}
 	for _, p := range g.Pipelines {
 		uncertain := len(g.PipelineInventoryGaps) != 0 || len(p.ExporterListGaps) != 0
@@ -78,7 +83,7 @@ func exporterTLS(g config.Graph) []Result {
 				if c.Kind != config.Exporter {
 					continue // connectors are not network exporters in this check
 				}
-				r := tlsOutcome(c, p.Signal)
+				r := evaluate(c, p.Signal)
 				if i, exists := seen[r]; exists {
 					if results[i].PipelineID != p.ID {
 						results[i].PipelineID = ""
@@ -92,12 +97,12 @@ func exporterTLS(g config.Graph) []Result {
 			}
 		}
 		if uncertain {
-			results = append(results, Result{Rule: InsecureExporterTLS, PipelineID: p.ID, Outcome: Unknown,
+			results = append(results, Result{Rule: rule, PipelineID: p.ID, Outcome: Unknown,
 				ConfigPath: "service.pipelines.*.exporters", Reason: "an exporter reference or its wiring is unresolved"})
 		}
 	}
 	if len(results) == 0 {
-		results = append(results, Result{Rule: InsecureExporterTLS, Outcome: NotApplicable, Reason: "no active exporter references"})
+		results = append(results, Result{Rule: rule, Outcome: NotApplicable, Reason: "no active exporter references"})
 	}
 	return results
 }

@@ -24,6 +24,7 @@ const (
 	MemoryLimiterOrder   ID = "CFG002"
 	UnusedComponent      ID = "CFG003"
 	InsecureExporterTLS  ID = "CFG004"
+	SendingQueueDisabled ID = "CFG005"
 )
 
 type Info struct {
@@ -41,6 +42,8 @@ func (id ID) Info() Info {
 		return Info{"Unreferenced component", "info", "No reference to the declaration was found in the supported configuration subset.", "Review whether the unreferenced declaration can be removed.", "https://opentelemetry.io/docs/collector/configuration/#service"}
 	case InsecureExporterTLS:
 		return Info{"Insecure exporter transport", "warning", "The configured transport can expose telemetry or fail to authenticate the destination.", "Use TLS with server verification and the intended trust roots.", "https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side"}
+	case SendingQueueDisabled:
+		return Info{"Sending queue explicitly disabled", "info", "Disabling the sending queue can reduce buffering during downstream slowdowns; configuration does not show delivery loss.", "Review buffering, latency, and resource requirements before enabling the sending queue.", "https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/exporterhelper/README.md#configuration"}
 	default:
 		return Info{}
 	}

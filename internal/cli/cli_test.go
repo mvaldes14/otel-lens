@@ -113,6 +113,27 @@ func TestAuditTransportGoldenAndWarningGate(t *testing.T) {
 	}
 }
 
+func TestAuditSendingQueueGate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.yaml")
+	if err := os.WriteFile(path, []byte(`
+processors: {memory_limiter: {}}
+exporters: {otlp: {sending_queue: {enabled: false}}}
+service: {pipelines: {traces: {processors: [memory_limiter], exporters: [otlp]}}}
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		threshold string
+		exit      int
+	}{{"", 0}, {"info", 1}, {"warning", 0}} {
+		var stdout, stderr bytes.Buffer
+		code := Run([]string{"audit", "--config", path, "--fail-on", tc.threshold}, &stdout, &stderr)
+		if code != tc.exit || stderr.Len() != 0 || !strings.Contains(stdout.String(), "CFG005 finding [exporter#1]") {
+			t.Errorf("threshold %q: exit=%d, stdout=%q, stderr=%q", tc.threshold, code, stdout.String(), stderr.String())
+		}
+	}
+}
+
 func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "unresolved.yaml")
 	if err := os.WriteFile(path, []byte("service: {pipelines: '${file:private}'}"), 0600); err != nil {
@@ -135,8 +156,8 @@ func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Coverage counts rules, not YAML expressions. One opaque inventory
-	// prevents both limiter checks, reference proof, and exporter evaluation.
-	want := [...]string{"CFG001", "CFG002", "CFG003", "CFG004"}
+	// prevents both limiter checks, reference proof, and both exporter checks.
+	want := [...]string{"CFG001", "CFG002", "CFG003", "CFG004", "CFG005"}
 	if audit.Coverage.Unknown != len(want) || len(audit.Rules) != len(want) || len(audit.Shared) != len(want) {
 		t.Fatalf("unexpected inventory coverage: %+v", audit)
 	}
