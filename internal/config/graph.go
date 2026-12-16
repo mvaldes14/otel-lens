@@ -24,9 +24,9 @@ type Component struct {
 	Kind                ComponentKind
 	ID                  string
 	SettingsGaps        []Gap
-	ExtensionReferences []Reference // supported explicit settings; does not activate extensions
-	ClientTLS           *ClientTLS  // allowlisted OTLP client settings only
-	SendingQueueEnabled LiteralBool // literal OTLP sending_queue.enabled only; never a default
+	ExtensionReferences []Reference         // supported explicit settings; does not activate extensions
+	ClientTLS           *ClientTLS          // allowlisted OTLP client settings only
+	SendingQueue        SendingQueueSetting // literal OTLP setting, never a default
 }
 
 type ReferenceStatus string
@@ -245,7 +245,7 @@ func (d *Document) ActiveGraph() Graph {
 			if componentType == "otlp" || componentType == "otlphttp" {
 				uncertainDecl := len(g.DeclarationGaps[Exporter]) != 0
 				c.ClientTLS = projectClientTLS(settings, tlsGaps[c] || uncertainDecl)
-				c.SendingQueueEnabled = projectSendingQueueEnabled(settings, queueGaps[c] || uncertainDecl)
+				c.SendingQueue = projectSendingQueue(settings, queueGaps[c] || uncertainDecl)
 				if !uncertainDecl && !endpointGaps[c][""] {
 					c.ClientTLS.projectEndpoints(settings, componentType == "otlp", endpointGaps[c])
 				}
