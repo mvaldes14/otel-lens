@@ -85,6 +85,33 @@ func TestAuditGoldenAndGate(t *testing.T) {
 	}
 }
 
+func TestAuditTransportGoldenAndWarningGate(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		want, err := os.ReadFile("../../testdata/audit-transport.golden." + format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			threshold string
+			exit      int
+		}{{"", 0}, {"warning", 1}, {"critical", 0}} {
+			t.Run(format+"/"+tc.threshold, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := Run([]string{"audit", "--config", "../../testdata/audit-transport.yaml", "--format", format, "--fail-on", tc.threshold}, &stdout, &stderr)
+				if code != tc.exit || stderr.Len() != 0 {
+					t.Fatalf("exit = %d, want %d; stderr = %q", code, tc.exit, stderr.String())
+				}
+				if strings.Contains(stdout.String(), "secret") {
+					t.Fatal("audit output leaked raw configuration")
+				}
+				if !bytes.Equal(stdout.Bytes(), want) {
+					t.Errorf("report differs from golden:\n%s", stdout.Bytes())
+				}
+			})
+		}
+	}
+}
+
 func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "unresolved.yaml")
 	if err := os.WriteFile(path, []byte("service: {pipelines: '${file:private}'}"), 0600); err != nil {
@@ -92,8 +119,8 @@ func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"audit", "--config", path, "--fail-on", "info"}, &stdout, &stderr)
-	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "2 unknown") ||
-		!strings.Contains(stdout.String(), "Shared (pipeline inventory)") || strings.Contains(stdout.String(), "private") {
+	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "4 unknown") ||
+		!strings.Contains(stdout.String(), "Shared (inventory or cross-pipeline evidence)") || strings.Contains(stdout.String(), "private") {
 		t.Errorf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 	}
 }

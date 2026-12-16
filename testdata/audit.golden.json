@@ -2,9 +2,9 @@
   "schema_version": 1,
   "command": "audit",
   "coverage": {
-    "evaluated": 2,
+    "evaluated": 3,
     "unknown": 0,
-    "not_applicable": 0
+    "not_applicable": 1
   },
   "rules": [
     {
@@ -16,6 +16,16 @@
       "rule": "CFG002",
       "outcome": "finding",
       "unknown_targets": 2
+    },
+    {
+      "rule": "CFG003",
+      "outcome": "pass",
+      "unknown_targets": 0
+    },
+    {
+      "rule": "CFG004",
+      "outcome": "not_applicable",
+      "unknown_targets": 0
     }
   ],
   "pipelines": [
@@ -125,5 +135,25 @@
       ]
     }
   ],
-  "shared": []
+  "shared": [
+    {
+      "rule": "CFG003",
+      "outcome": "pass",
+      "component": "processor#1",
+      "reason": "a supported explicit reference was observed",
+      "config_path": "processors.*"
+    },
+    {
+      "rule": "CFG003",
+      "outcome": "pass",
+      "component": "processor#2",
+      "reason": "a supported explicit reference was observed",
+      "config_path": "processors.*"
+    },
+    {
+      "rule": "CFG004",
+      "outcome": "not_applicable",
+      "reason": "no active exporter references"
+    }
+  ]
 }

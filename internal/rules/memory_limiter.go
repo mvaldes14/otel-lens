@@ -22,6 +22,8 @@ type ID string
 const (
 	MissingMemoryLimiter ID = "CFG001"
 	MemoryLimiterOrder   ID = "CFG002"
+	UnusedComponent      ID = "CFG003"
+	InsecureExporterTLS  ID = "CFG004"
 )
 
 type Info struct {
@@ -35,6 +37,10 @@ func (id ID) Info() Info {
 		return Info{"Missing memory limiter", "info", "Pipeline has no configured memory limiter to apply backpressure under memory pressure.", "Consider adding a memory_limiter as the first processor and sizing it for the Collector's memory budget.", reference}
 	case MemoryLimiterOrder:
 		return Info{"Memory limiter ordering", "info", "Earlier processors can consume resources before the memory limiter applies backpressure.", "Consider moving the first memory_limiter to the start of the processor list.", reference}
+	case UnusedComponent:
+		return Info{"Unreferenced component", "info", "No reference to the declaration was found in the supported configuration subset.", "Review whether the unreferenced declaration can be removed.", "https://opentelemetry.io/docs/collector/configuration/#service"}
+	case InsecureExporterTLS:
+		return Info{"Insecure exporter transport", "warning", "The configured transport can expose telemetry or fail to authenticate the destination.", "Use TLS with server verification and the intended trust roots.", "https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side"}
 	default:
 		return Info{}
 	}
@@ -43,13 +49,17 @@ func (id ID) Info() Info {
 // Result is a value snapshot of one rule on one target. PipelineID is an
 // untrusted structural identifier, not safe to print. Empty means inventory
 // scope. Position is the observed one-based position, or zero if unobserved.
-// Reason contains only rule-owned text, never config strings or settings.
+// ComponentID is also untrusted. Reason and ConfigPath are rule-owned text,
+// never config strings or settings. ConfigPath is an allowlisted wildcard path.
 type Result struct {
-	Rule       ID
-	PipelineID string
-	Outcome    Outcome
-	Position   int
-	Reason     string
+	Rule          ID
+	PipelineID    string
+	ComponentID   string
+	ComponentKind config.ComponentKind
+	Outcome       Outcome
+	Position      int
+	Reason        string
+	ConfigPath    string
 }
 
 // MemoryLimiter checks structural presence and position, not limiter settings.

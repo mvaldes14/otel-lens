@@ -1,7 +1,9 @@
 OtelLens audit — static checks only; not Collector validation
-Coverage: 2 evaluated | 0 unknown | 0 not applicable
+Coverage: 3 evaluated | 0 unknown | 1 not applicable
   CFG001: finding (2 unknown targets)
   CFG002: finding (2 unknown targets)
+  CFG003: pass (0 unknown targets)
+  CFG004: not_applicable (0 unknown targets)
 
 Pipeline logs#1
   CFG001 finding: no memory_limiter in the processor list
@@ -28,3 +30,8 @@ Pipeline other#1
 Pipeline traces#1
   CFG001 pass: processor list contains a memory_limiter (processor 1)
   CFG002 pass: first processor is a memory_limiter (processor 1)
+
+Shared (inventory or cross-pipeline evidence)
+  CFG003 pass [processor#1]: a supported explicit reference was observed
+  CFG003 pass [processor#2]: a supported explicit reference was observed
+  CFG004 not_applicable: no active exporter references
