@@ -12,6 +12,8 @@ func (d *Document) project() error {
 			ids = &d.Processors
 		case "exporters":
 			ids = &d.Exporters
+		case "connectors":
+			ids = &d.Connectors
 		case "extensions":
 			ids = &d.Extensions
 		case "service":

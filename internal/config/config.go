@@ -34,9 +34,9 @@ var (
 // Document contains literal declarations and references, not an active graph.
 // It is internal evidence, not a report. Even identifiers are untrusted.
 type Document struct {
-	Receivers, Processors, Exporters, Extensions []string
-	Pipelines                                    []Pipeline
-	ServiceExtensions                            []string
+	Receivers, Processors, Exporters, Connectors, Extensions []string
+	Pipelines                                                []Pipeline
+	ServiceExtensions                                        []string
 
 	root *yaml.Node // Unknown settings are retained privately, never projected.
 	gaps []scopedGap

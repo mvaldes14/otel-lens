@@ -32,8 +32,7 @@ They are OtelLens input policy, not limits of the Collector.
 ## Evidence, not validation
 
 The parser extracts literal component declarations and ordered pipeline and
-extension references without resolving them into a graph. Unknown settings are
-retained privately without interpretation. Use `Document.CoverageGaps` with a
+extension references. Unknown settings are retained privately without interpretation. Use `Document.CoverageGaps` with a
 YAML path before evaluating a setting: an unresolved ancestor or descendant
 makes the queried subtree incomplete. An unresolved mapping key or include
 directive marks its containing mapping incomplete; unresolved reference items
@@ -47,7 +46,26 @@ as `${https://example.invalid/config}` are unresolved. No custom distribution
 semantics are assumed. Nothing is interpolated, opened as an included file or
 fetched from the network.
 
+## Active graph (DO-952)
+
+`Document.ActiveGraph()` keeps pipeline IDs in YAML order, with their signal
+prefix and each receiver, processor and exporter position. References share
+one declaration per exact `(kind, ID)`; connectors can be referenced on either
+side of a pipeline. The graph keeps unresolved slots, undeclared literal IDs,
+and ambiguous connector/component matches distinct. Read wiring coverage on
+both the pipeline and graph; matched references link to settings coverage on
+the shared declarations. Missing settings evidence does not erase a literal ID.
+
+Reference tracking covers pipeline lists, `service.extensions`, and the
+[OTLP gRPC exporter `auth.authenticator` setting](https://opentelemetry.io/docs/collector/configuration/#authentication).
+The authenticator is a configured reference, not proof that the extension is
+started or compatible. `Unreferenced` means no observed match within this
+scope, not unused. Unresolved or unmatched references limit even explicit
+coverage; arbitrary component fields, storage references and distribution
+wiring remain outside coverage. The graph does not assume defaults or execute
+Collector validation.
+
 Fatal audit input errors are sanitized stderr-only messages (exit 2), also in
-JSON mode. No settings, paths or parser diagnostics are printed. The audit
-report, rule evaluation, and active graph are follow-up work; parse success
-does not yet produce a success report and does not imply Collector validity.
+JSON mode. No settings, paths or parser diagnostics are printed. Audit rule
+evaluation and reporting are follow-up work; parse or graph success does not
+yet produce a success report or imply Collector validity.
