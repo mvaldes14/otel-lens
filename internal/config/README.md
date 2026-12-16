@@ -117,5 +117,19 @@ Missing flags do not imply security; unavailable transport evidence is
 `unknown` when needed to interpret an explicit flag. Shared exporter evidence
 is emitted once for a condition even if multiple pipeline references agree.
 
+## OTLP sending queue evidence (CFG005)
+
+Project only a literal `sending_queue.enabled` boolean on upstream-style
+`otlp` and `otlphttp` exporters. Omission, wrong types, and unresolved queue
+subtrees never select a default. Rules evaluate referenced exporters on logs,
+metrics, and traces; this does not inspect queue data or a running instance.
+
+Scope was checked against the [upstream exporter helper](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/exporterhelper/README.md#configuration)
+and the core `otelcol` 0.128.0 Linux amd64 image
+(`otel/opentelemetry-collector@sha256:13a12b7217ee658d7ca6574ee254bc9be3505cb1773e6a8132612741950101ed`).
+Native `validate` accepted both OTLP exporters with explicit `true`, explicit
+`false`, and omission, and rejected a mapping in place of the boolean. The
+pinned image documents verification, not a runtime version requirement.
+
 Fatal audit input errors are sanitized stderr-only messages (exit 2), also in
 JSON mode. No settings, paths or parser diagnostics are printed. A successful parse supplies structural evidence for [static audit checks](../../README.md); it does not imply Collector validity.

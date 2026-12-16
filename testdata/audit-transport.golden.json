@@ -3,7 +3,7 @@
   "command": "audit",
   "coverage": {
     "evaluated": 4,
-    "unknown": 0,
+    "unknown": 1,
     "not_applicable": 0
   },
   "rules": [
@@ -26,6 +26,11 @@
       "rule": "CFG004",
       "outcome": "finding",
       "unknown_targets": 0
+    },
+    {
+      "rule": "CFG005",
+      "outcome": "unknown",
+      "unknown_targets": 2
     }
   ],
   "pipelines": [
@@ -105,6 +110,13 @@
             "recommendation": "Use TLS with server verification and the intended trust roots.",
             "reference": "https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side"
           }
+        },
+        {
+          "rule": "CFG005",
+          "outcome": "unknown",
+          "component": "exporter#1",
+          "reason": "sending_queue.enabled is omitted; default not evaluated",
+          "config_path": "exporters.*.sending_queue.enabled"
         }
       ]
     }
@@ -182,6 +194,13 @@
         "recommendation": "Use TLS with server verification and the intended trust roots.",
         "reference": "https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side"
       }
+    },
+    {
+      "rule": "CFG005",
+      "outcome": "unknown",
+      "component": "exporter#2",
+      "reason": "sending_queue.enabled is omitted; default not evaluated",
+      "config_path": "exporters.*.sending_queue.enabled"
     }
   ]
 }

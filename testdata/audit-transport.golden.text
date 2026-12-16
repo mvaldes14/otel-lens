@@ -1,9 +1,10 @@
 OtelLens audit — static checks only; not Collector validation
-Coverage: 4 evaluated | 0 unknown | 0 not applicable
+Coverage: 4 evaluated | 1 unknown | 0 not applicable
   CFG001: pass (0 unknown targets)
   CFG002: pass (0 unknown targets)
   CFG003: finding (0 unknown targets)
   CFG004: finding (0 unknown targets)
+  CFG005: unknown (2 unknown targets)
 
 Pipeline logs#1
   CFG001 pass: processor list contains a memory_limiter (processor 1)
@@ -21,6 +22,7 @@ Pipeline traces#1
     warning: The configured transport can expose telemetry or fail to authenticate the destination.
     Next: Use TLS with server verification and the intended trust roots.
     Reference: https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side
+  CFG005 unknown [exporter#1]: sending_queue.enabled is omitted; default not evaluated
 
 Shared (inventory or cross-pipeline evidence)
   CFG003 pass [exporter#1]: a supported explicit reference was observed
@@ -39,3 +41,4 @@ Shared (inventory or cross-pipeline evidence)
     warning: The configured transport can expose telemetry or fail to authenticate the destination.
     Next: Use TLS with server verification and the intended trust roots.
     Reference: https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side
+  CFG005 unknown [exporter#2]: sending_queue.enabled is omitted; default not evaluated

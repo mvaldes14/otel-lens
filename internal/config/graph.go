@@ -24,8 +24,9 @@ type Component struct {
 	Kind                ComponentKind
 	ID                  string
 	SettingsGaps        []Gap
-	ExtensionReferences []Reference // supported explicit settings; does not activate extensions
-	ClientTLS           *ClientTLS  // allowlisted OTLP client settings only
+	ExtensionReferences []Reference         // supported explicit settings; does not activate extensions
+	ClientTLS           *ClientTLS          // allowlisted OTLP client settings only
+	SendingQueue        SendingQueueSetting // literal OTLP setting, never a default
 }
 
 type ReferenceStatus string
@@ -111,6 +112,7 @@ func (d *Document) ActiveGraph() Graph {
 	processorListGaps := make(map[string][]Gap)
 	exporterListGaps := make(map[string][]Gap)
 	tlsGaps := make(map[*Component]bool)
+	queueGaps := make(map[*Component]bool)
 	endpointGaps := make(map[*Component]map[string]bool)
 	for _, gap := range d.gaps {
 		path := gap.path
@@ -156,6 +158,10 @@ func (d *Document) ActiveGraph() Graph {
 					switch field {
 					case "", "tls":
 						tlsGaps[c] = true
+					}
+					switch field {
+					case "", "sending_queue":
+						queueGaps[c] = true
 					}
 					switch field {
 					case "", "endpoint", "traces_endpoint", "metrics_endpoint", "logs_endpoint":
@@ -239,6 +245,7 @@ func (d *Document) ActiveGraph() Graph {
 			if componentType == "otlp" || componentType == "otlphttp" {
 				uncertainDecl := len(g.DeclarationGaps[Exporter]) != 0
 				c.ClientTLS = projectClientTLS(settings, tlsGaps[c] || uncertainDecl)
+				c.SendingQueue = projectSendingQueue(settings, queueGaps[c] || uncertainDecl)
 				if !uncertainDecl && !endpointGaps[c][""] {
 					c.ClientTLS.projectEndpoints(settings, componentType == "otlp", endpointGaps[c])
 				}

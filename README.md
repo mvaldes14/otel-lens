@@ -10,7 +10,7 @@ task check
 
 ## Static audit
 
-Each `audit` run evaluates CFG001–CFG004. CFG003 and CFG004 add checks alongside the existing memory-limiter rules; they do not replace them.
+Each `audit` run evaluates CFG001–CFG005. Exporter and reference checks run alongside the memory-limiter rules.
 
 For logs, metrics, and traces pipelines, CFG001 and CFG002 evaluate the ordered processor references in `service.pipelines` against local declarations. Limiter names such as `memory_limiter/edge` count only when referenced by the pipeline. Other signals and incomplete processor wiring are `unknown`. Limiter settings, runtime activation, and memory budgets are not evaluated.
 
@@ -23,6 +23,7 @@ Both rules follow the [upstream recommendation](https://github.com/open-telemetr
 
 - **CFG003 (`info`): unreferenced declaration.** Reports a finding only in a [reviewed configuration subset](internal/config/README.md#negative-reference-coverage-cfg003) with complete reference coverage. A matched service pipeline, service extension, or supported configured authenticator reference counts as observed. For unreferenced declarations outside that subset, reports `unknown`, not `unused`.
 - **CFG004 (`warning`): explicit insecure OTLP exporter setting.** Distinguishes cleartext gRPC due to `tls.insecure` from disabled certificate verification on a TLS connection. Accounts for endpoint selection, CA overrides, and OTLP/HTTP signal-specific URL overrides. An `http://` OTLP/HTTP URL alone is not flagged by this TLS-flag check. Unsupported or unresolved effective settings remain `unknown`. This check does not connect to the exporter.
+- **CFG005 (`info`): explicit sending queue disable.** On upstream-style `otlp` and `otlphttp` exporters active in logs, metrics, or traces, literal `sending_queue.enabled: false` is advisory and literal `true` passes the check. Omitted, malformed, unresolved, and unsupported settings remain `unknown`. No Collector version flag is needed; this is a YAML check, not a claim about the running queue, delivery, or durability.
 
 Reports use redacted pipeline labels (`traces#1`, `other#1`, etc.) and component labels (`exporter#1`, `processor#2`, etc.). Ordinals are one-based within each signal or component kind, in lexicographic order of the original YAML IDs. No raw IDs, paths to local files, or settings are printed. The `shared` section holds inventory checks and exporter evidence that applies to more than one pipeline. Overall coverage counts rules once: a finding takes precedence over unknown, then pass, then not applicable. Unknown targets remain visible even when another target yields a finding. JSON `schema_version: 1` covers static audit only; no runtime report contract is implied.
 

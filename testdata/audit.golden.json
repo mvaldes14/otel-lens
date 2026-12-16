@@ -2,7 +2,7 @@
   "schema_version": 1,
   "command": "audit",
   "coverage": {
-    "evaluated": 3,
+    "evaluated": 4,
     "unknown": 0,
     "not_applicable": 1
   },
@@ -26,6 +26,11 @@
       "rule": "CFG004",
       "outcome": "not_applicable",
       "unknown_targets": 0
+    },
+    {
+      "rule": "CFG005",
+      "outcome": "finding",
+      "unknown_targets": 1
     }
   ],
   "pipelines": [
@@ -95,6 +100,20 @@
             "recommendation": "Consider moving the first memory_limiter to the start of the processor list.",
             "reference": "https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices"
           }
+        },
+        {
+          "rule": "CFG004",
+          "outcome": "not_applicable",
+          "component": "exporter#3",
+          "reason": "neither insecure TLS flag is explicitly configured",
+          "config_path": "exporters.*.tls"
+        },
+        {
+          "rule": "CFG005",
+          "outcome": "unknown",
+          "component": "exporter#3",
+          "reason": "sending_queue.enabled is omitted; default not evaluated",
+          "config_path": "exporters.*.sending_queue.enabled"
         }
       ]
     },
@@ -131,11 +150,46 @@
           "reason": "first processor is a memory_limiter",
           "config_path": "service.pipelines.*.processors",
           "processor_position": 1
+        },
+        {
+          "rule": "CFG004",
+          "outcome": "not_applicable",
+          "component": "exporter#2",
+          "reason": "neither insecure TLS flag is explicitly configured",
+          "config_path": "exporters.*.tls"
+        },
+        {
+          "rule": "CFG005",
+          "outcome": "pass",
+          "component": "exporter#2",
+          "reason": "sending_queue.enabled is explicitly true in YAML",
+          "config_path": "exporters.*.sending_queue.enabled"
         }
       ]
     }
   ],
   "shared": [
+    {
+      "rule": "CFG003",
+      "outcome": "pass",
+      "component": "exporter#1",
+      "reason": "a supported explicit reference was observed",
+      "config_path": "exporters.*"
+    },
+    {
+      "rule": "CFG003",
+      "outcome": "pass",
+      "component": "exporter#2",
+      "reason": "a supported explicit reference was observed",
+      "config_path": "exporters.*"
+    },
+    {
+      "rule": "CFG003",
+      "outcome": "pass",
+      "component": "exporter#3",
+      "reason": "a supported explicit reference was observed",
+      "config_path": "exporters.*"
+    },
     {
       "rule": "CFG003",
       "outcome": "pass",
@@ -153,7 +207,24 @@
     {
       "rule": "CFG004",
       "outcome": "not_applicable",
-      "reason": "no active exporter references"
+      "component": "exporter#1",
+      "reason": "neither insecure TLS flag is explicitly configured",
+      "config_path": "exporters.*.tls"
+    },
+    {
+      "rule": "CFG005",
+      "outcome": "finding",
+      "component": "exporter#1",
+      "reason": "sending_queue.enabled is explicitly false in YAML",
+      "config_path": "exporters.*.sending_queue.enabled",
+      "finding": {
+        "title": "Sending queue explicitly disabled",
+        "severity": "info",
+        "impact": "Disabling the sending queue can reduce buffering during downstream slowdowns; configuration does not show delivery loss.",
+        "confidence": "structural observation",
+        "recommendation": "Review buffering, latency, and resource requirements before enabling the sending queue.",
+        "reference": "https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/exporterhelper/README.md#configuration"
+      }
     }
   ]
 }
