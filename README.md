@@ -10,7 +10,9 @@ task check
 
 ## Static audit
 
-For logs, metrics, and traces pipelines, audit evaluates the ordered processor references in `service.pipelines` against local declarations. Limiter names such as `memory_limiter/edge` count only when referenced by the pipeline. Other signals and incomplete processor wiring are `unknown`. Limiter settings, runtime activation, and memory budgets are not evaluated.
+Each `audit` run evaluates CFG001–CFG004. CFG003 and CFG004 add checks alongside the existing memory-limiter rules; they do not replace them.
+
+For logs, metrics, and traces pipelines, CFG001 and CFG002 evaluate the ordered processor references in `service.pipelines` against local declarations. Limiter names such as `memory_limiter/edge` count only when referenced by the pipeline. Other signals and incomplete processor wiring are `unknown`. Limiter settings, runtime activation, and memory budgets are not evaluated.
 
 | Rule | Advisory (`info`) | When no limiter is present |
 | --- | --- | --- |

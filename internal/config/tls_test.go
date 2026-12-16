@@ -49,6 +49,18 @@ service:
 	}
 }
 
+func TestClientTLSEndpointsWithoutCoverageGaps(t *testing.T) {
+	g := parseTLSGraph(t, `
+exporters:
+  otlphttp: {endpoint: 'https://local.invalid', logs_endpoint: 'http://local.invalid/v1/logs'}
+`)
+	// With only literal settings, there is no per-component gap map to allocate.
+	tls := g.Components[0].ClientTLS
+	if tls == nil || tls.EndpointFor("traces") != EndpointHTTPS || tls.EndpointFor("logs") != EndpointPlain {
+		t.Fatalf("literal route projection failed: %+v", tls)
+	}
+}
+
 func parseTLSGraph(t *testing.T, yaml string) Graph {
 	t.Helper()
 	doc, err := Parse(strings.NewReader(yaml))

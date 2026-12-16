@@ -60,6 +60,8 @@ func TestTLSByTransport(t *testing.T) {
 		{"unsupported gRPC target", "otlp", `endpoint: dns:///local.invalid:4317, tls: {insecure: true}`, Unknown, ".tls"},
 		{"HTTP HTTPS skip", "otlphttp", `endpoint: https://local.invalid, tls: {insecure_skip_verify: true}`, Finding, ".insecure_skip_verify"},
 		{"HTTP HTTPS insecure alone", "otlphttp", `endpoint: https://local.invalid, tls: {insecure: true}`, Pass, ".tls"},
+		{"HTTP HTTPS with CA loads skip flag", "otlphttp", `endpoint: https://local.invalid, tls: {insecure: true, insecure_skip_verify: true, ca_file: root.pem}`, Finding, ".insecure_skip_verify"},
+		{"HTTP HTTPS without CA uses default verification", "otlphttp", `endpoint: https://local.invalid, tls: {insecure: true, insecure_skip_verify: true}`, Pass, ".tls"},
 		{"HTTP no TLS", "otlphttp", `endpoint: http://local.invalid, tls: {insecure_skip_verify: true}`, NotApplicable, ".tls"},
 		{"HTTP signal override", "otlphttp", `endpoint: http://local.invalid, logs_endpoint: https://secure.invalid/v1/logs, tls: {insecure_skip_verify: true}`, Finding, ".insecure_skip_verify"},
 		{"HTTP override unresolved", "otlphttp", `endpoint: https://local.invalid, logs_endpoint: '${env:LOGS}', tls: {insecure_skip_verify: true}`, Unknown, ".tls"},

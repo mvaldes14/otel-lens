@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,10 +119,32 @@ func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := Run([]string{"audit", "--config", path, "--fail-on", "info"}, &stdout, &stderr)
-	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "4 unknown") ||
-		!strings.Contains(stdout.String(), "Shared (inventory or cross-pipeline evidence)") || strings.Contains(stdout.String(), "private") {
-		t.Errorf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	code := Run([]string{"audit", "--config", path, "--format", "json", "--fail-on", "info"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || strings.Contains(stdout.String(), "private") {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+	var audit struct {
+		Coverage struct {
+			Unknown int `json:"unknown"`
+		} `json:"coverage"`
+		Rules, Shared []struct {
+			Rule, Outcome string
+		}
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &audit); err != nil {
+		t.Fatal(err)
+	}
+	// Coverage counts rules, not YAML expressions. One opaque inventory
+	// prevents both limiter checks, reference proof, and exporter evaluation.
+	want := [...]string{"CFG001", "CFG002", "CFG003", "CFG004"}
+	if audit.Coverage.Unknown != len(want) || len(audit.Rules) != len(want) || len(audit.Shared) != len(want) {
+		t.Fatalf("unexpected inventory coverage: %+v", audit)
+	}
+	for i, id := range want {
+		if rule, target := audit.Rules[i], audit.Shared[i]; rule.Rule != id || rule.Outcome != "unknown" ||
+			target.Rule != id || target.Outcome != "unknown" {
+			t.Errorf("%s: unexpected rule/target outcomes: %+v / %+v", id, rule, target)
+		}
 	}
 }
 
