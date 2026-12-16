@@ -1,5 +1,5 @@
-// Package cli handles the command-line contract. Analysis is intentionally not
-// implemented here; M0 must not emit a success report for an unevaluated input.
+// Package cli handles the command-line contract and never emits a success
+// report for an unevaluated input.
 package cli
 
 import (
@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/config"
 )
 
 const (
@@ -37,10 +39,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	format := flags.String("format", "text", "report format: text or json")
 	failOn := flags.String("fail-on", "", "optional finding severity gate: info, warning, or critical")
-	var config, endpoint, collectorVersion *string
+	var configPath, endpoint, collectorVersion *string
 	var duration, interval, timeout *time.Duration
 	if command != "inspect" {
-		config = flags.String("config", "", "local Collector YAML file")
+		configPath = flags.String("config", "", "local Collector YAML file")
 	}
 	if command != "audit" {
 		endpoint = flags.String("endpoint", "", "Collector Prometheus metrics URL")
@@ -59,7 +61,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() != 0 || (*format != "text" && *format != "json") || !validSeverity(*failOn) {
 		return fail(stderr, "invalid arguments (use --help)")
 	}
-	if config != nil && strings.TrimSpace(*config) == "" {
+	if configPath != nil && strings.TrimSpace(*configPath) == "" {
 		return fail(stderr, "--config is required")
 	}
 	if endpoint != nil {
@@ -72,6 +74,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	_ = collectorVersion // accepted as a claim; not interpreted until runtime support exists.
 
+	if command == "audit" {
+		if _, err := config.ReadFile(*configPath); err != nil {
+			return fail(stderr, err.Error())
+		}
+		return fail(stderr, "audit reporting is not implemented yet")
+	}
 	return fail(stderr, command+" is not implemented yet")
 }
 
@@ -90,7 +98,7 @@ func fail(stderr io.Writer, message string) int {
 }
 
 func printRootHelp(out io.Writer) {
-	fmt.Fprint(out, `OtelLens — read-only Collector diagnostics (workflows not yet implemented)
+	fmt.Fprint(out, `OtelLens — read-only Collector diagnostics (reports not yet implemented)
 
 Usage: otellens <command> [flags]
 

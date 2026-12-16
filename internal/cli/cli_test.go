@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,8 +34,8 @@ func TestRunDoesNotReportUnimplementedWorkflowsAsSuccess(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"audit", []string{"audit", "--config", "collector.yaml"}},
-		{"audit json", []string{"audit", "--config", "collector.yaml", "--format", "json", "--fail-on", "warning"}},
+		{"audit", []string{"audit", "--config", "../../testdata/collector.yaml"}},
+		{"audit json", []string{"audit", "--config", "../../testdata/collector.yaml", "--format", "json", "--fail-on", "warning"}},
 		{"inspect", []string{"inspect", "--endpoint", "http://localhost:8888/metrics"}},
 		{"diagnose", []string{"diagnose", "--config", "collector.yaml", "--endpoint", "https://localhost:8888/metrics", "--duration", "30s", "--interval", "5s", "--timeout", "10s", "--collector-version", "v0.0.0"}},
 	}
@@ -45,6 +47,37 @@ func TestRunDoesNotReportUnimplementedWorkflowsAsSuccess(t *testing.T) {
 			}
 			if stdout.Len() != 0 || !strings.Contains(stderr.String(), "not implemented yet") {
 				t.Fatalf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestAuditRejectsUnsafeInput(t *testing.T) {
+	const marker = "synthetic-secret"
+	cases := []struct{ name, content, diagnostic string }{
+		{"malformed", "unknown: *" + marker, "malformed YAML"},
+		{"duplicate", "unknown: {" + marker + ": 1, " + marker + ": 2}", "duplicate YAML mapping key"},
+		{"multidocument", "{}\n---\n" + marker, "exactly one YAML document"},
+		{"oversized", "# " + marker + strings.Repeat(" ", 1<<20), "size limit"},
+		{"too deep", "unknown: " + strings.Repeat("[", 64) + marker + strings.Repeat("]", 64), "depth limit"},
+		{"unsupported tag", "unknown: !custom " + marker, "unsupported YAML"},
+		{"missing file", "", "cannot read a regular local config file"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), marker+".yaml")
+			if tc.content != "" {
+				if err := os.WriteFile(path, []byte(tc.content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, format := range []string{"text", "json"} {
+				var stdout, stderr bytes.Buffer
+				code := Run([]string{"audit", "--config", path, "--format", format}, &stdout, &stderr)
+				if code != 2 || stdout.Len() != 0 || strings.Contains(stderr.String(), marker) ||
+					!strings.Contains(stderr.String(), tc.diagnostic) {
+					t.Errorf("%s: exit = %d, stdout = %q, stderr = %q", format, code, stdout.String(), stderr.String())
+				}
 			}
 		})
 	}

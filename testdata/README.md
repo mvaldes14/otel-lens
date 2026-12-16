@@ -5,4 +5,4 @@ Both fixtures are hand-written synthetic data; neither comes from a customer, em
 - `collector.yaml`: two active pipelines share a receiver, processors, and exporter. Intended for future parser/graph tests of ordering, pipeline membership, and shared-component attribution. It is not yet validated against a pinned Collector image.
 - `metrics.prom`: one illustrative exporter queue gauge/capacity and enqueue-failure counter. Intended as a starting point for future exposition parser and identity tests; a single untimestamped snapshot cannot establish rates or pipeline-specific runtime findings. Family names, labels, units, and semantics require verification against pinned Collector releases before runtime checks use them.
 
-M0 does not parse these files. Later milestones should replace or augment them with version-labelled, pinned-container fixtures and positive/unknown/boundary cases.
+M1 uses `collector.yaml` as a structural parser fixture. `metrics.prom` is not read by the CLI yet. Later milestones should add version-labelled, pinned-container fixtures and rule-specific positive, unknown, and boundary cases.
