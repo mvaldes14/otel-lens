@@ -25,6 +25,7 @@ type Component struct {
 	ID                  string
 	SettingsGaps        []Gap
 	ExtensionReferences []Reference // supported explicit settings; does not activate extensions
+	ClientTLS           *ClientTLS  // allowlisted OTLP client settings only
 }
 
 type ReferenceStatus string
@@ -54,6 +55,7 @@ type ActivePipeline struct {
 	Receivers, Processors, Exporters []Reference
 	WiringGaps                       []Gap
 	ProcessorListGaps                []Gap // unresolved wiring affecting the processors list
+	ExporterListGaps                 []Gap // unresolved wiring affecting the exporters list
 }
 
 type ReferenceScope string
@@ -73,6 +75,7 @@ type Graph struct {
 	ServiceExtensionGaps  []Gap
 	DeclarationGaps       map[ComponentKind][]Gap
 	ReferenceScope        ReferenceScope // never certifies arbitrary reference semantics
+	UnusedCoverage        bool           // true only for a supported, fully bound subset
 
 	// Unreferenced means no match was observed in supported explicit wiring.
 	// It must not be interpreted as unused: coverage never includes arbitrary
@@ -106,6 +109,9 @@ func (d *Document) ActiveGraph() Graph {
 
 	pipelineGaps := make(map[string][]Gap)
 	processorListGaps := make(map[string][]Gap)
+	exporterListGaps := make(map[string][]Gap)
+	tlsGaps := make(map[*Component]bool)
+	endpointGaps := make(map[*Component]map[string]bool)
 	for _, gap := range d.gaps {
 		path := gap.path
 		switch {
@@ -129,6 +135,9 @@ func (d *Document) ActiveGraph() Graph {
 				if len(path) == 3 || path[3] == "processors" {
 					processorListGaps[path[2]] = append(processorListGaps[path[2]], gap.Gap)
 				}
+				if len(path) == 3 || path[3] == "exporters" {
+					exporterListGaps[path[2]] = append(exporterListGaps[path[2]], gap.Gap)
+				}
 			}
 		default:
 			kind := ComponentKind(path[0])
@@ -139,6 +148,23 @@ func (d *Document) ActiveGraph() Graph {
 				}
 			} else if c := definitions[key{kind, path[1]}]; c != nil {
 				c.SettingsGaps = append(c.SettingsGaps, gap.Gap)
+				if kind == Exporter {
+					field := ""
+					if len(path) > 2 {
+						field = path[2]
+					}
+					switch field {
+					case "", "tls":
+						tlsGaps[c] = true
+					}
+					switch field {
+					case "", "endpoint", "traces_endpoint", "metrics_endpoint", "logs_endpoint":
+						if endpointGaps[c] == nil {
+							endpointGaps[c] = make(map[string]bool)
+						}
+						endpointGaps[c][field] = true
+					}
+				}
 			}
 		}
 	}
@@ -202,20 +228,26 @@ func (d *Document) ActiveGraph() Graph {
 			ID: p.ID, Signal: signal,
 			Receivers: bind(p.Receivers, Receiver), Processors: bind(p.Processors, Processor),
 			Exporters: bind(p.Exporters, Exporter), WiringGaps: pipelineGaps[p.ID],
-			ProcessorListGaps: processorListGaps[p.ID],
+			ProcessorListGaps: processorListGaps[p.ID], ExporterListGaps: exporterListGaps[p.ID],
 		})
 	}
 	g.ServiceExtensions = bind(d.ServiceExtensions, Extension)
-	// The Collector configuration auth example wires an OTLP gRPC exporter
-	// via auth.authenticator. Do not generalize by setting name or to custom
-	// components. A configured reference is evidence even on an inactive exporter.
 	if exporters := literalField(d.root, "exporters"); exporters != nil {
 		_ = fields(exporters, func(id string, settings *yaml.Node) error {
 			componentType, _, _ := strings.Cut(id, "/")
+			c := definitions[key{Exporter, id}]
+			if componentType == "otlp" || componentType == "otlphttp" {
+				uncertainDecl := len(g.DeclarationGaps[Exporter]) != 0
+				c.ClientTLS = projectClientTLS(settings, tlsGaps[c] || uncertainDecl)
+				if !uncertainDecl && !endpointGaps[c][""] {
+					c.ClientTLS.projectEndpoints(settings, componentType == "otlp", endpointGaps[c])
+				}
+			}
 			if componentType != "otlp" {
 				return nil
 			}
-			c := definitions[key{Exporter, id}]
+			// Only OTLP gRPC auth references are supported. A configured
+			// reference is evidence even on an inactive exporter.
 			auth := literalField(settings, "auth")
 			var authenticator *yaml.Node
 			if auth != nil && (opaque(auth) || (auth.Kind != yaml.MappingNode && auth.Tag != "!!null")) {
@@ -243,6 +275,7 @@ func (d *Document) ActiveGraph() Graph {
 			g.Unreferenced = append(g.Unreferenced, c)
 		}
 	}
+	g.UnusedCoverage = g.ReferenceScope == ExplicitReferencesOnly && d.boundedReferenceScope()
 	return g
 }
 

@@ -88,7 +88,7 @@ func audit(path, format, threshold string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err.Error())
 	}
-	r := report.NewAudit(rules.MemoryLimiter(doc.ActiveGraph()))
+	r := report.NewAudit(rules.StaticAudit(doc.ActiveGraph()))
 	var data []byte
 	if format == "json" {
 		data, err = r.JSON()

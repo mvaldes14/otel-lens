@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,16 +86,65 @@ func TestAuditGoldenAndGate(t *testing.T) {
 	}
 }
 
+func TestAuditTransportGoldenAndWarningGate(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		want, err := os.ReadFile("../../testdata/audit-transport.golden." + format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			threshold string
+			exit      int
+		}{{"", 0}, {"warning", 1}, {"critical", 0}} {
+			t.Run(format+"/"+tc.threshold, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := Run([]string{"audit", "--config", "../../testdata/audit-transport.yaml", "--format", format, "--fail-on", tc.threshold}, &stdout, &stderr)
+				if code != tc.exit || stderr.Len() != 0 {
+					t.Fatalf("exit = %d, want %d; stderr = %q", code, tc.exit, stderr.String())
+				}
+				if strings.Contains(stdout.String(), "secret") {
+					t.Fatal("audit output leaked raw configuration")
+				}
+				if !bytes.Equal(stdout.Bytes(), want) {
+					t.Errorf("report differs from golden:\n%s", stdout.Bytes())
+				}
+			})
+		}
+	}
+}
+
 func TestAuditUnknownDoesNotTriggerGate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "unresolved.yaml")
 	if err := os.WriteFile(path, []byte("service: {pipelines: '${file:private}'}"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := Run([]string{"audit", "--config", path, "--fail-on", "info"}, &stdout, &stderr)
-	if code != 0 || stderr.Len() != 0 || !strings.Contains(stdout.String(), "2 unknown") ||
-		!strings.Contains(stdout.String(), "Shared (pipeline inventory)") || strings.Contains(stdout.String(), "private") {
-		t.Errorf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	code := Run([]string{"audit", "--config", path, "--format", "json", "--fail-on", "info"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || strings.Contains(stdout.String(), "private") {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+	var audit struct {
+		Coverage struct {
+			Unknown int `json:"unknown"`
+		} `json:"coverage"`
+		Rules, Shared []struct {
+			Rule, Outcome string
+		}
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &audit); err != nil {
+		t.Fatal(err)
+	}
+	// Coverage counts rules, not YAML expressions. One opaque inventory
+	// prevents both limiter checks, reference proof, and exporter evaluation.
+	want := [...]string{"CFG001", "CFG002", "CFG003", "CFG004"}
+	if audit.Coverage.Unknown != len(want) || len(audit.Rules) != len(want) || len(audit.Shared) != len(want) {
+		t.Fatalf("unexpected inventory coverage: %+v", audit)
+	}
+	for i, id := range want {
+		if rule, target := audit.Rules[i], audit.Shared[i]; rule.Rule != id || rule.Outcome != "unknown" ||
+			target.Rule != id || target.Outcome != "unknown" {
+			t.Errorf("%s: unexpected rule/target outcomes: %+v / %+v", id, rule, target)
+		}
 	}
 }
 

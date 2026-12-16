@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mvaldes14/otel-lens/internal/config"
 	"github.com/mvaldes14/otel-lens/internal/rules"
 )
 
@@ -41,6 +42,7 @@ type pipeline struct {
 type check struct {
 	Rule       rules.ID      `json:"rule"`
 	Outcome    rules.Outcome `json:"outcome"`
+	Component  string        `json:"component,omitempty"`
 	Reason     string        `json:"reason"`
 	ConfigPath string        `json:"config_path,omitempty"`
 	Position   int           `json:"processor_position,omitempty"`
@@ -56,8 +58,8 @@ type finding struct {
 	Reference      string `json:"reference"`
 }
 
-// NewAudit does not retain raw pipeline identities, configuration settings or
-// file paths. Labels are generated from an allowlisted signal and an ordinal.
+// NewAudit does not retain raw pipeline/component identities, configuration
+// settings or file paths. Labels use an allowlisted prefix and an ordinal.
 func NewAudit(results []rules.Result) Audit {
 	r := Audit{
 		SchemaVersion: 1, Command: "audit", Rules: []ruleStatus{},
@@ -65,11 +67,11 @@ func NewAudit(results []rules.Result) Audit {
 	}
 	sorted := slices.Clone(results)
 	slices.SortFunc(sorted, func(a, b rules.Result) int {
-		if c := cmp.Compare(a.PipelineID, b.PipelineID); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Rule, b.Rule)
+		return cmp.Or(cmp.Compare(a.PipelineID, b.PipelineID), cmp.Compare(a.Rule, b.Rule),
+			compareComponents(componentKey{a.ComponentKind, a.ComponentID}, componentKey{b.ComponentKind, b.ComponentID}),
+			cmp.Compare(a.ConfigPath, b.ConfigPath), cmp.Compare(a.Reason, b.Reason))
 	})
+	componentLabels := labelComponents(sorted)
 	summaries := make(map[rules.ID]ruleStatus)
 	ordinals := make(map[string]int)
 	var lastID string
@@ -84,8 +86,9 @@ func NewAudit(results []rules.Result) Audit {
 		}
 		summaries[result.Rule] = status
 
-		c := check{Rule: result.Rule, Outcome: result.Outcome, Reason: result.Reason, Position: result.Position}
-		if result.PipelineID != "" {
+		c := check{Rule: result.Rule, Outcome: result.Outcome, Reason: result.Reason, Position: result.Position,
+			ConfigPath: result.ConfigPath, Component: componentLabels[componentKey{result.ComponentKind, result.ComponentID}]}
+		if c.ConfigPath == "" && result.PipelineID != "" && (result.Rule == rules.MissingMemoryLimiter || result.Rule == rules.MemoryLimiterOrder) {
 			c.ConfigPath = "service.pipelines.*.processors"
 		}
 		if result.Outcome == rules.Finding {
@@ -118,6 +121,42 @@ func NewAudit(results []rules.Result) Audit {
 	}
 	slices.SortFunc(r.Rules, func(a, b ruleStatus) int { return cmp.Compare(a.Rule, b.Rule) })
 	return r
+}
+
+type componentKey struct {
+	kind config.ComponentKind
+	id   string
+}
+
+func compareComponents(a, b componentKey) int {
+	return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.id, b.id))
+}
+
+func labelComponents(results []rules.Result) map[componentKey]string {
+	labels := make(map[componentKey]string)
+	var keys []componentKey
+	for _, r := range results {
+		if r.ComponentID == "" {
+			continue
+		}
+		key := componentKey{r.ComponentKind, r.ComponentID}
+		if _, ok := labels[key]; !ok {
+			keys = append(keys, key)
+			labels[key] = ""
+		}
+	}
+	slices.SortFunc(keys, compareComponents)
+	ordinals := make(map[string]int)
+	for _, key := range keys {
+		prefix := "component"
+		switch key.kind {
+		case config.Receiver, config.Processor, config.Exporter, config.Connector, config.Extension:
+			prefix = strings.TrimSuffix(string(key.kind), "s")
+		}
+		ordinals[prefix]++
+		labels[key] = fmt.Sprintf("%s#%d", prefix, ordinals[prefix])
+	}
+	return labels
 }
 
 func reportSignal(id string) string {
@@ -197,7 +236,7 @@ func (r Audit) Text() []byte {
 		}
 	}
 	if len(r.Shared) != 0 {
-		fmt.Fprintln(&b, "\nShared (pipeline inventory)")
+		fmt.Fprintln(&b, "\nShared (inventory or cross-pipeline evidence)")
 		for _, c := range r.Shared {
 			printCheck(&b, c)
 		}
@@ -206,7 +245,11 @@ func (r Audit) Text() []byte {
 }
 
 func printCheck(b *bytes.Buffer, c check) {
-	fmt.Fprintf(b, "  %s %s: %s", c.Rule, c.Outcome, c.Reason)
+	fmt.Fprintf(b, "  %s %s", c.Rule, c.Outcome)
+	if c.Component != "" {
+		fmt.Fprintf(b, " [%s]", c.Component)
+	}
+	fmt.Fprintf(b, ": %s", c.Reason)
 	if c.Position != 0 {
 		fmt.Fprintf(b, " (processor %d)", c.Position)
 	}

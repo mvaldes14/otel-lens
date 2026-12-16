@@ -65,5 +65,57 @@ coverage; arbitrary component fields, storage references and distribution
 wiring remain outside coverage. The graph does not assume defaults or execute
 Collector validation.
 
+## Negative reference coverage (CFG003)
+
+All configurations can supply positive reference evidence. A negative claim
+requires every explicit reference to bind and the entire document to fit this
+reviewed upstream subset:
+
+- `service.pipelines` for logs, metrics and traces, with only receiver,
+  processor and exporter lists, plus `service.extensions`.
+- [`otlp` receivers](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/receiver/otlpreceiver/config.go)
+  with only gRPC/HTTP protocols and endpoint overrides;
+  [`batch`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/processor/batchprocessor/config.go)
+  and [`memory_limiter`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/internal/memorylimiter/config.go)
+  processors with only the scalar sizing/timing fields in `reference_coverage.go`.
+- OTLP exporters with only endpoints and the TLS fields below, plus
+  `auth.authenticator` on `otlp`; [`health_check`](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.128.0/extension/healthcheckextension/config.go)
+  extensions with only endpoint and path settings.
+
+Custom components, connectors, unknown fields (including settings that can
+reference storage or middleware), and unresolved or ambiguous edges prevent
+negative claims. `pass` means a supported reference was observed, not that a
+component is running. The allowlist is source-reviewed, not a declaration of
+release compatibility or native Collector validation.
+
+## OTLP TLS evidence (CFG004)
+
+Only upstream `otlp` and `otlphttp` declarations project `tls.insecure` and
+`tls.insecure_skip_verify` as literal booleans. Omission is distinct from
+false; YAML strings and numbers are not coerced. A CA file or PEM is reduced
+to presence only. Unresolved TLS wiring or settings make this evidence unknown.
+Endpoint evidence is reduced to a scheme/target category; raw endpoints,
+certificate material, and file paths are not retained in the projection.
+
+Source spot check (not a Collector compatibility claim): v0.128.0
+[`configtls`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/config/configtls/configtls.go)
+returns no custom TLS config for `insecure: true` without a CA. With that
+result, [`configgrpc`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/config/configgrpc/configgrpc.go)
+still uses TLS for `https://`, and [`confighttp`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/config/confighttp/confighttp.go)
+leaves the HTTP transport's default TLS behavior in place. Do not equate
+`insecure: true` with cleartext for every exporter and endpoint. In
+[`otlphttp`](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/otlphttpexporter/factory.go),
+a nonempty signal URL takes precedence over the base endpoint. Only
+unambiguous HTTP(S) URLs and reviewed gRPC targets are evaluated; for gRPC,
+the supported targets are literal `host:port` (including bracketed IPv6)
+and lowercase `http://` or `https://` prefixes on those targets.
+
+CFG004 flags explicit `insecure: true` when the supported gRPC target is
+configured for cleartext, or `insecure_skip_verify: true` when TLS uses that
+setting. An HTTP URL without TLS does not turn either TLS flag into a finding.
+Missing flags do not imply security; unavailable transport evidence is
+`unknown` when needed to interpret an explicit flag. Shared exporter evidence
+is emitted once for a condition even if multiple pipeline references agree.
+
 Fatal audit input errors are sanitized stderr-only messages (exit 2), also in
 JSON mode. No settings, paths or parser diagnostics are printed. A successful parse supplies structural evidence for [static audit checks](../../README.md); it does not imply Collector validity.
