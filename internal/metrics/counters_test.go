@@ -20,14 +20,6 @@ func TestCounterNormalizationGaps(t *testing.T) {
 				{"wrong type", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) { f[n].Type = dto.MetricType_GAUGE.Enum() }},
 				{"wrong units", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) { f[n].Help = proto.String("Bytes") }},
 				{"conflicting aliases", "ambiguous_counter_aliases", func(f map[string]*dto.MetricFamily, n string) { f[n+"_total"] = f[n] }},
-				{"unsupported alias", "unsupported_counter_alias", func(f map[string]*dto.MetricFamily, n string) {
-					f[n+"_total"] = f[n]
-					delete(f, n)
-				}},
-				{"unverified labels", "incompatible_counter_labels", func(f map[string]*dto.MetricFamily, n string) {
-					m := f[n].Metric[0]
-					m.Label = append(m.Label, &dto.LabelPair{Name: proto.String("replica"), Value: proto.String("another")})
-				}},
 				{"duplicate series", "ambiguous_counter_series", func(f map[string]*dto.MetricFamily, n string) {
 					f[n].Metric = append(f[n].Metric, f[n].Metric[0])
 				}},
@@ -46,6 +38,26 @@ func TestCounterNormalizationGaps(t *testing.T) {
 						t.Fatalf("want unknown %s: %+v", tc.gap, d)
 					}
 				})
+			}
+		})
+	}
+}
+
+func TestCounterNormalizationAcceptsLiveAliasesAndExtraIdentity(t *testing.T) {
+	for i, p := range counterProfiles {
+		t.Run(string(p.kind), func(t *testing.T) {
+			f := fixtureQueue(t)
+			family := f[p.name]
+			family.Name = proto.String(p.name + "_total")
+			f[p.name+"_total"] = family
+			delete(f, p.name)
+			setTargetLabel(Sample{Families: f}, "service_version", "dev")
+			for _, metric := range family.Metric {
+				metric.Label = append(metric.Label, &dto.LabelPair{Name: proto.String("resource"), Value: proto.String("redacted-test" + string(rune('0'+i)))})
+			}
+			data := NormalizeCounters([]Sample{{Families: f}}, "")[i]
+			if len(data.Frames) != 1 || len(data.Frames[0].Series) != 1 || len(data.Frames[0].Gaps) != 0 {
+				t.Fatalf("live alias should map by typed semantic evidence: %+v", data)
 			}
 		})
 	}

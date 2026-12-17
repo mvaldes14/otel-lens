@@ -22,6 +22,46 @@ func fixtureQueue(t *testing.T) map[string]*dto.MetricFamily {
 	return families
 }
 
+func TestQueueMappingAcceptsClickHouseAndCompleteExtraIdentity(t *testing.T) {
+	families := fixtureQueue(t)
+	for _, familyName := range []string{QueueSizeFamily, QueueCapacityFamily} {
+		for _, metric := range families[familyName].Metric {
+			for _, label := range metric.Label {
+				if label.GetName() == "exporter" {
+					label.Value = proto.String("clickhouse")
+				}
+			}
+			metric.Label = append(metric.Label,
+				&dto.LabelPair{Name: proto.String("otel_scope_name"), Value: proto.String("github.com/ClickHouse/clickhouse-otel-exporter")},
+				&dto.LabelPair{Name: proto.String("resource_cluster"), Value: proto.String("synthetic")},
+			)
+		}
+	}
+	setTargetLabel(Sample{Families: families}, "service_version", "dev")
+	mapped := NormalizeQueues([]Sample{{Families: families}}, "")
+	if mapped.Gap != "" || len(mapped.Frames) != 1 || len(mapped.Frames[0].Queues) != 1 {
+		t.Fatalf("ClickHouse queue profile should map independent of release and extra labels: %+v", mapped)
+	}
+	for _, point := range mapped.Frames[0].Queues {
+		if point.Gap != "" || point.Size != 4 || point.Capacity != 4 {
+			t.Fatalf("unexpected ClickHouse queue pair: %+v", point)
+		}
+	}
+}
+
+func queuePointForExporter(queues map[string]QueuePoint, exporter string) QueuePoint {
+	var found QueuePoint
+	for id, point := range queues {
+		if strings.Contains(id, `"exporter""`+exporter+`"`) {
+			found = point
+			if point.Gap != "" {
+				return point
+			}
+		}
+	}
+	return found
+}
+
 func TestQueueMappingGaps(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -40,23 +80,23 @@ func TestQueueMappingGaps(t *testing.T) {
 			m := proto.Clone(family.Metric[0]).(*dto.Metric)
 			m.Label = append(m.Label, &dto.LabelPair{Name: proto.String("replica"), Value: proto.String("hidden")})
 			family.Metric = append(family.Metric, m)
-		}, "ambiguous_queue_pair"},
+		}, "missing_queue_pair"},
 		{"competing series missing exporter", func(f map[string]*dto.MetricFamily) {
 			family := f[QueueSizeFamily]
 			m := proto.Clone(family.Metric[0]).(*dto.Metric)
 			m.Label = []*dto.LabelPair{{Name: proto.String("data_type"), Value: proto.String("logs")}}
 			family.Metric = append(family.Metric, m)
 		}, "ambiguous_queue_pair"},
-		{"additional identity label", func(f map[string]*dto.MetricFamily) {
+		{"mismatched full identity", func(f map[string]*dto.MetricFamily) {
 			m := f[QueueSizeFamily].Metric[0]
-			m.Label = append(m.Label, &dto.LabelPair{Name: proto.String("replica"), Value: proto.String("hidden")})
-		}, "incompatible_queue_labels"},
+			m.Label = append(m.Label, &dto.LabelPair{Name: proto.String("resource_cluster"), Value: proto.String("other")})
+		}, "missing_queue_pair"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := fixtureQueue(t)
 			tc.edit(f)
 			mapped := NormalizeQueues([]Sample{{Families: f}}, "")
-			if mapped.Gap != "" || len(mapped.Frames) != 1 || mapped.Frames[0].Queues["otlphttp/fixture"].Gap != tc.gap {
+			if mapped.Gap != "" || len(mapped.Frames) != 1 || queuePointForExporter(mapped.Frames[0].Queues, "otlphttp/fixture").Gap != tc.gap {
 				t.Fatalf("missing gap %s: %+v", tc.gap, mapped)
 			}
 		})
@@ -70,16 +110,16 @@ func TestQueueMappingVersionProvenance(t *testing.T) {
 	}{
 		{"no claim", "", "", nil},
 		{"corroborating claim", "v0.166.0", "", nil},
-		{"conflicting claim", "0.144.0", "version_claim_conflict", nil},
-		{"claim is not metadata", "0.166.0", "mapping_missing", func(s []Sample) {
+		{"conflicting claim is provenance only", "0.144.0", "", nil},
+		{"missing metadata is not a release gate", "0.166.0", "", func(s []Sample) {
 			for _, sample := range s {
 				delete(sample.Families, "target_info")
 			}
 		}},
-		{"unknown version", "", "mapping_unsupported", func(s []Sample) {
+		{"dev version is provenance only", "", "", func(s []Sample) {
 			setTargetLabel(s[0], "service_version", "dev")
 		}},
-		{"version changed", "", "mapping_conflicting", func(s []Sample) {
+		{"version changed is provenance only", "", "", func(s []Sample) {
 			setTargetLabel(s[0], "service_version", "0.144.0")
 		}},
 		{"instance changed", "", "mapping_conflicting", func(s []Sample) {
@@ -106,6 +146,9 @@ func TestQueueMappingVersionProvenance(t *testing.T) {
 				claimStatus := "absent"
 				if tc.claim != "" {
 					claimStatus = "unverified"
+				}
+				if tc.name == "instance changed" {
+					want = "conflicting_instances"
 				}
 				wantSource := RuntimeSource{Metadata: want, Claim: claimStatus}
 				if r.Source != wantSource {

@@ -32,7 +32,7 @@ type QueueData struct {
 
 type QueueFrame struct {
 	Slot, CapturedAt time.Time
-	Queues           map[string]QueuePoint // raw exporter identity; never render
+	Queues           map[string]QueuePoint // raw complete exporter identity; never render
 	Gap              string
 }
 
@@ -41,9 +41,8 @@ type QueuePoint struct {
 	Gap            string
 }
 
-// NormalizeQueues accepts only the behavioral profiles captured by DO-959.
-// The matching gauge pair has a common queue unit, but telemetry does not
-// establish the configured queue sizer. No queue value implies pipeline identity.
+// NormalizeQueues matches known queue gauges by semantic HELP/type and complete
+// label identity, not by a pinned distribution release or exact label profile.
 func NormalizeQueues(samples []Sample, claim string) QueueData {
 	source, gap := selectRuntimeSource(samples, claim)
 	out := QueueData{Source: source, Gap: gap}
@@ -52,11 +51,7 @@ func NormalizeQueues(samples []Sample, claim string) QueueData {
 	}
 	for _, sample := range samples {
 		frame := QueueFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt}
-		if sample.Families["target_info"] == nil {
-			frame.Gap = "mapping_missing"
-		} else {
-			frame.Queues, frame.Gap = readQueues(sample.Families, source.Release)
-		}
+		frame.Queues, frame.Gap = readQueues(sample.Families)
 		out.Frames = append(out.Frames, frame)
 	}
 	return out
@@ -76,29 +71,34 @@ func selectRuntimeSource(samples []Sample, claim string) (RuntimeSource, string)
 		case issue != "":
 			source.Metadata = issue
 			return source, "mapping_" + issue
-		case observed != (queueTarget{}) && observed != target:
-			source.Metadata = "conflicting"
+		case observed.instance != "" && observed.instance != target.instance:
+			source.Metadata = "conflicting_instances"
 			return source, "mapping_conflicting"
+		case observed.instance == "":
+			observed = target
 		}
-		observed = target
 	}
-	if observed == (queueTarget{}) {
-		return source, "mapping_missing"
+	if observed.instance == "" {
+		return source, ""
 	}
-	source.Distribution = "opentelemetry-collector-contrib"
-	source.Release = observed.release
 	source.Metadata = "observed_target_info"
+	if observed.service == "otelcol-contrib" {
+		source.Distribution = "opentelemetry-collector-contrib"
+	}
+	if observed.release != "" && observed.release != "dev" {
+		source.Release = observed.release
+	}
 	if claim != "" {
-		if strings.TrimPrefix(claim, "v") != observed.release {
-			source.Claim = "conflicting"
-			return source, "version_claim_conflict"
+		if observed.release != "" && observed.release != "dev" && strings.TrimPrefix(claim, "v") == observed.release {
+			source.Claim = "matches_observed"
+		} else {
+			source.Claim = "unverified"
 		}
-		source.Claim = "matches_observed"
 	}
 	return source, ""
 }
 
-type queueTarget struct{ release, instance string }
+type queueTarget struct{ service, release, instance string }
 
 func readQueueTarget(f *dto.MetricFamily) (queueTarget, string) {
 	if f == nil {
@@ -108,14 +108,11 @@ func readQueueTarget(f *dto.MetricFamily) (queueTarget, string) {
 		return queueTarget{}, "ambiguous"
 	}
 	m := f.Metric[0]
-	name, release, instance := labelValue(m, "service_name"), labelValue(m, "service_version"), labelValue(m, "service_instance_id")
+	instance := labelValue(m, "service_instance_id")
 	if instance == "" || m.GetGauge() == nil || m.GetGauge().GetValue() != 1 || m.TimestampMs != nil {
 		return queueTarget{}, "ambiguous"
 	}
-	if name != "otelcol-contrib" || (release != "0.144.0" && release != "0.166.0") {
-		return queueTarget{}, "unsupported"
-	}
-	return queueTarget{release, instance}, ""
+	return queueTarget{service: labelValue(m, "service_name"), release: labelValue(m, "service_version"), instance: instance}, ""
 }
 
 type queueObservation struct {
@@ -123,9 +120,9 @@ type queueObservation struct {
 	gap   string
 }
 
-func readQueues(families map[string]*dto.MetricFamily, release string) (map[string]QueuePoint, string) {
-	size, unboundSize, unknownSizeID := readQueueGauge(families[QueueSizeFamily], release, queueSizeHelp)
-	capacity, unboundCapacity, unknownCapacityID := readQueueGauge(families[QueueCapacityFamily], release, queueCapacityHelp)
+func readQueues(families map[string]*dto.MetricFamily) (map[string]QueuePoint, string) {
+	size, unboundSize, unknownSizeID := readQueueGauge(families[QueueSizeFamily], queueSizeHelp)
+	capacity, unboundCapacity, unknownCapacityID := readQueueGauge(families[QueueCapacityFamily], queueCapacityHelp)
 	result := make(map[string]QueuePoint)
 	for id := range size {
 		result[id] = QueuePoint{}
@@ -163,25 +160,23 @@ func readQueues(families map[string]*dto.MetricFamily, release string) (map[stri
 	}
 }
 
-func readQueueGauge(f *dto.MetricFamily, release, help string) (map[string]queueObservation, bool, bool) {
+func readQueueGauge(f *dto.MetricFamily, help string) (map[string]queueObservation, bool, bool) {
 	out := make(map[string]queueObservation)
 	if f == nil {
 		return out, false, false
 	}
 	var unbound, unknownID bool
 	for _, m := range f.Metric {
-		id := labelValue(m, "exporter")
+		id, validIdentity := labelIdentity(m.GetLabel())
+		exporter := labelValue(m, "exporter")
 		signal := labelValue(m, "data_type")
-		typ, suffix, named := strings.Cut(id, "/")
-		if typ != "otlphttp" || (named && suffix == "") || signal != "logs" {
+		typ, suffix, named := strings.Cut(exporter, "/")
+		knownExporter := typ == "otlphttp" || typ == "clickhouse"
+		knownSignal := signal == "logs" || signal == "metrics" || signal == "traces"
+		if !validIdentity || !knownExporter || (named && suffix == "") || !knownSignal {
 			unbound = true
-			// Without an exporter ID, this could be a competing logs series
-			// for any otherwise joinable exporter on the endpoint.
-			if id == "" && (signal == "logs" || signal == "") {
+			if (exporter == "" || !knownExporter) && (signal == "" || knownSignal) {
 				unknownID = true
-			}
-			if typ == "otlphttp" && signal == "" {
-				out[id] = queueObservation{gap: "ambiguous_queue_pair"}
 			}
 			continue
 		}
@@ -190,8 +185,6 @@ func readQueueGauge(f *dto.MetricFamily, release, help string) (map[string]queue
 			continue
 		}
 		switch {
-		case !matchesQueueLabels(m, release):
-			out[id] = queueObservation{gap: "incompatible_queue_labels"}
 		case f.GetType() != dto.MetricType_GAUGE || m.GetGauge() == nil || f.GetHelp() != help:
 			out[id] = queueObservation{gap: "incompatible_queue_type_or_unit"}
 		case m.GetGauge().Value == nil || m.TimestampMs != nil:
@@ -206,36 +199,4 @@ func readQueueGauge(f *dto.MetricFamily, release, help string) (map[string]queue
 		}
 	}
 	return out, unbound, unknownID
-}
-
-func matchesQueueLabels(m *dto.Metric, release string) bool {
-	if release == "0.166.0" {
-		return len(m.Label) == 2
-	}
-	if len(m.Label) != 5 {
-		return false
-	}
-	found := 0
-	for _, l := range m.Label {
-		switch l.GetName() {
-		case "otel_scope_name":
-			if l.GetValue() == "go.opentelemetry.io/collector/exporter/exporterhelper" {
-				found++
-			}
-		case "otel_scope_schema_url", "otel_scope_version":
-			if l.GetValue() == "" {
-				found++
-			}
-		}
-	}
-	return found == 3
-}
-
-func labelValue(m *dto.Metric, name string) string {
-	for _, l := range m.GetLabel() {
-		if l.GetName() == name {
-			return l.GetValue()
-		}
-	}
-	return ""
 }
