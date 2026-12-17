@@ -25,6 +25,10 @@ type CounterTarget struct {
 	ValidIntervals int           `json:"valid_intervals"`
 	Evidence       *CounterDelta `json:"evidence,omitempty"`
 	Gaps           []string      `json:"gaps"`
+
+	exporterID string
+	labels     map[string]string
+	intervals  []CounterDelta
 }
 
 type CounterDelta struct {
@@ -69,7 +73,9 @@ func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) Cou
 		for id, value := range frame.Series {
 			t := tracks[id]
 			if t == nil {
-				t = &counterTrack{CounterTarget: CounterTarget{Outcome: Unknown}, gaps: make(map[string]bool), index: -1}
+				t = &counterTrack{CounterTarget: CounterTarget{
+					Outcome: Unknown, exporterID: frame.ExporterIDs[id], labels: frame.Labels[id],
+				}, gaps: make(map[string]bool), index: -1}
 				tracks[id] = t
 			}
 			t.observe(i, interval, frame, value)
@@ -123,8 +129,10 @@ func (t *counterTrack) observe(index int, interval time.Duration, f metrics.Coun
 		default:
 			t.ValidIntervals++
 			delta := value - t.value
+			interval := CounterDelta{From: t.at.UTC(), Through: f.CapturedAt.UTC(), Delta: delta}
+			t.intervals = append(t.intervals, interval)
 			if t.Evidence == nil || delta > t.Evidence.Delta {
-				t.Evidence = &CounterDelta{From: t.at.UTC(), Through: f.CapturedAt.UTC(), Delta: delta}
+				t.Evidence = &interval
 			}
 			if delta > 0 {
 				t.Outcome = Finding

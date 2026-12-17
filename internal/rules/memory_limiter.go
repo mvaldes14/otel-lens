@@ -44,6 +44,8 @@ func (id ID) Info() Info {
 		return Info{"Insecure exporter transport", "warning", "The configured transport can expose telemetry or fail to authenticate the destination.", "Use TLS with server verification and the intended trust roots.", "https://opentelemetry.io/docs/collector/configuration/#tls-configuration-for-exporters-client-side"}
 	case SendingQueueDisabled:
 		return Info{"Sending queue explicitly disabled", "info", "Disabling the sending queue can reduce buffering during downstream slowdowns; configuration does not show delivery loss.", "Review buffering, latency, and resource requirements before enabling the sending queue.", "https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/exporterhelper/README.md#configuration"}
+	case MixedQueueEnqueueID:
+		return Info{"Queue pressure with enqueue failures", "warning", "Exporter queue pressure overlapped with increasing enqueue failures; this correlation does not establish root cause or permanent telemetry loss.", "Investigate exporter queueing and downstream responsiveness alongside Collector errors.", "https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/exporterhelper/README.md#sending-queue"}
 	default:
 		return Info{}
 	}

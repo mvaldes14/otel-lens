@@ -39,6 +39,10 @@ type QueueFrame struct {
 type QueuePoint struct {
 	Size, Capacity float64
 	Gap            string
+
+	ExporterID string            `json:"-"`
+	Signal     string            `json:"-"`
+	Labels     map[string]string `json:"-"`
 }
 
 // NormalizeQueues matches known queue gauges by semantic HELP/type and complete
@@ -116,8 +120,11 @@ func readQueueTarget(f *dto.MetricFamily) (queueTarget, string) {
 }
 
 type queueObservation struct {
-	value float64
-	gap   string
+	value      float64
+	gap        string
+	exporterID string
+	signal     string
+	labels     map[string]string
 }
 
 func readQueues(families map[string]*dto.MetricFamily) (map[string]QueuePoint, string) {
@@ -147,6 +154,7 @@ func readQueues(families map[string]*dto.MetricFamily) (map[string]QueuePoint, s
 			p.Gap = "invalid_queue_values"
 		default:
 			p.Size, p.Capacity = s.value, c.value
+			p.ExporterID, p.Signal, p.Labels = s.exporterID, s.signal, s.labels
 		}
 		result[id] = p
 	}
@@ -194,7 +202,7 @@ func readQueueGauge(f *dto.MetricFamily, help string) (map[string]queueObservati
 			if math.IsNaN(value) || math.IsInf(value, 0) {
 				out[id] = queueObservation{gap: "invalid_queue_values"}
 			} else {
-				out[id] = queueObservation{value: value}
+				out[id] = queueObservation{value: value, exporterID: labelValue(m, "exporter"), signal: labelValue(m, "data_type"), labels: labelMap(m)}
 			}
 		}
 	}
