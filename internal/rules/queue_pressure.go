@@ -1,0 +1,169 @@
+package rules
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/metrics"
+)
+
+const (
+	QueuePressureID      ID = "RUN001"
+	QueuePressurePercent    = 80
+	QueuePressureWindow     = 5 * time.Second
+)
+
+// QueuePressureReport contains only exporter ordinals and vetted logs evidence.
+// It does not retain raw labels or infer a pipeline from a signal.
+type QueuePressureReport struct {
+	Outcome Outcome
+	Targets []QueuePressureTarget
+	Gaps    []string
+}
+
+type QueuePressureTarget struct {
+	Exporter string
+	Outcome  Outcome
+	Valid    int
+	Latest   *QueueObservation
+	Window   *QueueWindow
+	Gaps     []string
+}
+
+type QueueObservation struct {
+	At       time.Time `json:"at"`
+	Size     float64   `json:"size"`
+	Capacity float64   `json:"capacity"`
+}
+
+type QueueWindow struct {
+	From         time.Time `json:"from"`
+	Through      time.Time `json:"through"`
+	Observations int       `json:"observations"`
+	Capacity     float64   `json:"capacity"`
+	MinSize      float64   `json:"min_size"`
+	MaxSize      float64   `json:"max_size"`
+}
+
+type queueTrack struct {
+	QueuePressureTarget
+	lastIndex             int
+	lastSlot, lastCapture time.Time
+	validRun, highRun     QueueWindow
+	gaps                  map[string]bool
+}
+
+func EvaluateQueuePressure(data metrics.QueueData, interval time.Duration) QueuePressureReport {
+	out := QueuePressureReport{Outcome: Unknown, Targets: []QueuePressureTarget{}, Gaps: []string{}}
+	if data.Gap != "" {
+		out.Gaps = append(out.Gaps, data.Gap)
+		return out
+	}
+	tracks := make(map[string]*queueTrack)
+	frameGaps := make(map[string]bool)
+	for i, frame := range data.Frames {
+		if frame.Gap != "" {
+			frameGaps[frame.Gap] = true
+		}
+		for id, p := range frame.Queues {
+			track := tracks[id]
+			if track == nil {
+				track = &queueTrack{QueuePressureTarget: QueuePressureTarget{Outcome: Unknown}, gaps: make(map[string]bool), lastIndex: -1}
+				tracks[id] = track
+			}
+			track.observe(i, interval, frame, p)
+		}
+	}
+	out.Gaps = sortedGapCodes(frameGaps)
+	ids := make([]string, 0, len(tracks))
+	for id := range tracks {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	allPass := len(ids) != 0 && len(out.Gaps) == 0
+	for i, id := range ids {
+		t := tracks[id]
+		if t.Valid < len(data.Frames) {
+			t.gaps["incomplete_queue_observations"] = true
+		}
+		if t.Outcome == Unknown {
+			t.gaps["insufficient_window"] = true
+		}
+		t.Exporter = fmt.Sprintf("exporter#%d", i+1)
+		t.Gaps = sortedGapCodes(t.gaps)
+		out.Targets = append(out.Targets, t.QueuePressureTarget)
+		if t.Outcome == Finding {
+			out.Outcome = Finding
+		}
+		allPass = allPass && t.Outcome == Pass
+	}
+	if allPass {
+		out.Outcome = Pass
+	}
+	return out
+}
+
+func sortedGapCodes(gaps map[string]bool) []string {
+	out := make([]string, 0, len(gaps))
+	for code := range gaps {
+		out = append(out, code)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueFrame, p metrics.QueuePoint) {
+	if p.Gap != "" {
+		t.gaps[p.Gap] = true
+		return
+	}
+	if f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
+		t.gaps["incompatible_queue_sample"] = true
+		return
+	}
+	if t.Valid > 0 {
+		switch {
+		case !f.CapturedAt.After(t.lastCapture):
+			t.gaps["incompatible_queue_sample"] = true
+			return
+		case index != t.lastIndex+1 || f.Slot.Sub(t.lastSlot) != interval:
+			t.gaps["discontinuous_queue_samples"] = true
+			t.validRun, t.highRun = QueueWindow{}, QueueWindow{}
+		case p.Capacity != t.validRun.Capacity:
+			t.gaps["queue_capacity_changed"] = true
+			t.validRun, t.highRun = QueueWindow{}, QueueWindow{}
+		}
+	}
+	at := f.CapturedAt.UTC()
+	t.lastIndex, t.lastSlot, t.lastCapture = index, f.Slot, f.CapturedAt
+	t.Valid++
+	t.Latest = &QueueObservation{At: at, Size: p.Size, Capacity: p.Capacity}
+	growQueueWindow(&t.validRun, at, p)
+	if p.Size/p.Capacity >= float64(QueuePressurePercent)/100 {
+		growQueueWindow(&t.highRun, at, p)
+	} else {
+		t.highRun = QueueWindow{}
+	}
+	if t.Outcome != Finding && qualifies(t.highRun) {
+		w := t.highRun
+		t.Window, t.Outcome = &w, Finding
+	} else if t.Outcome == Unknown && qualifies(t.validRun) {
+		w := t.validRun
+		t.Window, t.Outcome = &w, Pass
+	}
+}
+
+func qualifies(w QueueWindow) bool {
+	return w.Observations >= 2 && w.Through.Sub(w.From) >= QueuePressureWindow
+}
+
+func growQueueWindow(w *QueueWindow, at time.Time, p metrics.QueuePoint) {
+	if w.Observations == 0 {
+		*w = QueueWindow{From: at, Capacity: p.Capacity, MinSize: p.Size, MaxSize: p.Size}
+	}
+	w.Through = at
+	w.Observations++
+	w.MinSize = min(w.MinSize, p.Size)
+	w.MaxSize = max(w.MaxSize, p.Size)
+}

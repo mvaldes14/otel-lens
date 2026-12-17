@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mvaldes14/otel-lens/internal/config"
+	"github.com/mvaldes14/otel-lens/internal/metrics"
 	"github.com/mvaldes14/otel-lens/internal/report"
 	"github.com/mvaldes14/otel-lens/internal/rules"
 )
@@ -49,9 +51,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if command != "audit" {
 		endpoint = flags.String("endpoint", "", "Collector Prometheus metrics URL")
-		duration = flags.Duration("duration", 30*time.Second, "metrics collection window")
-		interval = flags.Duration("interval", 5*time.Second, "desired scrape cadence")
-		timeout = flags.Duration("timeout", 10*time.Second, "timeout per scrape")
+		defaults := metrics.DefaultOptions()
+		duration = flags.Duration("duration", defaults.Duration, "metrics collection window (1s–2m)")
+		interval = flags.Duration("interval", defaults.Interval, "desired scrape cadence (1s–30s)")
+		timeout = flags.Duration("timeout", defaults.Timeout, "timeout per scrape (1s–30s)")
 		collectorVersion = flags.String("collector-version", "", "claimed Collector release (not verified)")
 	}
 	flags.Usage = func() {} // avoid printing user input in parser diagnostics.
@@ -75,12 +78,44 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, "duration, interval, and timeout must be positive")
 		}
 	}
-	_ = collectorVersion // accepted as a claim; not interpreted until runtime support exists.
-
-	if command == "audit" {
+	switch command {
+	case "audit":
 		return audit(*configPath, *format, *failOn, stdout, stderr)
+	case "inspect":
+		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
+		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
+	default:
+		return fail(stderr, command+" is not implemented yet")
 	}
-	return fail(stderr, command+" is not implemented yet")
+}
+
+func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, stdout, stderr io.Writer) int {
+	result, err := metrics.Collect(context.Background(), endpoint, opts)
+	if err != nil {
+		switch err {
+		case metrics.ErrOptions, metrics.ErrEndpoint, metrics.ErrNoSamples:
+			return fail(stderr, err.Error())
+		default:
+			return fail(stderr, "cannot collect metrics")
+		}
+	}
+	r := report.NewInspect(result, opts.Interval, claim)
+	var data []byte
+	if format == "json" {
+		data, err = r.JSON()
+		if err != nil {
+			return fail(stderr, "cannot render inspect report")
+		}
+	} else {
+		data = r.Text()
+	}
+	if n, err := stdout.Write(data); err != nil || n != len(data) {
+		return fail(stderr, "cannot write inspect report")
+	}
+	if r.MeetsThreshold(threshold) {
+		return exitFinding
+	}
+	return exitOK
 }
 
 func audit(path, format, threshold string, stdout, stderr io.Writer) int {
@@ -128,7 +163,7 @@ Usage: otellens <command> [flags]
 
 Commands:
   audit     review a local Collector configuration
-  inspect   sample one Collector metrics endpoint (not implemented)
+  inspect   sample one Collector metrics endpoint and check exporter queues
   diagnose  combine local config and endpoint evidence (not implemented)
 
 Run otellens <command> --help for flags.

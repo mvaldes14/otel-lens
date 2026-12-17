@@ -54,9 +54,10 @@ type Diagnostic struct {
 	Status Status
 }
 
-// Sample retains source metric families and labels. CapturedAt is local scrape
-// completion time, distinct from any source timestamp on a metric.
+// Sample retains source metric families and labels. Slot is the planned scrape
+// time. CapturedAt is local completion time, not a source metric timestamp.
 type Sample struct {
+	Slot       time.Time
 	CapturedAt time.Time
 	Families   map[string]*dto.MetricFamily
 }
@@ -112,6 +113,7 @@ func schedule(ctx context.Context, opts Options, run func(context.Context) (Samp
 		sample, status := run(attempt)
 		cancel()
 		if status == "" {
+			sample.Slot = slot
 			result.Samples = append(result.Samples, sample)
 		} else {
 			result.Diagnostics = append(result.Diagnostics, Diagnostic{slot, status})
