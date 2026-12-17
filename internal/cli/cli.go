@@ -70,6 +70,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if configPath != nil && strings.TrimSpace(*configPath) == "" {
 		return fail(stderr, "--config is required")
 	}
+	if command == "diagnose" && strings.TrimSpace(*endpoint) == "" {
+		return fail(stderr, "--endpoint is required")
+	}
 	if endpoint != nil {
 		if !validEndpoint(*endpoint) {
 			return fail(stderr, "--endpoint must be an HTTP(S) URL without userinfo")
@@ -84,6 +87,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "inspect":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
 		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
+	case "diagnose":
+		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
+		return diagnose(*configPath, *endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
 	default:
 		return fail(stderr, command+" is not implemented yet")
 	}
@@ -111,6 +117,39 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 	}
 	if n, err := stdout.Write(data); err != nil || n != len(data) {
 		return fail(stderr, "cannot write inspect report")
+	}
+	if r.MeetsThreshold(threshold) {
+		return exitFinding
+	}
+	return exitOK
+}
+
+func diagnose(path, endpoint, claim string, opts metrics.Options, format, threshold string, stdout, stderr io.Writer) int {
+	doc, err := config.ReadFile(path)
+	if err != nil {
+		return fail(stderr, err.Error())
+	}
+	result, err := metrics.Collect(context.Background(), endpoint, opts)
+	if err != nil {
+		switch err {
+		case metrics.ErrOptions, metrics.ErrEndpoint, metrics.ErrNoSamples:
+			return fail(stderr, err.Error())
+		default:
+			return fail(stderr, "cannot collect metrics")
+		}
+	}
+	r := report.NewDiagnose(report.NewAudit(rules.StaticAudit(doc.ActiveGraph())), report.NewInspect(result, opts.Interval, claim))
+	var data []byte
+	if format == "json" {
+		data, err = r.JSON()
+		if err != nil {
+			return fail(stderr, "cannot render diagnose report")
+		}
+	} else {
+		data = r.Text()
+	}
+	if n, err := stdout.Write(data); err != nil || n != len(data) {
+		return fail(stderr, "cannot write diagnose report")
 	}
 	if r.MeetsThreshold(threshold) {
 		return exitFinding
@@ -164,7 +203,7 @@ Usage: otellens <command> [flags]
 Commands:
   audit     review a local Collector configuration
   inspect   sample one Collector metrics endpoint and check runtime evidence
-  diagnose  combine local config and endpoint evidence (not implemented)
+  diagnose  combine local config and endpoint evidence without unverified attribution
 
 Run otellens <command> --help for flags.
 `)

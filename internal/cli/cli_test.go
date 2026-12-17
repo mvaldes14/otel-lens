@@ -30,26 +30,6 @@ func TestHelp(t *testing.T) {
 	}
 }
 
-func TestRunDoesNotReportUnimplementedWorkflowsAsSuccess(t *testing.T) {
-	cases := []struct {
-		name string
-		args []string
-	}{
-		{"diagnose", []string{"diagnose", "--config", "collector.yaml", "--endpoint", "https://localhost:8888/metrics", "--duration", "30s", "--interval", "5s", "--timeout", "10s", "--collector-version", "v0.0.0"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := Run(tc.args, &stdout, &stderr); code != 2 {
-				t.Fatalf("exit = %d, want 2", code)
-			}
-			if stdout.Len() != 0 || !strings.Contains(stderr.String(), "not implemented yet") {
-				t.Fatalf("stdout = %q, stderr = %q", stdout.String(), stderr.String())
-			}
-		})
-	}
-}
-
 func TestAuditGoldenAndGate(t *testing.T) {
 	for _, format := range []string{"text", "json"} {
 		want, err := os.ReadFile("../../testdata/audit.golden." + format)
