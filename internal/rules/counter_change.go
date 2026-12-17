@@ -1,0 +1,137 @@
+package rules
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/metrics"
+)
+
+type CounterReport struct {
+	ID             ID
+	Title          string
+	Scope          string
+	Family         string
+	Recommendation string
+	Outcome        Outcome
+	Gaps           []string
+	Targets        []CounterTarget
+}
+
+type CounterTarget struct {
+	Label          string        `json:"label"`
+	Outcome        Outcome       `json:"outcome"`
+	ValidIntervals int           `json:"valid_intervals"`
+	Evidence       *CounterDelta `json:"evidence,omitempty"`
+	Gaps           []string      `json:"gaps"`
+}
+
+type CounterDelta struct {
+	From    time.Time `json:"from"`
+	Through time.Time `json:"through"`
+	Delta   float64   `json:"delta"`
+}
+
+type counterTrack struct {
+	CounterTarget
+	gaps        map[string]bool
+	seen, index int
+	slot, at    time.Time
+	value       float64
+}
+
+// EvaluateCounterChange reports independently observed deltas. It never
+// bridges missing slots or resets, sums unrelated series, or infers delivery.
+func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) CounterReport {
+	r := CounterReport{Family: data.Family, Outcome: Unknown, Gaps: []string{}, Targets: []CounterTarget{}}
+	switch data.Kind {
+	case metrics.EnqueueFailures:
+		r.ID, r.Title, r.Scope = "RUN002", "Exporter enqueue failures", "exporter"
+		r.Recommendation = "Check exporter queue pressure, downstream responsiveness, and enqueue errors."
+	case metrics.SendFailures:
+		r.ID, r.Title, r.Scope = "RUN003", "Exporter send failures", "exporter"
+		r.Recommendation = "Check exporter error logs and downstream connectivity or rejections; failed attempts do not establish final delivery."
+	case metrics.ReceiverRefusals:
+		r.ID, r.Title, r.Scope = "RUN004", "Receiver refusals", "receiver"
+		r.Recommendation = "Check receiver errors and downstream pipeline backpressure before changing receiver limits."
+	}
+	if data.Gap != "" {
+		r.Gaps = append(r.Gaps, data.Gap)
+		return r
+	}
+	tracks := make(map[string]*counterTrack)
+	frameGaps := make(map[string]bool)
+	for i, frame := range data.Frames {
+		for _, gap := range frame.Gaps {
+			frameGaps[gap] = true
+		}
+		for id, value := range frame.Series {
+			t := tracks[id]
+			if t == nil {
+				t = &counterTrack{CounterTarget: CounterTarget{Outcome: Unknown}, gaps: make(map[string]bool), index: -1}
+				tracks[id] = t
+			}
+			t.observe(i, interval, frame, value)
+		}
+	}
+	r.Gaps = sortedGapCodes(frameGaps)
+	ids := make([]string, 0, len(tracks))
+	for id := range tracks {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	allPass := len(ids) != 0 && len(r.Gaps) == 0
+	for i, id := range ids {
+		t := tracks[id]
+		if t.seen < len(data.Frames) {
+			t.gaps["missing_counter_series"] = true
+			allPass = false
+		}
+		if t.ValidIntervals == 0 {
+			t.gaps["insufficient_counter_interval"] = true
+		}
+		t.Label = fmt.Sprintf("series#%d", i+1)
+		t.Gaps = sortedGapCodes(t.gaps)
+		r.Targets = append(r.Targets, t.CounterTarget)
+		if t.Outcome == Finding {
+			r.Outcome = Finding
+		}
+		allPass = allPass && t.Outcome == Pass
+	}
+	if allPass {
+		r.Outcome = Pass
+	}
+	return r
+}
+
+func (t *counterTrack) observe(index int, interval time.Duration, f metrics.CounterFrame, value float64) {
+	t.seen++
+	if f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
+		t.gaps["incompatible_counter_sample"] = true
+		return
+	}
+	if t.index >= 0 {
+		switch {
+		case !f.CapturedAt.After(t.at):
+			t.gaps["non_monotonic_counter_time"] = true
+			return
+		case index != t.index+1 || f.Slot.Sub(t.slot) != interval:
+			t.gaps["discontinuous_counter_samples"] = true
+		case value < t.value:
+			t.gaps["counter_reset"] = true
+		default:
+			t.ValidIntervals++
+			delta := value - t.value
+			if t.Evidence == nil || delta > t.Evidence.Delta {
+				t.Evidence = &CounterDelta{From: t.at.UTC(), Through: f.CapturedAt.UTC(), Delta: delta}
+			}
+			if delta > 0 {
+				t.Outcome = Finding
+			} else if t.Outcome == Unknown {
+				t.Outcome = Pass
+			}
+		}
+	}
+	t.index, t.slot, t.at, t.value = index, f.Slot, f.CapturedAt, value
+}

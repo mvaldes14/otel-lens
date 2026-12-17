@@ -1,6 +1,6 @@
 # OtelLens
 
-Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure. Audit does not start a Collector, resolve providers, contact endpoints, validate native Collector settings, or measure runtime behavior. `diagnose` is not implemented.
+Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure, exporter failures, and receiver refusals. Audit does not start a Collector, resolve providers, contact endpoints, validate native Collector settings, or measure runtime behavior. `diagnose` is not implemented.
 
 ```sh
 task check
@@ -17,7 +17,9 @@ RUN001 warns at **≥80% observed occupancy across ≥5s** of consecutive valid 
 
 Current mapping is intentionally narrow: `otlphttp` logs queue gauges matching the upstream contrib **0.144.0** or **0.166.0** [fixtures](testdata/runtime/README.md). A single observed contrib `target_info` identity and tested release select a candidate profile; the pair must also match gauge types, HELP unit descriptions and version-specific labels. Metadata isn't attestation. `--collector-version` is optional corroboration only; a conflicting claim or missing, ambiguous, or unsupported mapping yields unknown. Units are reported generically as queue units; the endpoint doesn't establish the configured sizer. Evidence is only attributed to a redacted exporter ordinal, never a pipeline.
 
-Inspect JSON v1 is separate from audit JSON v1. It reports the observed window, sanitized collection gap counts, version provenance, RUN001 outcome and policy, and per-exporter observations and gaps. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
+RUN002 warns on exporter enqueue failures, RUN003 on failed send attempts, and RUN004 on receiver refusals. Each warns on a positive log-record counter delta between adjacent valid scrape slots with positive elapsed time. The mapping is limited to the same upstream contrib releases, the fixture-backed OTLP/HTTP exporter and receiver profiles, and their declared counter types, HELP, and labels. An absent series is unknown, not zero. A reset, incompatible sample, or missing slot breaks the interval; later adjacent valid samples can recover. Failed attempts and refusals are independent observations, not end-to-end loss or config causality.
+
+Inspect JSON v1 is separate from audit JSON v1. It reports the observed window, sanitized collection gap counts, version provenance, RUN001 outcome and policy, and per-exporter observations and gaps. `counter_rules` adds independently evaluated series with rule-local ordinals (not join keys across rules), gap reasons, and the largest valid delta and its interval per series. Destination, error and component labels remain internal; deltas are never added across series or intervals. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
 
 ## Static audit
 

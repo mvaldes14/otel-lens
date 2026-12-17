@@ -163,7 +163,7 @@ Usage: otellens <command> [flags]
 
 Commands:
   audit     review a local Collector configuration
-  inspect   sample one Collector metrics endpoint and check exporter queues
+  inspect   sample one Collector metrics endpoint and check runtime evidence
   diagnose  combine local config and endpoint evidence (not implemented)
 
 Run otellens <command> --help for flags.

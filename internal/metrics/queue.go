@@ -15,9 +15,9 @@ const (
 	queueCapacityHelp   = "Fixed capacity of the retry queue (in batches). [Alpha]"
 )
 
-// QueueSource contains only allowlisted display values. Metadata is observed,
+// RuntimeSource contains only allowlisted display values. Metadata is observed,
 // not attested, and a command-line claim never enables a mapping.
-type QueueSource struct {
+type RuntimeSource struct {
 	Distribution string `json:"distribution,omitempty"`
 	Release      string `json:"release,omitempty"`
 	Metadata     string `json:"metadata"`
@@ -25,7 +25,7 @@ type QueueSource struct {
 }
 
 type QueueData struct {
-	Source QueueSource
+	Source RuntimeSource
 	Frames []QueueFrame
 	Gap    string
 }
@@ -45,9 +45,27 @@ type QueuePoint struct {
 // The matching gauge pair has a common queue unit, but telemetry does not
 // establish the configured queue sizer. No queue value implies pipeline identity.
 func NormalizeQueues(samples []Sample, claim string) QueueData {
-	out := QueueData{Source: QueueSource{Metadata: "missing", Claim: "absent"}}
+	source, gap := selectRuntimeSource(samples, claim)
+	out := QueueData{Source: source, Gap: gap}
+	if gap != "" {
+		return out
+	}
+	for _, sample := range samples {
+		frame := QueueFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt}
+		if sample.Families["target_info"] == nil {
+			frame.Gap = "mapping_missing"
+		} else {
+			frame.Queues, frame.Gap = readQueues(sample.Families, source.Release)
+		}
+		out.Frames = append(out.Frames, frame)
+	}
+	return out
+}
+
+func selectRuntimeSource(samples []Sample, claim string) (RuntimeSource, string) {
+	source := RuntimeSource{Metadata: "missing", Claim: "absent"}
 	if claim != "" {
-		out.Source.Claim = "unverified"
+		source.Claim = "unverified"
 	}
 	var observed queueTarget
 	for _, sample := range samples {
@@ -56,41 +74,28 @@ func NormalizeQueues(samples []Sample, claim string) QueueData {
 		case issue == "missing":
 			continue
 		case issue != "":
-			out.Source.Metadata = issue
-			out.Gap = "mapping_" + issue
-			return out
+			source.Metadata = issue
+			return source, "mapping_" + issue
 		case observed != (queueTarget{}) && observed != target:
-			out.Source.Metadata = "conflicting"
-			out.Gap = "mapping_conflicting"
-			return out
+			source.Metadata = "conflicting"
+			return source, "mapping_conflicting"
 		}
 		observed = target
 	}
 	if observed == (queueTarget{}) {
-		out.Gap = "mapping_missing"
-		return out
+		return source, "mapping_missing"
 	}
-	out.Source.Distribution = "opentelemetry-collector-contrib"
-	out.Source.Release = observed.release
-	out.Source.Metadata = "observed_target_info"
+	source.Distribution = "opentelemetry-collector-contrib"
+	source.Release = observed.release
+	source.Metadata = "observed_target_info"
 	if claim != "" {
 		if strings.TrimPrefix(claim, "v") != observed.release {
-			out.Source.Claim = "conflicting"
-			out.Gap = "version_claim_conflict"
-			return out
+			source.Claim = "conflicting"
+			return source, "version_claim_conflict"
 		}
-		out.Source.Claim = "matches_observed"
+		source.Claim = "matches_observed"
 	}
-	for _, sample := range samples {
-		frame := QueueFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt}
-		if sample.Families["target_info"] == nil {
-			frame.Gap = "mapping_missing"
-		} else {
-			frame.Queues, frame.Gap = readQueues(sample.Families, observed.release)
-		}
-		out.Frames = append(out.Frames, frame)
-	}
-	return out
+	return source, ""
 }
 
 type queueTarget struct{ release, instance string }
