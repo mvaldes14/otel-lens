@@ -1,6 +1,6 @@
 # Bounded metrics collection (DO-960)
 
-`Collect` is internal. It is not wired to `inspect` or `diagnose` and does not select a release mapping, calculate findings, or expose a report schema.
+`Collect` is the bounded sampling boundary used by `inspect` and `diagnose`. It does not select metric mappings, evaluate findings, or define report schemas; those belong to `internal/metrics` normalization, `internal/rules`, and `internal/report` respectively.
 
 | Setting | Default | Inclusive bounds |
 |---|---:|---:|

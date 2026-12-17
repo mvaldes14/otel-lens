@@ -1,12 +1,13 @@
 # OtelLens
 
-Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure, exporter failures, and receiver refusals. Audit does not start a Collector, resolve providers, contact endpoints, validate native Collector settings, or measure runtime behavior. `diagnose` is not implemented.
+Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure, exporter failures, and receiver refusals. `diagnose` combines both sources and evaluates MIX001 when queue pressure and enqueue failures overlap. Config/runtime binding is currently unverified, so runtime evidence is never attributed to config pipelines. Audit does not start a Collector, resolve providers, validate native Collector settings, or measure runtime behavior.
 
 ```sh
 task check
 .build/otellens audit --config testdata/collector.yaml
 .build/otellens audit --config testdata/audit.yaml --format json --fail-on info
 .build/otellens inspect --endpoint http://127.0.0.1:8888/metrics --format json --fail-on warning
+.build/otellens diagnose --config testdata/collector.yaml --endpoint http://127.0.0.1:8888/metrics --format json --fail-on warning
 ```
 
 ## Runtime inspect
@@ -15,11 +16,13 @@ task check
 
 RUN001 warns at **≥80% observed occupancy across ≥5s** of consecutive valid observations at unchanged positive capacity. Missing observations, skipped slots, ambiguous joins, and capacity changes break the window. This is sampled evidence, not proof of continuous saturation, data loss, or pipeline latency. If a target cannot establish a window, its outcome is unknown rather than healthy.
 
-Current mapping is intentionally narrow: `otlphttp` logs queue gauges matching the upstream contrib **0.144.0** or **0.166.0** [fixtures](testdata/runtime/README.md). A single observed contrib `target_info` identity and tested release select a candidate profile; the pair must also match gauge types, HELP unit descriptions and version-specific labels. Metadata isn't attestation. `--collector-version` is optional corroboration only; a conflicting claim or missing, ambiguous, or unsupported mapping yields unknown. Units are reported generically as queue units; the endpoint doesn't establish the configured sizer. Evidence is only attributed to a redacted exporter ordinal, never a pipeline.
+Queue mapping accepts known `otlphttp` and `clickhouse` exporter identities when gauge type, HELP, compatible size/capacity pair, and complete series labels match. Queue series can include extra labels; they are retained for identity, not emitted. Runtime metadata and `--collector-version` are provenance, not attestation or a blanket release gate. Missing, ambiguous, incompatible, or unsupported mappings yield unknown. Units are reported generically as queue units; the endpoint doesn't establish the configured sizer. Evidence is only attributed to a redacted exporter ordinal, never a pipeline. The pinned contrib **0.144.0** and **0.166.0** [fixtures](testdata/runtime/README.md) remain regression evidence, not a distro-wide support claim.
 
-RUN002 warns on exporter enqueue failures, RUN003 on failed send attempts, and RUN004 on receiver refusals. Each warns on a positive log-record counter delta between adjacent valid scrape slots with positive elapsed time. The mapping is limited to the same upstream contrib releases, the fixture-backed OTLP/HTTP exporter and receiver profiles, and their declared counter types, HELP, and labels. An absent series is unknown, not zero. A reset, incompatible sample, or missing slot breaks the interval; later adjacent valid samples can recover. Failed attempts and refusals are independent observations, not end-to-end loss or config causality.
+RUN002 warns on exporter enqueue failures, RUN003 on failed send attempts, and RUN004 on receiver refusals. Each warns on a positive log-record counter delta between adjacent valid scrape slots with positive elapsed time. Known aliases with and without `_total` require declared counter type, compatible HELP, and supported OTLP/HTTP exporter or receiver labels; this is not a claim of support for every Collector distribution. An absent series is unknown, not zero. A reset, incompatible sample, or missing slot breaks the interval; later adjacent valid samples can recover. Failed attempts and refusals are independent observations, not end-to-end loss or config causality.
 
-Inspect JSON v1 is separate from audit JSON v1. It reports the observed window, sanitized collection gap counts, version provenance, RUN001 outcome and policy, and per-exporter observations and gaps. `counter_rules` adds independently evaluated series with rule-local ordinals (not join keys across rules), gap reasons, and the largest valid delta and its interval per series. Destination, error and component labels remain internal; deltas are never added across series or intervals. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
+Inspect JSON v1 is separate from audit JSON v1. It reports the observed window, sanitized collection gap counts, version provenance, RUN001 outcome and policy, and per-exporter observations and gaps. `counter_rules` adds independently evaluated series with rule-local ordinals (not join keys across rules), gap reasons, and the largest valid delta and its interval per series. Destination, error and component labels remain internal; deltas are never added across series or intervals.
+
+`diagnose` JSON v1 wraps unchanged audit and inspect reports with explicit binding provenance and `mixed_rules`. MIX001 warns only when a sustained RUN001 queue-pressure window overlaps a positive RUN002 enqueue-failure interval for the same unambiguous logs exporter. It does not establish root cause or permanent telemetry loss. Missing, ambiguous, incompatible, or non-overlapping evidence stays unknown; `inspect` output and JSON remain unchanged. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
 
 ## Static audit
 

@@ -50,6 +50,14 @@ func labelValue(m *dto.Metric, name string) string {
 	return ""
 }
 
+func labelMap(m *dto.Metric) map[string]string {
+	labels := make(map[string]string, len(m.GetLabel()))
+	for _, label := range m.GetLabel() {
+		labels[label.GetName()] = label.GetValue()
+	}
+	return labels
+}
+
 // labelIdentity canonicalizes the complete set; its output is never displayable.
 func labelIdentity(source []*dto.LabelPair) (string, bool) {
 	labels := slices.Clone(source)

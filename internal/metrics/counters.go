@@ -37,7 +37,9 @@ type CounterData struct {
 
 type CounterFrame struct {
 	Slot, CapturedAt time.Time
-	Series           map[string]float64 // raw complete identity; internal only
+	Series           map[string]float64           // raw complete identity; internal only
+	ExporterIDs      map[string]string            `json:"-"`
+	Labels           map[string]map[string]string `json:"-"`
 	Gaps             []string
 }
 
@@ -70,7 +72,7 @@ func NormalizeCounters(samples []Sample, claim string) []CounterData {
 				if f.GetType() != dto.MetricType_COUNTER || !matchesCounterHelp(f.GetHelp(), p) {
 					frame.Gaps = []string{"incompatible_counter_type_or_unit"}
 				} else {
-					frame.Series, frame.Gaps = readCounterSeries(f.Metric, p.kind)
+					frame.Series, frame.ExporterIDs, frame.Labels, frame.Gaps = readCounterSeries(f.Metric, p.kind)
 				}
 			}
 			data.Frames = append(data.Frames, frame)
@@ -88,8 +90,10 @@ func matchesCounterHelp(help string, p struct {
 	return help == p.help || (p.kind == SendFailures && help == detailedSendFailureHelp)
 }
 
-func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64, []string) {
+func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64, map[string]string, map[string]map[string]string, []string) {
 	out := make(map[string]float64)
+	exporterIDs := make(map[string]string)
+	labelsByID := make(map[string]map[string]string)
 	seen := make(map[string]bool)
 	var invalidLabels, invalidSample, duplicates bool
 	for _, m := range rows {
@@ -110,6 +114,8 @@ func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64
 			continue
 		}
 		out[id] = c.GetValue()
+		exporterIDs[id] = labelValue(m, "exporter")
+		labelsByID[id] = labelMap(m)
 	}
 	var gaps []string
 	if invalidLabels {
@@ -121,7 +127,7 @@ func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64
 	if duplicates {
 		gaps = append(gaps, "ambiguous_counter_series")
 	}
-	return out, gaps
+	return out, exporterIDs, labelsByID, gaps
 }
 
 func isExactCount(v float64) bool {

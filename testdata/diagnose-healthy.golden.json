@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "command": "diagnose",
+  "binding": {
+    "status": "unverified",
+    "reason": "the supplied configuration cannot be verified as the configuration running at the metrics endpoint"
+  },
+  "audit": {
+    "schema_version": 1,
+    "command": "audit",
+    "coverage": {
+      "evaluated": 4,
+      "unknown": 0,
+      "not_applicable": 1
+    },
+    "rules": [
+      {
+        "rule": "CFG001",
+        "outcome": "finding",
+        "unknown_targets": 2
+      },
+      {
+        "rule": "CFG002",
+        "outcome": "finding",
+        "unknown_targets": 2
+      },
+      {
+        "rule": "CFG003",
+        "outcome": "pass",
+        "unknown_targets": 0
+      },
+      {
+        "rule": "CFG004",
+        "outcome": "not_applicable",
+        "unknown_targets": 0
+      },
+      {
+        "rule": "CFG005",
+        "outcome": "finding",
+        "unknown_targets": 1
+      }
+    ],
+    "pipelines": [
+      {
+        "label": "logs#1",
+        "checks": [
+          {
+            "rule": "CFG001",
+            "outcome": "finding",
+            "reason": "no memory_limiter in the processor list",
+            "config_path": "service.pipelines.*.processors",
+            "finding": {
+              "title": "Missing memory limiter",
+              "severity": "info",
+              "impact": "Pipeline has no configured memory limiter to apply backpressure under memory pressure.",
+              "confidence": "structural observation",
+              "recommendation": "Consider adding a memory_limiter as the first processor and sizing it for the Collector's memory budget.",
+              "reference": "https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices"
+            }
+          },
+          {
+            "rule": "CFG002",
+            "outcome": "not_applicable",
+            "reason": "no memory_limiter to order",
+            "config_path": "service.pipelines.*.processors"
+          }
+        ]
+      },
+      {
+        "label": "logs#2",
+        "checks": [
+          {
+            "rule": "CFG001",
+            "outcome": "unknown",
+            "reason": "processor wiring is unresolved",
+            "config_path": "service.pipelines.*.processors"
+          },
+          {
+            "rule": "CFG002",
+            "outcome": "unknown",
+            "reason": "processor wiring is unresolved",
+            "config_path": "service.pipelines.*.processors"
+          }
+        ]
+      },
+      {
+        "label": "metrics#1",
+        "checks": [
+          {
+            "rule": "CFG001",
+            "outcome": "pass",
+            "reason": "processor list contains a memory_limiter",
+            "config_path": "service.pipelines.*.processors",
+            "processor_position": 2
+          },
+          {
+            "rule": "CFG002",
+            "outcome": "finding",
+            "reason": "another processor precedes the first memory_limiter",
+            "config_path": "service.pipelines.*.processors",
+            "processor_position": 2,
+            "finding": {
+              "title": "Memory limiter ordering",
+              "severity": "info",
+              "impact": "Earlier processors can consume resources before the memory limiter applies backpressure.",
+              "confidence": "structural observation",
+              "recommendation": "Consider moving the first memory_limiter to the start of the processor list.",
+              "reference": "https://github.com/open-telemetry/opentelemetry-collector/tree/main/processor/memorylimiterprocessor#best-practices"
+            }
+          },
+          {
+            "rule": "CFG004",
+            "outcome": "not_applicable",
+            "component": "exporter#3",
+            "reason": "neither insecure TLS flag is explicitly configured",
+            "config_path": "exporters.*.tls"
+          },
+          {
+            "rule": "CFG005",
+            "outcome": "unknown",
+            "component": "exporter#3",
+            "reason": "sending_queue.enabled is omitted; default not evaluated",
+            "config_path": "exporters.*.sending_queue.enabled"
+          }
+        ]
+      },
+      {
+        "label": "other#1",
+        "checks": [
+          {
+            "rule": "CFG001",
+            "outcome": "unknown",
+            "reason": "memory limiter applicability is unverified for this signal",
+            "config_path": "service.pipelines.*.processors"
+          },
+          {
+            "rule": "CFG002",
+            "outcome": "unknown",
+            "reason": "memory limiter applicability is unverified for this signal",
+            "config_path": "service.pipelines.*.processors"
+          }
+        ]
+      },
+      {
+        "label": "traces#1",
+        "checks": [
+          {
+            "rule": "CFG001",
+            "outcome": "pass",
+            "reason": "processor list contains a memory_limiter",
+            "config_path": "service.pipelines.*.processors",
+            "processor_position": 1
+          },
+          {
+            "rule": "CFG002",
+            "outcome": "pass",
+            "reason": "first processor is a memory_limiter",
+            "config_path": "service.pipelines.*.processors",
+            "processor_position": 1
+          },
+          {
+            "rule": "CFG004",
+            "outcome": "not_applicable",
+            "component": "exporter#2",
+            "reason": "neither insecure TLS flag is explicitly configured",
+            "config_path": "exporters.*.tls"
+          },
+          {
+            "rule": "CFG005",
+            "outcome": "pass",
+            "component": "exporter#2",
+            "reason": "sending_queue.enabled is explicitly true in YAML",
+            "config_path": "exporters.*.sending_queue.enabled"
+          }
+        ]
+      }
+    ],
+    "shared": [
+      {
+        "rule": "CFG003",
+        "outcome": "pass",
+        "component": "exporter#1",
+        "reason": "a supported explicit reference was observed",
+        "config_path": "exporters.*"
+      },
+      {
+        "rule": "CFG003",
+        "outcome": "pass",
+        "component": "exporter#2",
+        "reason": "a supported explicit reference was observed",
+        "config_path": "exporters.*"
+      },
+      {
+        "rule": "CFG003",
+        "outcome": "pass",
+        "component": "exporter#3",
+        "reason": "a supported explicit reference was observed",
+        "config_path": "exporters.*"
+      },
+      {
+        "rule": "CFG003",
+        "outcome": "pass",
+        "component": "processor#1",
+        "reason": "a supported explicit reference was observed",
+        "config_path": "processors.*"
+      },
+      {
+        "rule": "CFG003",
+        "outcome": "pass",
+        "component": "processor#2",
+        "reason": "a supported explicit reference was observed",
+        "config_path": "processors.*"
+      },
+      {
+        "rule": "CFG004",
+        "outcome": "not_applicable",
+        "component": "exporter#1",
+        "reason": "neither insecure TLS flag is explicitly configured",
+        "config_path": "exporters.*.tls"
+      },
+      {
+        "rule": "CFG005",
+        "outcome": "finding",
+        "component": "exporter#1",
+        "reason": "sending_queue.enabled is explicitly false in YAML",
+        "config_path": "exporters.*.sending_queue.enabled",
+        "finding": {
+          "title": "Sending queue explicitly disabled",
+          "severity": "info",
+          "impact": "Disabling the sending queue can reduce buffering during downstream slowdowns; configuration does not show delivery loss.",
+          "confidence": "structural observation",
+          "recommendation": "Review buffering, latency, and resource requirements before enabling the sending queue.",
+          "reference": "https://github.com/open-telemetry/opentelemetry-collector/blob/v0.128.0/exporter/exporterhelper/README.md#configuration"
+        }
+      }
+    ]
+  },
+  "inspect": {
+    "schema_version": 1,
+    "command": "inspect",
+    "observed_window": {
+      "from": "2026-01-01T00:00:00.001Z",
+      "through": "2026-01-01T00:00:05.001Z"
+    },
+    "coverage": {
+      "usable_samples": 2,
+      "collection_gaps": {},
+      "unknown_targets": 0,
+      "rule_gaps": []
+    },
+    "version_provenance": {
+      "distribution": "opentelemetry-collector-contrib",
+      "release": "0.166.0",
+      "metadata": "observed_target_info",
+      "claim": "absent"
+    },
+    "rule": {
+      "id": "RUN001",
+      "outcome": "pass",
+      "threshold_percent": 80,
+      "minimum_window_seconds": 5,
+      "size_metric": "otelcol_exporter_queue_size",
+      "capacity_metric": "otelcol_exporter_queue_capacity",
+      "units": "queue_units"
+    },
+    "exporters": [
+      {
+        "label": "exporter#1",
+        "signal": "logs",
+        "scope": "exporter",
+        "outcome": "pass",
+        "valid_observations": 2,
+        "latest": {
+          "at": "2026-01-01T00:00:05.001Z",
+          "size": 0,
+          "capacity": 4
+        },
+        "evaluated_window": {
+          "from": "2026-01-01T00:00:00.001Z",
+          "through": "2026-01-01T00:00:05.001Z",
+          "observations": 2,
+          "capacity": 4,
+          "min_size": 0,
+          "max_size": 0
+        },
+        "gaps": []
+      }
+    ],
+    "counter_rules": [
+      {
+        "id": "RUN002",
+        "title": "Exporter enqueue failures",
+        "outcome": "unknown",
+        "metric": "otelcol_exporter_enqueue_failed_log_records",
+        "units": "log_records",
+        "scope": "exporter",
+        "gaps": [
+          "missing_counter_family"
+        ],
+        "series": []
+      },
+      {
+        "id": "RUN003",
+        "title": "Exporter send failures",
+        "outcome": "unknown",
+        "metric": "otelcol_exporter_send_failed_log_records",
+        "units": "log_records",
+        "scope": "exporter",
+        "gaps": [
+          "missing_counter_family"
+        ],
+        "series": []
+      },
+      {
+        "id": "RUN004",
+        "title": "Receiver refusals",
+        "outcome": "pass",
+        "metric": "otelcol_receiver_refused_log_records",
+        "units": "log_records",
+        "scope": "receiver",
+        "gaps": [],
+        "series": [
+          {
+            "label": "series#1",
+            "outcome": "pass",
+            "valid_intervals": 1,
+            "evidence": {
+              "from": "2026-01-01T00:00:00.001Z",
+              "through": "2026-01-01T00:00:05.001Z",
+              "delta": 0
+            },
+            "gaps": []
+          }
+        ]
+      }
+    ]
+  },
+  "mixed_rules": [
+    {
+      "id": "MIX001",
+      "title": "Queue pressure with enqueue failures",
+      "outcome": "unknown",
+      "targets": [
+        {
+          "exporter": "exporter#1",
+          "outcome": "unknown",
+          "gaps": [
+            "missing_enqueue_evidence"
+          ]
+        }
+      ],
+      "gaps": [
+        "missing_counter_family"
+      ]
+    }
+  ]
+}

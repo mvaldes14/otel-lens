@@ -29,6 +29,12 @@ type QueuePressureTarget struct {
 	Latest   *QueueObservation
 	Window   *QueueWindow
 	Gaps     []string
+
+	exporterID        string
+	signal            string
+	labels            map[string]string
+	validWindow       *QueueWindow
+	correlationWindow *QueueWindow
 }
 
 type QueueObservation struct {
@@ -69,7 +75,10 @@ func EvaluateQueuePressure(data metrics.QueueData, interval time.Duration) Queue
 		for id, p := range frame.Queues {
 			track := tracks[id]
 			if track == nil {
-				track = &queueTrack{QueuePressureTarget: QueuePressureTarget{Outcome: Unknown}, gaps: make(map[string]bool), lastIndex: -1}
+				track = &queueTrack{QueuePressureTarget: QueuePressureTarget{
+					Outcome: Unknown, exporterID: p.ExporterID,
+					signal: p.Signal, labels: p.Labels,
+				}, gaps: make(map[string]bool), lastIndex: -1}
 				tracks[id] = track
 			}
 			track.observe(i, interval, frame, p)
@@ -144,6 +153,14 @@ func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueF
 		growQueueWindow(&t.highRun, at, p)
 	} else {
 		t.highRun = QueueWindow{}
+	}
+	if qualifies(t.validRun) {
+		w := t.validRun
+		t.validWindow = &w
+	}
+	if qualifies(t.highRun) {
+		w := t.highRun
+		t.correlationWindow = &w
 	}
 	if t.Outcome != Finding && qualifies(t.highRun) {
 		w := t.highRun
