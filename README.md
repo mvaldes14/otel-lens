@@ -1,12 +1,23 @@
 # OtelLens
 
-Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` and `diagnose` are not implemented. Audit does not start a Collector, resolve providers, contact endpoints, validate native Collector settings, or measure runtime behavior.
+Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure. Audit does not start a Collector, resolve providers, contact endpoints, validate native Collector settings, or measure runtime behavior. `diagnose` is not implemented.
 
 ```sh
 task check
 .build/otellens audit --config testdata/collector.yaml
 .build/otellens audit --config testdata/audit.yaml --format json --fail-on info
+.build/otellens inspect --endpoint http://127.0.0.1:8888/metrics --format json --fail-on warning
 ```
+
+## Runtime inspect
+
+`inspect` reads one HTTP(S) endpoint using Prometheus text 0.0.4. Defaults: 30s collection window, 5s cadence, 10s timeout per attempt, verified TLS, and no redirects. See [sampler bounds](internal/metrics/README.md).
+
+RUN001 warns at **≥80% observed occupancy across ≥5s** of consecutive valid observations at unchanged positive capacity. Missing observations, skipped slots, ambiguous joins, and capacity changes break the window. This is sampled evidence, not proof of continuous saturation, data loss, or pipeline latency. If a target cannot establish a window, its outcome is unknown rather than healthy.
+
+Current mapping is intentionally narrow: `otlphttp` logs queue gauges matching the upstream contrib **0.144.0** or **0.166.0** [fixtures](testdata/runtime/README.md). A single observed contrib `target_info` identity and tested release select a candidate profile; the pair must also match gauge types, HELP unit descriptions and version-specific labels. Metadata isn't attestation. `--collector-version` is optional corroboration only; a conflicting claim or missing, ambiguous, or unsupported mapping yields unknown. Units are reported generically as queue units; the endpoint doesn't establish the configured sizer. Evidence is only attributed to a redacted exporter ordinal, never a pipeline.
+
+Inspect JSON v1 is separate from audit JSON v1. It reports the observed window, sanitized collection gap counts, version provenance, RUN001 outcome and policy, and per-exporter observations and gaps. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
 
 ## Static audit
 

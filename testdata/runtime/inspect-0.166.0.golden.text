@@ -1,0 +1,8 @@
+OtelLens inspect — exporter evidence; pipeline identity not established
+Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z (2 usable samples)
+Version: observed_target_info (contrib 0.166.0); claim: absent
+RUN001 finding — export queue pressure (≥80% across ≥5s)
+warning: Check downstream exporter responsiveness and throughput before changing queue settings.
+exporter#1 [logs] finding (2 valid observations)
+  Latest: 4/4 queue_units at 2026-01-01T00:00:05.001Z
+  Evaluated: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z (2 observations; size 4–4 / 4 queue_units)

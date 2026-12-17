@@ -35,7 +35,6 @@ func TestRunDoesNotReportUnimplementedWorkflowsAsSuccess(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"inspect", []string{"inspect", "--endpoint", "http://localhost:8888/metrics"}},
 		{"diagnose", []string{"diagnose", "--config", "collector.yaml", "--endpoint", "https://localhost:8888/metrics", "--duration", "30s", "--interval", "5s", "--timeout", "10s", "--collector-version", "v0.0.0"}},
 	}
 	for _, tc := range cases {
