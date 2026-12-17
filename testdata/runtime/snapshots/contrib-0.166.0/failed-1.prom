@@ -1,0 +1,288 @@
+# HELP http_client_request_body_size Size of HTTP client request bodies.
+# TYPE http_client_request_body_size histogram
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="5"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="10"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="25"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="50"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="75"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="100"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="250"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="500"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="750"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="1000"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="2500"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="5000"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="7500"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="10000"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="+Inf"} 139
+http_client_request_body_size_sum{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 11120
+http_client_request_body_size_count{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 139
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="5"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="10"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="25"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="50"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="75"} 0
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="100"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="250"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="500"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="750"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="1000"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="2500"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="5000"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="7500"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="10000"} 2
+http_client_request_body_size_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="+Inf"} 2
+http_client_request_body_size_sum{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 160
+http_client_request_body_size_count{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 2
+# HELP http_client_request_duration Duration of HTTP client requests.
+# TYPE http_client_request_duration histogram
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.005"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.01"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.025"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.05"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.075"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.1"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.25"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.5"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.75"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="1"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="2.5"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="5"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="7.5"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="10"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="+Inf"} 139
+http_client_request_duration_sum{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 0.09689620199999995
+http_client_request_duration_count{http_request_method="POST",http_response_status_code="200",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 139
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.005"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.01"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.025"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.05"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.075"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.1"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.25"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.5"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="0.75"} 0
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="1"} 2
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="2.5"} 2
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="5"} 2
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="7.5"} 2
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="10"} 2
+http_client_request_duration_bucket{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http",le="+Inf"} 2
+http_client_request_duration_sum{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 1.501977508
+http_client_request_duration_count{http_request_method="POST",http_response_status_code="400",network_protocol_name="http",network_protocol_version="1.0",server_address="127.0.0.1",server_port="14318",url_scheme="http"} 2
+# HELP http_server_request_body_size Size of HTTP server request bodies.
+# TYPE http_server_request_body_size histogram
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="25"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="50"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="75"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="100"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="250"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="500"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="750"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="1000"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="2500"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5000"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="7500"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10000"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="+Inf"} 145
+http_server_request_body_size_sum{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 37990
+http_server_request_body_size_count{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 145
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="25"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="50"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="75"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="100"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="250"} 0
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="500"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="750"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="1000"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="2500"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5000"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="7500"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10000"} 33
+http_server_request_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="+Inf"} 33
+http_server_request_body_size_sum{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 8646
+http_server_request_body_size_count{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 33
+# HELP http_server_request_duration Duration of HTTP server requests.
+# TYPE http_server_request_duration histogram
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.005"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.01"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.025"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.05"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.075"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.1"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.25"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.5"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.75"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="1"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="2.5"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="7.5"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="+Inf"} 145
+http_server_request_duration_sum{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 0.011070916000000004
+http_server_request_duration_count{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 145
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.005"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.01"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.025"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.05"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.075"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.1"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.25"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.5"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0.75"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="1"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="2.5"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="7.5"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10"} 33
+http_server_request_duration_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="+Inf"} 33
+http_server_request_duration_sum{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 0.003628235
+http_server_request_duration_count{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 33
+# HELP http_server_response_body_size Size of HTTP server response bodies.
+# TYPE http_server_response_body_size histogram
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="25"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="50"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="75"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="100"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="250"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="500"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="750"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="1000"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="2500"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5000"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="7500"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10000"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="+Inf"} 145
+http_server_response_body_size_sum{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 3045
+http_server_response_body_size_count{http_request_method="POST",http_response_status_code="200",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 145
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="0"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="25"} 0
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="50"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="75"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="100"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="250"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="500"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="750"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="1000"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="2500"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="5000"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="7500"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="10000"} 33
+http_server_response_body_size_bucket{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http",le="+Inf"} 33
+http_server_response_body_size_sum{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 1485
+http_server_response_body_size_count{http_request_method="POST",http_response_status_code="503",http_route="/v1/logs",network_protocol_name="http",network_protocol_version="1.1",server_address="127.0.0.1",server_port="4318",url_scheme="http"} 33
+# HELP otelcol_exporter_enqueue_failed_log_records Number of log records failed to be added to the sending queue. [Alpha]
+# TYPE otelcol_exporter_enqueue_failed_log_records counter
+otelcol_exporter_enqueue_failed_log_records{exporter="otlphttp/fixture"} 33
+# HELP otelcol_exporter_enqueue_size Number of units in the request added to the sending queue. Only available on detailed level. [Development]
+# TYPE otelcol_exporter_enqueue_size histogram
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="10"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="25"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="50"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="75"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="100"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="250"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="500"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="750"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="1000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="2000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="3000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="4000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="5000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="6000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="7000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="8000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="9000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="10000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="20000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="30000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="50000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="100000"} 178
+otelcol_exporter_enqueue_size_bucket{exporter="otlphttp/fixture",le="+Inf"} 178
+otelcol_exporter_enqueue_size_sum{exporter="otlphttp/fixture"} 178
+otelcol_exporter_enqueue_size_count{exporter="otlphttp/fixture"} 178
+# HELP otelcol_exporter_enqueue_size_bytes Number of bytes in the request added to the sending queue. Only available on detailed level. [Development]
+# TYPE otelcol_exporter_enqueue_size_bytes histogram
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="128"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="256"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="512"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="1024"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="2048"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="4096"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="8192"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="16384"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="32768"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="65536"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="131072"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="262144"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="524288"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="1.048576e+06"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="2.097152e+06"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="4.194304e+06"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="8.388608e+06"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="1.6777216e+07"} 178
+otelcol_exporter_enqueue_size_bytes_bucket{exporter="otlphttp/fixture",le="+Inf"} 178
+otelcol_exporter_enqueue_size_bytes_sum{exporter="otlphttp/fixture"} 14240
+otelcol_exporter_enqueue_size_bytes_count{exporter="otlphttp/fixture"} 178
+# HELP otelcol_exporter_in_flight_requests Number of export requests currently in-flight (including retry backoff). [Development]
+# TYPE otelcol_exporter_in_flight_requests gauge
+otelcol_exporter_in_flight_requests{data_type="logs",exporter="otlphttp/fixture"} 1
+# HELP otelcol_exporter_queue_capacity Fixed capacity of the retry queue (in batches). [Alpha]
+# TYPE otelcol_exporter_queue_capacity gauge
+otelcol_exporter_queue_capacity{data_type="logs",exporter="otlphttp/fixture"} 4
+# HELP otelcol_exporter_queue_size Current size of the retry queue (in batches). [Alpha]
+# TYPE otelcol_exporter_queue_size gauge
+otelcol_exporter_queue_size{data_type="logs",exporter="otlphttp/fixture"} 4
+# HELP otelcol_exporter_send_failed_log_records Number of log records in failed attempts to send to destination. At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent. [Alpha]
+# TYPE otelcol_exporter_send_failed_log_records counter
+otelcol_exporter_send_failed_log_records{error_permanent="true",error_type="InvalidArgument",exporter="otlphttp/fixture",server_address="127.0.0.1",server_port="14318",url_path="/v1/logs"} 2
+# HELP otelcol_exporter_sent_log_records Number of log record successfully sent to destination. [Alpha]
+# TYPE otelcol_exporter_sent_log_records counter
+otelcol_exporter_sent_log_records{exporter="otlphttp/fixture",server_address="127.0.0.1",server_port="14318",url_path="/v1/logs"} 139
+# HELP otelcol_process_cpu_seconds Total CPU user and system time in seconds [Alpha]
+# TYPE otelcol_process_cpu_seconds counter
+otelcol_process_cpu_seconds 0.36
+# HELP otelcol_process_memory_rss Total physical memory (resident set size) [Alpha]
+# TYPE otelcol_process_memory_rss gauge
+otelcol_process_memory_rss 2.43564544e+08
+# HELP otelcol_process_runtime_heap_alloc_bytes Bytes of allocated heap objects (see 'go doc runtime.MemStats.HeapAlloc') [Alpha]
+# TYPE otelcol_process_runtime_heap_alloc_bytes gauge
+otelcol_process_runtime_heap_alloc_bytes 4.6148328e+07
+# HELP otelcol_process_runtime_total_alloc_bytes Cumulative bytes allocated for heap objects (see 'go doc runtime.MemStats.TotalAlloc') [Alpha]
+# TYPE otelcol_process_runtime_total_alloc_bytes counter
+otelcol_process_runtime_total_alloc_bytes 1.3686916e+08
+# HELP otelcol_process_runtime_total_sys_memory_bytes Total bytes of memory obtained from the OS (see 'go doc runtime.MemStats.Sys') [Alpha]
+# TYPE otelcol_process_runtime_total_sys_memory_bytes gauge
+otelcol_process_runtime_total_sys_memory_bytes 8.57398e+07
+# HELP otelcol_process_uptime Uptime of the process [Alpha]
+# TYPE otelcol_process_uptime counter
+otelcol_process_uptime 9.391088941
+# HELP otelcol_receiver_accepted_log_records Number of log records successfully pushed into the pipeline. [Alpha]
+# TYPE otelcol_receiver_accepted_log_records counter
+otelcol_receiver_accepted_log_records{receiver="otlp",transport="http"} 145
+# HELP otelcol_receiver_failed_log_records The number of log records that failed to be processed by the receiver due to internal errors. [Alpha]
+# TYPE otelcol_receiver_failed_log_records counter
+otelcol_receiver_failed_log_records{receiver="otlp",transport="http"} 0
+# HELP otelcol_receiver_refused_log_records Number of log records that could not be pushed into the pipeline. [Alpha]
+# TYPE otelcol_receiver_refused_log_records counter
+otelcol_receiver_refused_log_records{receiver="otlp",transport="http"} 33
+# HELP promhttp_metric_handler_errors_total Total number of internal errors encountered by the promhttp metric handler.
+# TYPE promhttp_metric_handler_errors_total counter
+promhttp_metric_handler_errors_total{cause="encoding"} 0
+promhttp_metric_handler_errors_total{cause="gathering"} 0
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.166.0"} 1
