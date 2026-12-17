@@ -28,6 +28,8 @@ func TestQueueMappingGaps(t *testing.T) {
 		gap  string
 	}{
 		{"missing capacity", func(f map[string]*dto.MetricFamily) { delete(f, QueueCapacityFamily) }, "missing_queue_pair"},
+		{"empty capacity family", func(f map[string]*dto.MetricFamily) { f[QueueCapacityFamily].Metric = nil }, "missing_queue_pair"},
+		{"nil size metric", func(f map[string]*dto.MetricFamily) { f[QueueSizeFamily].Metric[0] = nil }, "ambiguous_queue_pair"},
 		{"incompatible units", func(f map[string]*dto.MetricFamily) { f[QueueCapacityFamily].Help = proto.String("Capacity in bytes") }, "incompatible_queue_type_or_unit"},
 		{"wrong type", func(f map[string]*dto.MetricFamily) { f[QueueSizeFamily].Type = dto.MetricType_COUNTER.Enum() }, "incompatible_queue_type_or_unit"},
 		{"zero capacity", func(f map[string]*dto.MetricFamily) { f[QueueCapacityFamily].Metric[0].Gauge.Value = proto.Float64(0) }, "invalid_queue_values"},
@@ -81,6 +83,9 @@ func TestQueueMappingVersionProvenance(t *testing.T) {
 		}},
 		{"instance changed", "", "mapping_conflicting", func(s []Sample) {
 			setTargetLabel(s[0], "service_instance_id", "replacement")
+		}},
+		{"nil target metric", "", "mapping_ambiguous", func(s []Sample) {
+			s[0].Families["target_info"].Metric[0] = nil
 		}},
 		{"ambiguous endpoint", "", "mapping_ambiguous", func(s []Sample) {
 			f := s[0].Families["target_info"]
