@@ -40,6 +40,16 @@ func parse(body []byte) (map[string]*dto.MetricFamily, Status) {
 	return families, ""
 }
 
+// labelValue returns a label's value without exposing raw labels in reports.
+func labelValue(m *dto.Metric, name string) string {
+	for _, l := range m.GetLabel() {
+		if l.GetName() == name {
+			return l.GetValue()
+		}
+	}
+	return ""
+}
+
 // labelIdentity canonicalizes the complete set; its output is never displayable.
 func labelIdentity(source []*dto.LabelPair) (string, bool) {
 	labels := slices.Clone(source)

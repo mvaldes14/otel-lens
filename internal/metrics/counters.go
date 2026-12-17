@@ -138,12 +138,3 @@ func matchesCounterLabels(m *dto.Metric, kind CounterKind) bool {
 	typ, suffix, named := strings.Cut(labelValue(m, "exporter"), "/")
 	return typ == "otlphttp" && (!named || suffix != "")
 }
-
-func labelValue(m *dto.Metric, name string) string {
-	for _, l := range m.GetLabel() {
-		if l.GetName() == name {
-			return l.GetValue()
-		}
-	}
-	return ""
-}
