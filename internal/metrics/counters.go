@@ -41,11 +41,11 @@ type CounterFrame struct {
 	Gaps             []string
 }
 
-// NormalizeCounters matches only the observed log-record counter profiles.
-// Match declared type, HELP units, suffix, and full series identity. A present
-// alternate spelling is ambiguous, not an invitation to add both counters.
+// NormalizeCounters maps only known log-record counter semantics, independently
+// of the fixture release. Both canonical family spellings are supported; if
+// both appear, neither is selected.
 func NormalizeCounters(samples []Sample, claim string) []CounterData {
-	source, gap := selectRuntimeSource(samples, claim)
+	_, gap := selectRuntimeSource(samples, claim)
 	out := make([]CounterData, 0, len(counterProfiles))
 	for _, p := range counterProfiles {
 		data := CounterData{Kind: p.kind, Gap: gap}
@@ -53,29 +53,25 @@ func NormalizeCounters(samples []Sample, claim string) []CounterData {
 			out = append(out, data)
 			continue
 		}
-		name, alternate, help := p.name, p.name+"_total", p.help
-		if source.Release == "0.144.0" {
-			name, alternate = alternate, name
-		} else if p.kind == SendFailures {
-			help = detailedSendFailureHelp
-		}
-		data.Family = name
+		canonical, total := p.name, p.name+"_total"
+		data.Family = canonical
 		for _, sample := range samples {
 			frame := CounterFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt}
-			f := sample.Families[name]
+			f, alternate := sample.Families[canonical], sample.Families[total]
 			switch {
-			case sample.Families["target_info"] == nil:
-				frame.Gaps = []string{"mapping_missing"}
-			case f != nil && sample.Families[alternate] != nil:
+			case f != nil && alternate != nil:
 				frame.Gaps = []string{"ambiguous_counter_aliases"}
-			case sample.Families[alternate] != nil:
-				frame.Gaps = []string{"unsupported_counter_alias"}
-			case f == nil || len(f.Metric) == 0:
+			case f == nil && alternate == nil:
 				frame.Gaps = []string{"missing_counter_family"}
-			case f.GetType() != dto.MetricType_COUNTER || f.GetHelp() != help:
-				frame.Gaps = []string{"incompatible_counter_type_or_unit"}
 			default:
-				frame.Series, frame.Gaps = readCounterSeries(f.Metric, p.kind, source.Release)
+				if f == nil {
+					f = alternate
+				}
+				if f.GetType() != dto.MetricType_COUNTER || !matchesCounterHelp(f.GetHelp(), p) {
+					frame.Gaps = []string{"incompatible_counter_type_or_unit"}
+				} else {
+					frame.Series, frame.Gaps = readCounterSeries(f.Metric, p.kind)
+				}
 			}
 			data.Frames = append(data.Frames, frame)
 		}
@@ -84,13 +80,21 @@ func NormalizeCounters(samples []Sample, claim string) []CounterData {
 	return out
 }
 
-func readCounterSeries(rows []*dto.Metric, kind CounterKind, release string) (map[string]float64, []string) {
+func matchesCounterHelp(help string, p struct {
+	kind CounterKind
+	name string
+	help string
+}) bool {
+	return help == p.help || (p.kind == SendFailures && help == detailedSendFailureHelp)
+}
+
+func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64, []string) {
 	out := make(map[string]float64)
 	seen := make(map[string]bool)
 	var invalidLabels, invalidSample, duplicates bool
 	for _, m := range rows {
 		id, ok := labelIdentity(m.GetLabel())
-		if !ok || !matchesCounterLabels(m, kind, release) {
+		if !ok || !matchesCounterLabels(m, kind) {
 			invalidLabels = true
 			continue
 		}
@@ -126,44 +130,20 @@ func isExactCount(v float64) bool {
 	return v >= 0 && v < (1<<53) && v == math.Trunc(v)
 }
 
-func matchesCounterLabels(m *dto.Metric, kind CounterKind, release string) bool {
-	expected := map[string]string{}
-	scope := "go.opentelemetry.io/collector/exporter/exporterhelper"
+func matchesCounterLabels(m *dto.Metric, kind CounterKind) bool {
 	if kind == ReceiverRefusals {
 		typ, suffix, named := strings.Cut(labelValue(m, "receiver"), "/")
-		if typ != "otlp" || (named && suffix == "") {
-			return false
-		}
-		expected["receiver"] = labelValue(m, "receiver")
-		expected["transport"] = "http"
-		scope = "go.opentelemetry.io/collector/receiver/receiverhelper"
-	} else {
-		typ, suffix, named := strings.Cut(labelValue(m, "exporter"), "/")
-		if typ != "otlphttp" || (named && suffix == "") {
-			return false
-		}
-		expected["exporter"] = labelValue(m, "exporter")
+		return typ == "otlp" && (!named || suffix != "") && labelValue(m, "transport") == "http"
 	}
-	if release == "0.144.0" {
-		expected["otel_scope_name"] = scope
-		expected["otel_scope_schema_url"] = ""
-		expected["otel_scope_version"] = ""
-	} else if kind == SendFailures {
-		for _, key := range []string{"error_type", "error_permanent", "server_address", "server_port", "url_path"} {
-			value := labelValue(m, key)
-			if value == "" || (key == "error_permanent" && value != "true" && value != "false") {
-				return false
-			}
-			expected[key] = value
+	typ, suffix, named := strings.Cut(labelValue(m, "exporter"), "/")
+	return typ == "otlphttp" && (!named || suffix != "")
+}
+
+func labelValue(m *dto.Metric, name string) string {
+	for _, l := range m.GetLabel() {
+		if l.GetName() == name {
+			return l.GetValue()
 		}
 	}
-	if len(m.GetLabel()) != len(expected) {
-		return false
-	}
-	for _, label := range m.GetLabel() {
-		if want, ok := expected[label.GetName()]; !ok || label.GetValue() != want {
-			return false
-		}
-	}
-	return true
+	return ""
 }

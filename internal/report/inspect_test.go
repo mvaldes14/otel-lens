@@ -51,6 +51,7 @@ func TestInspectFixtureReports(t *testing.T) {
 					wantCounters = []rules.Outcome{rules.Unknown, rules.Unknown, rules.Pass}
 					if release == "0.144.0" {
 						wantCounters[1] = rules.Pass
+						wantCounters[2] = rules.Pass
 					}
 				}
 				wantDeltas := []float64{92, 7, 92}
