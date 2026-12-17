@@ -1,0 +1,47 @@
+{
+  "distribution": "opentelemetry-collector-contrib",
+  "release": "0.166.0",
+  "image": "docker.io/otel/opentelemetry-collector-contrib@sha256:3a457b435f530121ad979771bc23d11f7ddd2cc7be219d27db0e6c3751750118",
+  "platform": "linux/amd64",
+  "signal": "logs",
+  "exposition": "Prometheus text 0.0.4",
+  "scenarios": {
+    "healthy": {
+      "samples": [
+        {
+          "file": "healthy-1.prom",
+          "captured_at_utc": "2026-12-17T00:09:18.815+00:00",
+          "elapsed_seconds": 2.002
+        },
+        {
+          "file": "healthy-2.prom",
+          "captured_at_utc": "2026-12-17T00:09:23.817+00:00",
+          "elapsed_seconds": 7.004
+        }
+      ],
+      "harness_counts": {
+        "otlp_http_200": 139,
+        "sink_accepted": 139
+      }
+    },
+    "failed": {
+      "samples": [
+        {
+          "file": "failed-1.prom",
+          "captured_at_utc": "2026-12-17T00:09:25.819+00:00",
+          "elapsed_seconds": 9.006
+        },
+        {
+          "file": "failed-2.prom",
+          "captured_at_utc": "2026-12-17T00:09:30.822+00:00",
+          "elapsed_seconds": 14.008
+        }
+      ],
+      "harness_counts": {
+        "otlp_http_200": 13,
+        "otlp_http_non_200": 125,
+        "sink_rejected": 9
+      }
+    }
+  }
+}
