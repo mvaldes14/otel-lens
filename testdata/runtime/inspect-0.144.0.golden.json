@@ -50,5 +50,79 @@
       },
       "gaps": []
     }
+  ],
+  "counter_rules": [
+    {
+      "id": "RUN002",
+      "title": "Exporter enqueue failures",
+      "outcome": "finding",
+      "severity": "warning",
+      "recommendation": "Check exporter queue pressure, downstream responsiveness, and enqueue errors.",
+      "metric": "otelcol_exporter_enqueue_failed_log_records_total",
+      "units": "log_records",
+      "scope": "exporter",
+      "gaps": [],
+      "series": [
+        {
+          "label": "series#1",
+          "outcome": "finding",
+          "valid_intervals": 1,
+          "evidence": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "delta": 92
+          },
+          "gaps": []
+        }
+      ]
+    },
+    {
+      "id": "RUN003",
+      "title": "Exporter send failures",
+      "outcome": "finding",
+      "severity": "warning",
+      "recommendation": "Check exporter error logs and downstream connectivity or rejections; failed attempts do not establish final delivery.",
+      "metric": "otelcol_exporter_send_failed_log_records_total",
+      "units": "log_records",
+      "scope": "exporter",
+      "gaps": [],
+      "series": [
+        {
+          "label": "series#1",
+          "outcome": "finding",
+          "valid_intervals": 1,
+          "evidence": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "delta": 7
+          },
+          "gaps": []
+        }
+      ]
+    },
+    {
+      "id": "RUN004",
+      "title": "Receiver refusals",
+      "outcome": "finding",
+      "severity": "warning",
+      "recommendation": "Check receiver errors and downstream pipeline backpressure before changing receiver limits.",
+      "metric": "otelcol_receiver_refused_log_records_total",
+      "units": "log_records",
+      "scope": "receiver",
+      "gaps": [],
+      "series": [
+        {
+          "label": "series#1",
+          "outcome": "finding",
+          "valid_intervals": 1,
+          "evidence": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "delta": 92
+          },
+          "gaps": []
+        }
+      ]
+    }
   ]
 }

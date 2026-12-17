@@ -6,3 +6,18 @@ warning: Check downstream exporter responsiveness and throughput before changing
 exporter#1 [logs] finding (2 valid observations)
   Latest: 4/4 queue_units at 2026-01-01T00:00:05.001Z
   Evaluated: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z (2 observations; size 4–4 / 4 queue_units)
+RUN002 finding — Exporter enqueue failures (exporter scope)
+  Metric: otelcol_exporter_enqueue_failed_log_records_total
+  warning: Check exporter queue pressure, downstream responsiveness, and enqueue errors.
+  series#1 finding (1 valid intervals)
+    Change: +92 log_records, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+RUN003 finding — Exporter send failures (exporter scope)
+  Metric: otelcol_exporter_send_failed_log_records_total
+  warning: Check exporter error logs and downstream connectivity or rejections; failed attempts do not establish final delivery.
+  series#1 finding (1 valid intervals)
+    Change: +7 log_records, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+RUN004 finding — Receiver refusals (receiver scope)
+  Metric: otelcol_receiver_refused_log_records_total
+  warning: Check receiver errors and downstream pipeline backpressure before changing receiver limits.
+  series#1 finding (1 valid intervals)
+    Change: +92 log_records, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z

@@ -1,0 +1,72 @@
+package metrics
+
+import (
+	"math"
+	"slices"
+	"testing"
+
+	dto "github.com/prometheus/client_model/go"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestCounterNormalizationGaps(t *testing.T) {
+	for i, p := range counterProfiles {
+		t.Run(string(p.kind), func(t *testing.T) {
+			for _, tc := range []struct {
+				name, gap string
+				change    func(map[string]*dto.MetricFamily, string)
+			}{
+				{"missing", "missing_counter_family", func(f map[string]*dto.MetricFamily, n string) { delete(f, n) }},
+				{"wrong type", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) { f[n].Type = dto.MetricType_GAUGE.Enum() }},
+				{"wrong units", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) { f[n].Help = proto.String("Bytes") }},
+				{"conflicting aliases", "ambiguous_counter_aliases", func(f map[string]*dto.MetricFamily, n string) { f[n+"_total"] = f[n] }},
+				{"unsupported alias", "unsupported_counter_alias", func(f map[string]*dto.MetricFamily, n string) {
+					f[n+"_total"] = f[n]
+					delete(f, n)
+				}},
+				{"unverified labels", "incompatible_counter_labels", func(f map[string]*dto.MetricFamily, n string) {
+					m := f[n].Metric[0]
+					m.Label = append(m.Label, &dto.LabelPair{Name: proto.String("replica"), Value: proto.String("another")})
+				}},
+				{"duplicate series", "ambiguous_counter_series", func(f map[string]*dto.MetricFamily, n string) {
+					f[n].Metric = append(f[n].Metric, f[n].Metric[0])
+				}},
+				{"nonfinite", "incompatible_counter_sample", func(f map[string]*dto.MetricFamily, n string) {
+					f[n].Metric[0].Counter.Value = proto.Float64(math.Inf(1))
+				}},
+				{"inexact", "incompatible_counter_sample", func(f map[string]*dto.MetricFamily, n string) {
+					f[n].Metric[0].Counter.Value = proto.Float64(1 << 53)
+				}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					f := fixtureQueue(t)
+					tc.change(f, p.name)
+					d := NormalizeCounters([]Sample{{Families: f}}, "")[i]
+					if len(d.Frames) != 1 || len(d.Frames[0].Series) != 0 || !slices.Contains(d.Frames[0].Gaps, tc.gap) {
+						t.Fatalf("want unknown %s: %+v", tc.gap, d)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestCounterNormalizationRetainsErrorAndEndpointIdentity(t *testing.T) {
+	a, b := fixtureQueue(t), fixtureQueue(t)
+	const name = "otelcol_exporter_send_failed_log_records"
+	for _, label := range b[name].Metric[0].Label {
+		if label.GetName() == "server_address" {
+			label.Value = proto.String("different-backend")
+		}
+	}
+	data := NormalizeCounters([]Sample{{Families: a}, {Families: b}}, "")
+	first, second := data[1].Frames[0].Series, data[1].Frames[1].Series
+	if len(first) != 1 || len(second) != 1 {
+		t.Fatal("expected one verified send-failure series in each sample")
+	}
+	for id := range first {
+		if _, joined := second[id]; joined {
+			t.Fatal("changed endpoint joined across scrapes")
+		}
+	}
+}

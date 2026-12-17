@@ -46,6 +46,34 @@ func TestInspectFixtureReports(t *testing.T) {
 				if r.Rule.Outcome != wantOutcome || len(r.Exporters) != 1 || r.Source.Release != release || r.Exporters[0].Window.Observations != 2 {
 					t.Fatalf("expected %s with two observations: %+v", wantOutcome, r)
 				}
+				wantCounters := []rules.Outcome{rules.Finding, rules.Finding, rules.Finding}
+				if scenario == "healthy" {
+					wantCounters = []rules.Outcome{rules.Unknown, rules.Unknown, rules.Pass}
+					if release == "0.144.0" {
+						wantCounters[1] = rules.Pass
+					}
+				}
+				wantDeltas := []float64{92, 7, 92}
+				if len(r.CounterRules) != len(wantCounters) {
+					t.Fatalf("missing counter rules: %+v", r.CounterRules)
+				}
+				for i, c := range r.CounterRules {
+					if c.Outcome != wantCounters[i] {
+						t.Fatalf("%s: want %s, got %+v", c.ID, wantCounters[i], c)
+					}
+					if c.Outcome == rules.Unknown && len(c.Series) != 0 {
+						t.Fatalf("missing series turned into evidence: %+v", c)
+					}
+					if c.Outcome != rules.Unknown {
+						want := wantDeltas[i]
+						if c.Outcome == rules.Pass {
+							want = 0
+						}
+						if len(c.Series) != 1 || c.Series[0].Evidence == nil || c.Series[0].Evidence.Delta != want {
+							t.Fatalf("%s: expected delta %g, got %+v", c.ID, want, c)
+						}
+					}
+				}
 				if scenario == "healthy" {
 					return
 				}
@@ -57,8 +85,10 @@ func TestInspectFixtureReports(t *testing.T) {
 					format string
 					body   []byte
 				}{{"text", r.Text()}, {"json", jsonReport}} {
-					if strings.Contains(string(output.body), "otlphttp/fixture") || strings.Contains(string(output.body), "fixture-instance") {
-						t.Fatal("report leaks raw identity")
+					for _, private := range []string{"otlphttp/fixture", "fixture-instance", "InvalidArgument", "127.0.0.1", "/v1/logs"} {
+						if strings.Contains(string(output.body), private) {
+							t.Fatal("report leaks raw identity")
+						}
 					}
 					path := filepath.Join(root, "inspect-"+release+".golden."+output.format)
 					if *updateInspect {

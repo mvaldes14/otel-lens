@@ -27,19 +27,10 @@ func parse(body []byte) (map[string]*dto.MetricFamily, Status) {
 	for _, family := range families {
 		seen := make(map[string]struct{}, len(family.Metric))
 		for _, metric := range family.Metric {
-			labels := slices.Clone(metric.Label)
-			slices.SortFunc(labels, func(a, b *dto.LabelPair) int {
-				return strings.Compare(a.GetName(), b.GetName())
-			})
-			var key []byte
-			for i, label := range labels {
-				if i > 0 && labels[i-1].GetName() == label.GetName() {
-					return nil, StatusMalformed
-				}
-				key = strconv.AppendQuote(key, label.GetName())
-				key = strconv.AppendQuote(key, label.GetValue())
+			id, ok := labelIdentity(metric.GetLabel())
+			if !ok {
+				return nil, StatusMalformed
 			}
-			id := string(key)
 			if _, ok := seen[id]; ok {
 				return nil, StatusMalformed
 			}
@@ -47,4 +38,21 @@ func parse(body []byte) (map[string]*dto.MetricFamily, Status) {
 		}
 	}
 	return families, ""
+}
+
+// labelIdentity canonicalizes the complete set; its output is never displayable.
+func labelIdentity(source []*dto.LabelPair) (string, bool) {
+	labels := slices.Clone(source)
+	slices.SortFunc(labels, func(a, b *dto.LabelPair) int {
+		return strings.Compare(a.GetName(), b.GetName())
+	})
+	var key []byte
+	for i, label := range labels {
+		if label.GetName() == "" || (i > 0 && labels[i-1].GetName() == label.GetName()) {
+			return "", false
+		}
+		key = strconv.AppendQuote(key, label.GetName())
+		key = strconv.AppendQuote(key, label.GetValue())
+	}
+	return string(key), true
 }

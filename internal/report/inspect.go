@@ -14,13 +14,14 @@ import (
 const queueRecommendation = "Check downstream exporter responsiveness and throughput before changing queue settings."
 
 type Inspect struct {
-	SchemaVersion int                 `json:"schema_version"`
-	Command       string              `json:"command"`
-	Window        inspectWindow       `json:"observed_window"`
-	Coverage      inspectCoverage     `json:"coverage"`
-	Source        metrics.QueueSource `json:"version_provenance"`
-	Rule          inspectRule         `json:"rule"`
-	Exporters     []inspectExporter   `json:"exporters"`
+	SchemaVersion int                   `json:"schema_version"`
+	Command       string                `json:"command"`
+	Window        inspectWindow         `json:"observed_window"`
+	Coverage      inspectCoverage       `json:"coverage"`
+	Source        metrics.RuntimeSource `json:"version_provenance"`
+	Rule          inspectRule           `json:"rule"`
+	Exporters     []inspectExporter     `json:"exporters"`
+	CounterRules  []inspectCounterRule  `json:"counter_rules"`
 }
 
 type inspectWindow struct {
@@ -58,6 +59,19 @@ type inspectExporter struct {
 	Gaps    []string                `json:"gaps"`
 }
 
+type inspectCounterRule struct {
+	ID             rules.ID              `json:"id"`
+	Title          string                `json:"title"`
+	Outcome        rules.Outcome         `json:"outcome"`
+	Severity       string                `json:"severity,omitempty"`
+	Recommendation string                `json:"recommendation,omitempty"`
+	Metric         string                `json:"metric,omitempty"`
+	Units          string                `json:"units"`
+	Scope          string                `json:"scope"`
+	Gaps           []string              `json:"gaps"`
+	Series         []rules.CounterTarget `json:"series"`
+}
+
 func NewInspect(result metrics.Result, interval time.Duration, claim string) Inspect {
 	data := metrics.NormalizeQueues(result.Samples, claim)
 	checks := rules.EvaluateQueuePressure(data, interval)
@@ -85,11 +99,32 @@ func NewInspect(result metrics.Result, interval time.Duration, claim string) Ins
 		}
 		r.Exporters = append(r.Exporters, inspectExporter{t.Exporter, "logs", "exporter", t.Outcome, t.Valid, t.Latest, t.Window, t.Gaps})
 	}
+	for _, data := range metrics.NormalizeCounters(result.Samples, claim) {
+		check := rules.EvaluateCounterChange(data, interval)
+		counter := inspectCounterRule{ID: check.ID, Title: check.Title, Outcome: check.Outcome, Metric: check.Family,
+			Units: "log_records", Scope: check.Scope, Gaps: check.Gaps, Series: check.Targets}
+		if check.Outcome == rules.Finding {
+			counter.Severity = "warning"
+			counter.Recommendation = check.Recommendation
+		}
+		r.CounterRules = append(r.CounterRules, counter)
+	}
 	return r
 }
 
 func (r Inspect) MeetsThreshold(threshold string) bool {
-	return r.Rule.Outcome == rules.Finding && (threshold == "info" || threshold == "warning")
+	if threshold != "info" && threshold != "warning" {
+		return false
+	}
+	if r.Rule.Outcome == rules.Finding {
+		return true
+	}
+	for _, rule := range r.CounterRules {
+		if rule.Outcome == rules.Finding {
+			return true
+		}
+	}
+	return false
 }
 
 func (r Inspect) JSON() ([]byte, error) {
@@ -134,6 +169,27 @@ func (r Inspect) Text() []byte {
 		}
 		if len(e.Gaps) > 0 {
 			fmt.Fprintf(&out, "  Gaps: %s\n", strings.Join(e.Gaps, ", "))
+		}
+	}
+	for _, c := range r.CounterRules {
+		fmt.Fprintf(&out, "%s %s — %s (%s scope)\n", c.ID, c.Outcome, c.Title, c.Scope)
+		if c.Metric != "" {
+			fmt.Fprintf(&out, "  Metric: %s\n", c.Metric)
+		}
+		if c.Recommendation != "" {
+			fmt.Fprintf(&out, "  %s: %s\n", c.Severity, c.Recommendation)
+		}
+		if len(c.Gaps) > 0 {
+			fmt.Fprintf(&out, "  Gaps: %s\n", strings.Join(c.Gaps, ", "))
+		}
+		for _, s := range c.Series {
+			fmt.Fprintf(&out, "  %s %s (%d valid intervals)\n", s.Label, s.Outcome, s.ValidIntervals)
+			if e := s.Evidence; e != nil {
+				fmt.Fprintf(&out, "    Change: +%g %s, %s to %s\n", e.Delta, c.Units, timestamp(e.From), timestamp(e.Through))
+			}
+			if len(s.Gaps) > 0 {
+				fmt.Fprintf(&out, "    Gaps: %s\n", strings.Join(s.Gaps, ", "))
+			}
 		}
 	}
 	return out.Bytes()

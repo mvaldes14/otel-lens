@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	dto "github.com/prometheus/client_model/go"
@@ -100,6 +101,16 @@ func TestQueueMappingVersionProvenance(t *testing.T) {
 			r := NormalizeQueues(s, tc.claim)
 			if r.Gap != tc.gap || (tc.gap != "" && len(r.Frames) != 0) {
 				t.Fatalf("want gap %q: %+v", tc.gap, r)
+			}
+			if want, found := strings.CutPrefix(tc.gap, "mapping_"); found {
+				claimStatus := "absent"
+				if tc.claim != "" {
+					claimStatus = "unverified"
+				}
+				wantSource := RuntimeSource{Metadata: want, Claim: claimStatus}
+				if r.Source != wantSource {
+					t.Fatalf("invalid source must not advertise a release: got %+v, want %+v", r.Source, wantSource)
+				}
 			}
 		})
 	}
