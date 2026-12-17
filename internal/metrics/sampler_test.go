@@ -29,6 +29,8 @@ func TestScrapeHTTP(t *testing.T) {
 		{"missing version", "text/plain", exposition, 200, false, StatusContent},
 		{"empty", promText, "# HELP fixture no series\n", 200, false, StatusEmpty},
 		{"malformed", promText, exposition + "fixture secret\n", 200, false, StatusMalformed},
+		{"duplicate counter label discards scrape", promText, exposition + "# TYPE failures counter\nfailures{exporter=\"one\",exporter=\"two\"} 1\n", 200, false, StatusMalformed},
+		{"empty counter label discards scrape", promText, exposition + "# TYPE failures counter\nfailures{=\"private\"} 1\n", 200, false, StatusMalformed},
 		{"exact byte limit", promText, exposition + "#" + strings.Repeat("x", MaxResponseBytes-len(exposition)-2) + "\n", 200, true, ""},
 		{"oversize chunked", promText, strings.Repeat("x", MaxResponseBytes+1), 200, true, StatusOversize},
 		{"oversize declared", promText, "", 200, false, StatusOversize},
