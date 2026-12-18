@@ -1,0 +1,15 @@
+
+Operational overview — sampled evidence, not a health assessment
+Receiver accepted logs [logs signal; receiver component scope]
+  receiver#1 series#1: 1.4 log_records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Exporter sent logs [logs signal; exporter component scope]
+  exporter#1 series#1: 0 log_records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Exporter queue [logs signal; exporter component scope]
+  exporter#1 series#1: 4/4 queue_units (100% occupied) at 2026-01-01T00:00:05.001Z
+    Occupancy change: +0 percentage points, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Process CPU [instance scope; component unlocalized]
+  series#1: 0.012 cores, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Process RSS [instance scope; component unlocalized]
+  series#1: 2.43593216e+08 bytes at 2026-01-01T00:00:05.001Z
+Unknown: processor operation, other signals, and resource limits/headroom.
+Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.

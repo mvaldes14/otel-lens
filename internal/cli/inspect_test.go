@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,74 @@ func TestInspectHTTPExitsAndRedaction(t *testing.T) {
 			if (code == 2 && stdout.Len() != 0) || (code != 2 && stderr.Len() != 0) {
 				t.Fatalf("wrong output channel: stdout=%s stderr=%s", &stdout, &stderr)
 			}
+			if tc.malformedOnce && (!strings.Contains(stdout.String(), `"operational_overview":`) ||
+				!strings.Contains(stdout.String(), `"newer_evidence_unavailable"`)) {
+				t.Fatal("partial collection was not carried into overview")
+			}
 		})
+	}
+}
+
+func TestInspectComponentNameFlag(t *testing.T) {
+	b, err := os.ReadFile("../../testdata/runtime/snapshots/contrib-0.144.0/healthy-1.prom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const privateName = "otlphttp/Named-Exporter_42"
+	body := strings.ReplaceAll(string(b), "otlphttp/fixture", privateName)
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		wantExit int
+		show     bool
+	}{
+		{"default text", nil, 0, false},
+		{"named text", []string{"--show-component-names"}, 0, true},
+		{"redacted JSON", []string{"--format", "json"}, 0, false},
+		{"rejected JSON", []string{"--format", "json", "--show-component-names"}, 2, false},
+		{"rejected JSON even if false", []string{"--show-component-names=false", "--format=json"}, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+				w.Write([]byte(body))
+			}))
+			defer srv.Close()
+			var stdout, stderr bytes.Buffer
+			args := append([]string{"inspect", "--endpoint", srv.URL, "--duration=1s", "--interval=1s", "--fail-on=warning"}, tc.args...)
+			if code := Run(args, &stdout, &stderr); code != tc.wantExit {
+				t.Fatalf("got exit %d, want %d: %s", code, tc.wantExit, &stderr)
+			}
+			if tc.wantExit == 2 {
+				if requests.Load() != 0 || stdout.Len() != 0 || stderr.String() != "otellens: --show-component-names requires text format\n" {
+					t.Fatal("invalid output format must fail before network I/O")
+				}
+				return
+			}
+			if requests.Load() != 1 || stderr.Len() != 0 || strings.Contains(stdout.String(), privateName) != tc.show {
+				t.Fatal("successful inspect unexpectedly exposed/suppressed an ID or failed to collect")
+			}
+			if tc.name == "redacted JSON" {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(stdout.Bytes(), &fields); err != nil {
+					t.Fatal(err)
+				}
+				if len(fields["operational_overview"]) == 0 {
+					t.Fatal("missing overview in inspect JSON")
+				}
+			} else if !strings.Contains(stdout.String(), "Operational overview") {
+				t.Fatal("missing overview in inspect text")
+			}
+		})
+	}
+	for _, command := range []string{"audit", "diagnose"} {
+		var stdout, stderr bytes.Buffer
+		if code := Run([]string{command, "--show-component-names"}, &stdout, &stderr); code != 2 || stdout.Len() != 0 ||
+			stderr.String() != "otellens: invalid arguments (use --help)\n" {
+			t.Fatalf("%s unexpectedly accepts inspect-only flag: %s", command, &stderr)
+		}
 	}
 }

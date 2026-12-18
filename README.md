@@ -1,6 +1,6 @@
 # OtelLens
 
-Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure, exporter failures, and receiver refusals. `diagnose` combines both sources and evaluates MIX001 when queue pressure and enqueue failures overlap. Config/runtime binding is currently unverified, so runtime evidence is never attributed to config pipelines. Audit does not start a Collector, resolve providers, validate native Collector settings, or measure runtime behavior.
+Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` gives a config-free snapshot of sampled operations and checks for exporter queue pressure, exporter failures, and receiver refusals. `diagnose` combines both sources and evaluates MIX001 when queue pressure and enqueue failures overlap. Config/runtime binding is currently unverified, so runtime evidence is never attributed to config pipelines. Audit does not start a Collector, resolve providers, validate native Collector settings, or measure runtime behavior.
 
 ```sh
 task check
@@ -14,6 +14,16 @@ task check
 
 `inspect` reads one HTTP(S) endpoint using Prometheus text 0.0.4. Defaults: 30s collection window, 5s cadence, 10s timeout per attempt, verified TLS, and no redirects. See [sampler bounds](internal/metrics/README.md).
 
+### Operational overview
+
+No Collector config required. The overview shows separate receiver accepted-log and exporter sent-log rates in `log_records/s`; matched exporter logs queue size, capacity, occupancy, and change in occupancy; and process CPU in cores and RSS in bytes at **instance scope only**. Each rate uses the latest valid adjacent scrape pair for its complete series identity, divided by actual elapsed capture time. RSS and queue size/capacity are point-in-time observations. Queue change is in percentage points between adjacent samples ending at the displayed point, with matching labels and unchanged positive capacity. `queue_units` does not identify the configured sizer.
+
+Missing families or counterparts, resets, changed identity/capacity, and failed or skipped scrapes can leave gaps. An older valid observation can still be displayed with its UTC interval/timestamp and a gap for newer evidence. Missing evidence is not zero. The overview requires matching observed contrib source metadata **and** the applicable metric profile from the pinned [0.144.0 and 0.166.0 fixtures](testdata/runtime/README.md); neither metadata nor `--collector-version` attests to the source binary, and the flag cannot enable a mapping. Other distributions, other signals, processor operation, and direct stage latency are not assessed by this overview. No quota, limit, or headroom is measured. Receiver and exporter rates do not establish a pipeline, delivery, loss, or health.
+
+Component IDs are redacted by default. Use `inspect --show-component-names` to reveal only validated receiver/exporter IDs in text. IDs outside a bounded ASCII allowlist stay redacted. Review opted-in output before sharing because valid-looking IDs may still contain sensitive names. The flag is rejected with `--format json` before collection. Standalone inspect JSON adds one redacted `operational_overview` field; overview ordinals are display labels, not join keys or links to legacy rules. `audit` and `diagnose` do not include the overview.
+
+### Existing runtime checks
+
 RUN001 warns at **≥80% observed occupancy across ≥5s** of consecutive valid observations at unchanged positive capacity. Missing observations, skipped slots, ambiguous joins, and capacity changes break the window. This is sampled evidence, not proof of continuous saturation, data loss, or pipeline latency. If a target cannot establish a window, its outcome is unknown rather than healthy.
 
 Queue mapping accepts known `otlphttp` and `clickhouse` exporter identities when gauge type, HELP, compatible size/capacity pair, and complete series labels match. Queue series can include extra labels; they are retained for identity, not emitted. Runtime metadata and `--collector-version` are provenance, not attestation or a blanket release gate. Missing, ambiguous, incompatible, or unsupported mappings yield unknown. Units are reported generically as queue units; the endpoint doesn't establish the configured sizer. Evidence is only attributed to a redacted exporter ordinal, never a pipeline. The pinned contrib **0.144.0** and **0.166.0** [fixtures](testdata/runtime/README.md) remain regression evidence, not a distro-wide support claim.
@@ -22,7 +32,7 @@ RUN002 warns on exporter enqueue failures, RUN003 on failed send attempts, and R
 
 Inspect JSON v1 is separate from audit JSON v1. It reports the observed window, sanitized collection gap counts, version provenance, RUN001 outcome and policy, and per-exporter observations and gaps. `counter_rules` adds independently evaluated series with rule-local ordinals (not join keys across rules), gap reasons, and the largest valid delta and its interval per series. Destination, error and component labels remain internal; deltas are never added across series or intervals.
 
-`diagnose` JSON v1 wraps unchanged audit and inspect reports with explicit binding provenance and `mixed_rules`. MIX001 warns only when a sustained RUN001 queue-pressure window overlaps a positive RUN002 enqueue-failure interval for the same unambiguous logs exporter. It does not establish root cause or permanent telemetry loss. Missing, ambiguous, incompatible, or non-overlapping evidence stays unknown; `inspect` output and JSON remain unchanged. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
+`diagnose` JSON v1 wraps unchanged audit and inspect reports with explicit binding provenance and `mixed_rules`. MIX001 warns only when a sustained RUN001 queue-pressure window overlaps a positive RUN002 enqueue-failure interval for the same unambiguous logs exporter. It does not establish root cause or permanent telemetry loss. Missing, ambiguous, incompatible, or non-overlapping evidence stays unknown. `diagnose` retains the original runtime rule projection without the standalone `inspect` overview. Exit **0** on completion, including unknown coverage; **1** only if `--fail-on` matches a finding; **2** on invalid input or no usable samples, with sanitized stderr and empty stdout.
 
 ## Static audit
 
