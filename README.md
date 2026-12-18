@@ -2,6 +2,8 @@
 
 Local, read-only diagnostics for OpenTelemetry Collector pipelines. `audit` checks static YAML evidence; `inspect` samples runtime metrics for exporter queue pressure, exporter failures, and receiver refusals. `diagnose` combines both sources and evaluates MIX001 when queue pressure and enqueue failures overlap. Config/runtime binding is currently unverified, so runtime evidence is never attributed to config pipelines. Audit does not start a Collector, resolve providers, validate native Collector settings, or measure runtime behavior.
 
+> **Prototype, not production-troubleshooting-ready.** Current runtime coverage is narrow and exporter/receiver-scoped. Reports do not yet show per-pipeline throughput, stage latency, or resource headroom, and cannot answer whether a Collector or pipeline is healthy. `pass` or exit 0 is not a health assessment; unknown coverage must not be read as healthy.
+
 ```sh
 task check
 .build/otellens audit --config testdata/collector.yaml
