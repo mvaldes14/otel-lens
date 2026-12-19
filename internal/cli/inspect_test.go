@@ -62,6 +62,78 @@ func TestInspectHTTPExitsAndRedaction(t *testing.T) {
 	}
 }
 
+func TestInspectMeasuresAlternateAliasesWithoutRuntimeProfile(t *testing.T) {
+	t.Parallel()
+	var bodies []string
+	for _, snapshot := range []string{"failed-1.prom", "failed-2.prom"} {
+		b, err := os.ReadFile("../../testdata/runtime/snapshots/contrib-0.166.0/" + snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.NewReplacer(
+			"otelcol_receiver_accepted_log_records", "otelcol_receiver_accepted_log_records_total",
+			"otelcol_process_cpu_seconds", "otelcol_process_cpu_seconds_total",
+			"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes",
+			`service_name="otelcol-contrib"`, `service_name="distribution-private"`,
+			`service_version="0.166.0"`, `service_version="dev"`,
+			`receiver="otlp"`, `receiver="otlp/receiver-private"`,
+			`transport="http"`, `transport="grpc"`,
+			`exporter="otlphttp/fixture"`, `exporter="otlp/exporter-private"`,
+			"fixture-instance", "instance-private",
+		).Replace(string(b))
+		bodies = append(bodies, body)
+	}
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		w.Write([]byte(bodies[min(requests.Add(1)-1, 1)]))
+	}))
+	defer srv.Close()
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"inspect", "--endpoint", srv.URL, "--format=json", "--fail-on=warning",
+		"--duration=2s", "--interval=1s", "--collector-version=0.166.0"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || strings.Contains(stdout.String(), "private") {
+		t.Fatalf("exit %d, stdout=%s, stderr=%s", code, &stdout, &stderr)
+	}
+	var result struct {
+		Overview struct {
+			Groups []struct {
+				Kind   string `json:"kind"`
+				Series []struct {
+					State   string   `json:"state"`
+					Metrics []string `json:"metrics"`
+					Rate    *struct {
+						Value float64 `json:"value"`
+					} `json:"rate"`
+				} `json:"series"`
+			} `json:"groups"`
+		} `json:"operational_overview"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"receiver_accepted": "otelcol_receiver_accepted_log_records_total",
+		"exporter_sent":     "otelcol_exporter_sent_log_records",
+		"process_cpu":       "otelcol_process_cpu_seconds_total",
+		"process_rss":       "otelcol_process_memory_rss_bytes",
+	}
+	for _, g := range result.Overview.Groups {
+		if family, ok := want[g.Kind]; ok {
+			if len(g.Series) != 1 || g.Series[0].State != "observed" || len(g.Series[0].Metrics) != 1 || g.Series[0].Metrics[0] != family {
+				t.Fatalf("%s: did not measure %q: %+v", g.Kind, family, g.Series)
+			}
+			if g.Kind == "exporter_sent" && (g.Series[0].Rate == nil || g.Series[0].Rate.Value != 0) {
+				t.Fatal("stalled exporter was not reported as an observed zero")
+			}
+			delete(want, g.Kind)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing measurements: %v", want)
+	}
+}
+
 func TestInspectComponentNameFlag(t *testing.T) {
 	b, err := os.ReadFile("../../testdata/runtime/snapshots/contrib-0.144.0/healthy-1.prom")
 	if err != nil {

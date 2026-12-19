@@ -20,12 +20,20 @@ type InspectOverview struct {
 }
 
 type operationalOverview struct {
-	Groups             []overviewGroup `json:"groups"`
-	PipelineIdentity   string          `json:"pipeline_identity"`
-	ProcessorOperation string          `json:"processor_operation"`
-	StageLatency       string          `json:"stage_latency"`
-	OtherSignals       string          `json:"other_signals"`
-	ResourceLimits     string          `json:"resource_limits"`
+	Groups             []overviewGroup  `json:"groups"`
+	PipelineIdentity   string           `json:"pipeline_identity"`
+	ProcessorOperation string           `json:"processor_operation"`
+	StageLatency       string           `json:"stage_latency"`
+	OtherSignals       string           `json:"other_signals"`
+	ResourceLimits     string           `json:"resource_limits"`
+	MeasurementGaps    []measurementGap `json:"measurement_gaps"`
+}
+
+type measurementGap struct {
+	Measurement string `json:"measurement"`
+	State       string `json:"state"`
+	Next        string `json:"next"`
+	title       string
 }
 
 type overviewGroup struct {
@@ -80,6 +88,16 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 		StageLatency:       "not_measured",
 		OtherSignals:       "unknown",
 		ResourceLimits:     "unknown",
+		MeasurementGaps: []measurementGap{
+			{
+				Measurement: "request_batch_and_wire_size", State: "not_measured", title: "Request, batch, and wire size",
+				Next: "Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.",
+			},
+			{
+				Measurement: "processing_duration", State: "not_measured", title: "Processing duration",
+				Next: "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.",
+			},
+		},
 	}
 	for _, group := range groups {
 		g := overviewGroup{Kind: group.Kind, Signal: group.Signal, Scope: "instance", Gaps: group.Gaps,
@@ -188,7 +206,9 @@ func (r InspectOverview) Text() []byte {
 	var out bytes.Buffer
 	out.Write(r.Inspect.Text())
 	fmt.Fprintln(&out, "\nOperational overview — sampled evidence, not a health assessment")
+	var unverifiedContinuity bool
 	for _, g := range r.OperationalOverview.Groups {
+		unverifiedContinuity = unverifiedContinuity || slices.Contains(g.Gaps, "source_continuity_unverified")
 		title, _ := overviewDescription(g.Kind)
 		scope := "instance scope; component unlocalized"
 		if g.Scope == "component" {
@@ -232,8 +252,14 @@ func (r InspectOverview) Text() []byte {
 			}
 		}
 	}
+	if unverifiedContinuity {
+		fmt.Fprintln(&out, "Without usable instance metadata, intervals assume one unchanged source at the sampled endpoint. For source continuity, sample a single Collector directly rather than a load-balanced endpoint.")
+	}
 	fmt.Fprintln(&out, "Unknown: processor operation, other signals, and resource limits/headroom.")
 	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.")
+	for _, gap := range r.OperationalOverview.MeasurementGaps {
+		fmt.Fprintf(&out, "  %s: %s. %s\n", gap.title, strings.ReplaceAll(gap.State, "_", " "), gap.Next)
+	}
 	return out.Bytes()
 }
 

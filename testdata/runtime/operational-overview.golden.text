@@ -13,3 +13,5 @@ Process RSS [instance scope; component unlocalized]
   series#1: 2.43593216e+08 bytes at 2026-01-01T00:00:05.001Z
 Unknown: processor operation, other signals, and resource limits/headroom.
 Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.
+  Request, batch, and wire size: not measured. Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.
+  Processing duration: not measured. Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.

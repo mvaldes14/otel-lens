@@ -125,5 +125,17 @@
   "processor_operation": "unknown",
   "stage_latency": "not_measured",
   "other_signals": "unknown",
-  "resource_limits": "unknown"
+  "resource_limits": "unknown",
+  "measurement_gaps": [
+    {
+      "measurement": "request_batch_and_wire_size",
+      "state": "not_measured",
+      "next": "Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size."
+    },
+    {
+      "measurement": "processing_duration",
+      "state": "not_measured",
+      "next": "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing."
+    }
+  ]
 }

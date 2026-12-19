@@ -154,7 +154,11 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
-	for _, s := range result.Samples {
+	for i, s := range result.Samples {
+		if i == 1 {
+			delete(s.Families, "target_info")
+			continue
+		}
 		for _, l := range s.Families["target_info"].Metric[0].Label {
 			if l.GetName() == "service_version" {
 				l.Value = proto.String("unchecked-private-version")
@@ -164,8 +168,21 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	r = NewInspectOverview(result, 5*time.Second, "0.166.0", false)
 	text = string(r.Text())
 	_, overviewText, ok := strings.Cut(text, "\nOperational overview")
-	if !ok || strings.Contains(overviewText, "unchecked-private-version") || !strings.Contains(overviewText, "unsupported_source_profile") {
-		t.Fatal("overview leaked metadata or trusted claimed release")
+	if !ok || strings.Contains(overviewText, "unchecked-private-version") {
+		t.Fatal("overview missing or leaked metadata")
+	}
+	for _, want := range []string{
+		"1.4 log_records/s", "source_continuity_unverified", "assume one unchanged source",
+		"Request, batch, and wire size: not measured", "Processing duration: not measured",
+	} {
+		if !strings.Contains(overviewText, want) {
+			t.Errorf("overview missing %q", want)
+		}
+	}
+	for _, nonMeasurement := range []string{"http_server_request_body_size", "exporter_enqueue_size_bytes", "http_server_request_duration"} {
+		if strings.Contains(overviewText, nonMeasurement) {
+			t.Errorf("overview promoted unverified family %q", nonMeasurement)
+		}
 	}
 	data, err := json.Marshal(r.OperationalOverview)
 	if err != nil {
