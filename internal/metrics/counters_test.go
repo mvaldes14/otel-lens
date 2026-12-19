@@ -19,7 +19,14 @@ func TestCounterNormalizationGaps(t *testing.T) {
 				{"missing", "missing_counter_family", func(f map[string]*dto.MetricFamily, n string) { delete(f, n) }},
 				{"wrong type", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) { f[n].Type = dto.MetricType_GAUGE.Enum() }},
 				{"wrong units", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) { f[n].Help = proto.String("Bytes") }},
-				{"conflicting aliases", "ambiguous_counter_aliases", func(f map[string]*dto.MetricFamily, n string) { f[n+"_total"] = f[n] }},
+				{"conflicting aliases", "ambiguous_counter_aliases", func(f map[string]*dto.MetricFamily, n string) {
+					alias := proto.CloneOf(f[n])
+					alias.Name = proto.String(n + "_total")
+					f[n+"_total"] = alias
+				}},
+				{"mismatched family name", "incompatible_counter_type_or_unit", func(f map[string]*dto.MetricFamily, n string) {
+					f[n].Name = proto.String(n + "_total")
+				}},
 				{"duplicate series", "ambiguous_counter_series", func(f map[string]*dto.MetricFamily, n string) {
 					f[n].Metric = append(f[n].Metric, f[n].Metric[0])
 				}},
@@ -80,5 +87,17 @@ func TestCounterNormalizationRetainsErrorAndEndpointIdentity(t *testing.T) {
 		if _, joined := second[id]; joined {
 			t.Fatal("changed endpoint joined across scrapes")
 		}
+	}
+}
+
+func TestReceiverRefusalDoesNotRequireExporterIdentity(t *testing.T) {
+	f := fixtureQueue(t)
+	const family = "otelcol_receiver_refused_log_records"
+	if len(f[family].Metric) != 1 || labelValue(f[family].Metric[0], "exporter") != "" {
+		t.Fatal("expected the pinned OTLP/HTTP receiver fixture without an exporter label")
+	}
+	data := NormalizeCounters([]Sample{{Families: f}}, "")[2]
+	if data.Kind != ReceiverRefusals || len(data.Frames) != 1 || len(data.Frames[0].Series) != 1 || len(data.Frames[0].Gaps) != 0 {
+		t.Fatal("receiver-only identity was rejected")
 	}
 }

@@ -74,6 +74,7 @@ func normalizeCounterFrames(samples []overviewFrame, gap string) []CounterData {
 			f, alternate := sample.Families[canonical], sample.Families[total]
 			switch {
 			case f != nil && alternate != nil:
+				// Two exposed aliases are ambiguous regardless of family names.
 				frame.Gaps = []string{"ambiguous_counter_aliases"}
 			case f == nil && alternate == nil:
 				frame.Gaps = []string{"missing_counter_family"}

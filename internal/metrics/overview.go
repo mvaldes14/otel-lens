@@ -104,12 +104,12 @@ func (s OverviewSeries) QueueTrend() (rate *OverviewWindow, secondsToFull *float
 	if !last.Through.At.Equal(s.Latest.At) {
 		return nil, nil
 	}
-	last.Value = (last.Through.Value - last.From.Value) / last.Through.At.Sub(last.From.At).Seconds()
-	if !finiteOverviewValue(last.Value) {
+	netRate := (last.Through.Value - last.From.Value) / last.Through.At.Sub(last.From.At).Seconds()
+	if !finiteOverviewValue(netRate) {
 		return nil, nil
 	}
-	rate = &last
-	if last.Value <= 0 || last.Through.Value >= last.Through.Capacity || slices.Contains(s.Gaps, "newer_evidence_unavailable") {
+	rate = &OverviewWindow{From: last.From, Through: last.Through, Value: netRate}
+	if netRate <= 0 || last.Through.Value >= last.Through.Capacity || slices.Contains(s.Gaps, "newer_evidence_unavailable") {
 		return rate, nil
 	}
 	// Require at least three consecutive rising points at unchanged capacity.
@@ -403,7 +403,10 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 			valid = valid && instanceLabels(m)
 		} else {
 			dataType := labelValue(m, "data_type")
-			if p.inFlight() && dataType != p.signal && queueSignal(dataType) {
+			if p.inFlight() && dataType != p.signal {
+				if !queueSignal(dataType) {
+					gaps["unsupported_or_unattributed_series"] = true
+				}
 				continue // only logs in-flight requests are fixture-backed
 			}
 			component = labelValue(m, p.role)
@@ -417,8 +420,6 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 				// Receiver helper identifies operations by receiver and transport;
 				// transport can be explicitly empty.
 				valid = valid && slices.ContainsFunc(m.GetLabel(), func(l *dto.LabelPair) bool { return l.GetName() == "transport" })
-			} else if p.inFlight() {
-				valid = valid && dataType == p.signal
 			}
 		}
 		if !valid {

@@ -65,8 +65,13 @@ func (r CounterReport) ExporterInterval(queue metrics.OverviewSeries, from, thro
 }
 
 func ambiguousCounterEvidence(gaps []string) bool {
-	return slices.Contains(gaps, "ambiguous_counter_series") || slices.Contains(gaps, "incompatible_counter_labels") ||
-		slices.Contains(gaps, "incompatible_counter_sample")
+	for _, gap := range gaps {
+		switch gap {
+		case "ambiguous_counter_series", "ambiguous_counter_aliases", "incompatible_counter_labels", "incompatible_counter_sample":
+			return true
+		}
+	}
+	return false
 }
 
 type counterTrack struct {

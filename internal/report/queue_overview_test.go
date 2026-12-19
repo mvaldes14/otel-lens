@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -174,4 +175,32 @@ func TestNonLogQueueIsMeasuredWithoutChangingRUN001Scope(t *testing.T) {
 		}
 	}
 	t.Fatal("missing metrics queue or incorrectly attributed logs failure counters")
+}
+
+func TestQueueFailureCorrelationRejectsCounterAliasCollision(t *testing.T) {
+	result := overviewFixtureResult(t)
+	third := overviewFixtureResult(t).Samples[1]
+	third.Slot = third.Slot.Add(5 * time.Second)
+	third.CapturedAt = third.CapturedAt.Add(5 * time.Second)
+	alias := proto.CloneOf(third.Families[enqueueFamily])
+	alias.Name = proto.String(enqueueFamily + "_total")
+	third.Families[alias.GetName()] = alias
+	// Preserve the earlier valid positive delta and keep that pair as the
+	// latest usable queue trend. The subsequent alias collision remains visible.
+	delete(third.Families, metrics.QueueSizeFamily)
+	result.Samples = append(result.Samples, third)
+
+	r := NewInspectOverview(result, 5*time.Second, "", false)
+	if r.CounterRules[0].Outcome != rules.Finding {
+		t.Fatal("independently observed enqueue failure was lost")
+	}
+	q := queueOverviewOf(t, r)
+	if q.Failures == nil || q.Failures.Enqueue != nil || q.Failures.Send == nil {
+		t.Fatalf("queue correlation did not isolate the enqueue alias collision: %+v", q.Failures)
+	}
+	checks := evaluateRuntime(result, 5*time.Second, "")
+	mixed := rules.EvaluateMixedQueueEnqueue(checks.pressure, checks.counters[0])
+	if mixed.Outcome != rules.Unknown || !slices.Contains(mixed.Gaps, "ambiguous_counter_aliases") || !slices.Contains(mixed.Gaps, "ambiguous_correlation_identity") {
+		t.Fatalf("MIX001 correlated ambiguous enqueue evidence: %+v", mixed)
+	}
 }

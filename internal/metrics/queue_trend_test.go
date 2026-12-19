@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,7 +48,11 @@ func TestNetQueueChangeAndSaturation(t *testing.T) {
 				tc.edit(&r)
 			}
 			s := oneOverviewSeries(t, overviewGroupOf(t, r, ExporterQueue))
+			before := slices.Clone(s.Windows)
 			rate, eta := s.QueueTrend()
+			if !slices.Equal(before, s.Windows) {
+				t.Fatal("net rate replaced an occupancy change window")
+			}
 			check := func(got, want *float64) bool {
 				if got == nil || want == nil {
 					return got == want
@@ -89,5 +94,21 @@ func TestInFlightPinnedFixtureAndMissing(t *testing.T) {
 	older := Result{Samples: []Sample{overviewFixture(t, "0.144.0", "healthy-1", 0)}}
 	if got := overviewGroupOf(t, older, ExporterInFlight); len(got.Series) != 0 {
 		t.Fatal("missing in-flight metric was treated as observed")
+	}
+}
+
+func TestInFlightRequiresExplicitLogsSignal(t *testing.T) {
+	for _, signal := range []string{"", "other", "metrics", "traces"} {
+		t.Run(signal, func(t *testing.T) {
+			s := overviewFixture(t, "0.166.0", "failed-1", 0)
+			changeOverviewLabel(s.Families[ExporterInFlightFamily].Metric[0], "data_type", signal)
+			g := overviewGroupOf(t, Result{Samples: []Sample{s}}, ExporterInFlight)
+			if len(g.Series) != 0 {
+				t.Fatal("non-logs series appeared in the logs in-flight group")
+			}
+			if slices.Contains(g.Gaps, "unsupported_or_unattributed_series") != !queueSignal(signal) {
+				t.Fatalf("unexpected signal coverage: %v", g.Gaps)
+			}
+		})
 	}
 }
