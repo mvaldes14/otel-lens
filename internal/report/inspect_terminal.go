@@ -1,0 +1,395 @@
+package report
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/metrics"
+	"github.com/mvaldes14/otel-lens/internal/rules"
+)
+
+const unavailable = "—"
+
+// Text is the triage-first projection of standalone inspect. The legacy
+// Inspect projection remains the runtime section of diagnose.
+func (r InspectOverview) Text() []byte {
+	var out bytes.Buffer
+	findings := r.terminalFindings()
+	fmt.Fprintf(&out, "OTEL LENS / INSPECT    %s observed · %d usable %s\n", terminalSpan(r.Window), r.Coverage.UsableSamples,
+		plural(r.Coverage.UsableSamples, "sample"))
+	if len(findings) == 0 {
+		fmt.Fprintln(&out, "No findings in sampled evidence; this is not a health assessment.")
+	} else {
+		if len(findings) == 1 {
+			fmt.Fprintln(&out, "1 finding requires attention")
+		} else {
+			fmt.Fprintf(&out, "%d findings require attention\n", len(findings))
+		}
+		fmt.Fprintln(&out, "\nFINDINGS")
+		for _, f := range findings {
+			fmt.Fprintf(&out, "  %s  %s\n    %s\n    Next: %s\n", f.rule, f.title, f.evidence, f.next)
+		}
+	}
+
+	groups := make(map[metrics.OverviewKind]overviewGroup)
+	for _, g := range r.OperationalOverview.Groups {
+		groups[g.Kind] = g
+	}
+	writeTerminalExporters(&out, groups)
+	writeTerminalThroughput(&out, groups)
+	writeTerminalProcess(&out, groups)
+	r.writeTerminalCoverage(&out)
+	return out.Bytes()
+}
+
+type terminalFinding struct {
+	rule, title, evidence, next string
+}
+
+func (r InspectOverview) terminalFindings() []terminalFinding {
+	var findings []terminalFinding
+	for _, e := range r.Exporters {
+		if e.Outcome != rules.Finding || e.Window == nil {
+			continue
+		}
+		target := "Exporter queue (RUN001 target " + strings.TrimPrefix(e.Label, "exporter#") + ")"
+		if s, ok := r.queueFindingSeries[e.Label]; ok {
+			target = s.Component + " " + s.Label
+		}
+		w := e.Window
+		occupancy := terminalPercent(100 * (w.MinSize / w.Capacity))
+		if w.MinSize != w.MaxSize {
+			occupancy += "–" + terminalPercent(100*(w.MaxSize/w.Capacity))
+		}
+		findings = append(findings, terminalFinding{
+			rule: string(r.Rule.ID), title: target + " [logs]: sustained queue pressure",
+			evidence: fmt.Sprintf("%s occupied at %d observations over %s (threshold ≥%d%% for ≥%ds); %s.", occupancy,
+				w.Observations, terminalSpan(inspectWindow{w.From, w.Through}), r.Rule.ThresholdPct, r.Rule.MinSeconds,
+				terminalWindow(inspectWindow{w.From, w.Through})),
+			next: r.Rule.Recommendation,
+		})
+	}
+	for _, rule := range r.CounterRules {
+		for _, s := range rule.Series {
+			if s.Outcome != rules.Finding || s.Evidence == nil {
+				continue
+			}
+			verb := "refused"
+			switch rule.ID {
+			case "RUN002":
+				verb = "failed to enqueue"
+			case "RUN003":
+				verb = "in failed send attempts"
+			}
+			d := s.Evidence
+			findings = append(findings, terminalFinding{
+				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", rule.Title, rule.Scope, s.Label),
+				evidence: fmt.Sprintf("%s log records %s; %s.", terminalNumber(d.Delta), verb, terminalWindow(inspectWindow{d.From, d.Through})),
+				next:     rule.Recommendation,
+			})
+		}
+	}
+	return findings
+}
+
+func writeTerminalExporters(out io.Writer, groups map[metrics.OverviewKind]overviewGroup) {
+	fmt.Fprintln(out, "\nEXPORTERS")
+	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(w, "  Component / series\tSignal\tQueue\tNet units/s\tEnqueue fail¹\tSend fail¹")
+	var estimated []string
+	for _, kind := range []metrics.OverviewKind{metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue} {
+		g := groups[kind]
+		if len(g.Series) == 0 {
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", unavailable, g.Signal, unavailable, unavailable, unavailable, unavailable)
+		}
+		for _, s := range g.Series {
+			queue, trend, enqueue, send := unavailable, unavailable, unavailable, unavailable
+			if q := s.Queue; q != nil {
+				queue = fmt.Sprintf("%s (%s/%s)%s", terminalPercent(q.OccupancyPercent), terminalNumber(q.Size), terminalNumber(q.Capacity), staleMark(s))
+				if q.NetRate != nil {
+					trend = terminalSigned(q.NetRate.Value)
+				}
+				if q.Failures != nil {
+					enqueue, send = terminalDelta(q.Failures.Enqueue), terminalDelta(q.Failures.Send)
+				}
+				if q.SecondsToFull != nil {
+					estimated = append(estimated, fmt.Sprintf("  %s %s [%s]: estimated full in %ss from sample, if growth continues.",
+						s.Component, s.Label, g.Signal, terminalNumber(*q.SecondsToFull)))
+				}
+			}
+			fmt.Fprintf(w, "  %s %s\t%s\t%s\t%s\t%s\t%s\n", s.Component, s.Label, g.Signal, queue, trend, enqueue, send)
+		}
+	}
+	_ = w.Flush()
+	fmt.Fprintln(out, "  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.")
+	for _, note := range estimated {
+		fmt.Fprintln(out, note)
+	}
+	flight := groups[metrics.ExporterInFlight]
+	fmt.Fprintln(out, "  In flight (separate logs gauge; includes retry backoff):")
+	if len(flight.Series) == 0 {
+		fmt.Fprintf(out, "    %s\n", unavailable)
+	}
+	for _, s := range flight.Series {
+		fmt.Fprintf(out, "    %s %s: %s\n", s.Component, s.Label, terminalInstant(s, flight.Unit))
+	}
+}
+
+func writeTerminalThroughput(out io.Writer, groups map[metrics.OverviewKind]overviewGroup) {
+	fmt.Fprintln(out, "\nTHROUGHPUT")
+	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(w, "  Signal\tAccepted/s\tSent/s")
+	var details []string
+	for _, pair := range []struct {
+		signal string
+		a, b   metrics.OverviewKind
+	}{
+		{"Logs (records)", metrics.ReceiverAccepted, metrics.ExporterSent},
+		{"Metrics (points)", metrics.ReceiverAcceptedPoints, metrics.ExporterSentPoints},
+		{"Traces (spans)", metrics.ReceiverAcceptedSpans, metrics.ExporterSentSpans},
+	} {
+		fmt.Fprintf(w, "  %s\t%s\t%s\n", pair.signal, terminalRateCell(groups[pair.a]), terminalRateCell(groups[pair.b]))
+		for _, kind := range []metrics.OverviewKind{pair.a, pair.b} {
+			g := groups[kind]
+			if len(g.Series) < 2 {
+				continue
+			}
+			title, _ := overviewDescription(kind)
+			for _, s := range g.Series {
+				value := unavailable
+				if s.Rate != nil {
+					value = formatOverviewValue(s.Rate.Value, g.Unit) + staleMark(s)
+				}
+				details = append(details, fmt.Sprintf("  %s · %s %s: %s", title, s.Component, s.Label, value))
+			}
+		}
+	}
+	_ = w.Flush()
+	for _, detail := range details {
+		fmt.Fprintln(out, detail)
+	}
+	fmt.Fprintln(out, "  Rates use independent scrape intervals; accepted and sent are not paired.")
+}
+
+func terminalRateCell(g overviewGroup) string {
+	if n := len(g.Series); n > 1 {
+		return fmt.Sprintf("%d series", n)
+	}
+	if len(g.Series) == 1 && g.Series[0].Rate != nil {
+		return terminalNumber(g.Series[0].Rate.Value) + staleMark(g.Series[0])
+	}
+	return unavailable
+}
+
+func writeTerminalProcess(out io.Writer, groups map[metrics.OverviewKind]overviewGroup) {
+	fmt.Fprintln(out, "\nPROCESS (instance scope)")
+	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
+	for _, field := range []struct {
+		kind metrics.OverviewKind
+		name string
+	}{
+		{metrics.ProcessCPU, "CPU"}, {metrics.ProcessRSS, "RSS"}, {metrics.ProcessHeap, "Go heap"},
+		{metrics.ProcessUptime, "Uptime"}, {metrics.ProcessAllocRate, "Heap allocation"},
+	} {
+		g := groups[field.kind]
+		if len(g.Series) == 0 {
+			fmt.Fprintf(w, "  %s\t%s\n", field.name, unavailable)
+		}
+		for _, s := range g.Series {
+			value := terminalInstant(s, g.Unit)
+			if s.Rate != nil {
+				value = formatOverviewValue(s.Rate.Value, g.Unit) + staleMark(s)
+			}
+			if s.CPUAverage != nil && s.CPUPeak != nil {
+				value += fmt.Sprintf(" latest · %s avg · %s peak sampled", formatOverviewValue(s.CPUAverage.Value, g.Unit), formatOverviewValue(s.CPUPeak.Value, g.Unit))
+			}
+			if s.RSSGrowth != nil {
+				value += fmt.Sprintf(" · %s change over %s", formatOverviewValue(s.RSSGrowth.Value, g.Unit), terminalSpan(s.RSSGrowth.inspectWindow))
+			}
+			name := field.name
+			if len(g.Series) > 1 {
+				name += " " + s.Label
+			}
+			fmt.Fprintf(w, "  %s\t%s\n", name, value)
+		}
+	}
+	_ = w.Flush()
+}
+
+func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
+	fmt.Fprintln(out, "\nCOVERAGE")
+	fmt.Fprintf(out, "  Observed: %s.\n", terminalWindow(r.Window))
+	fmt.Fprintf(out, "  Source: %s", humanCodes([]string{r.Source.Metadata}))
+	if r.Source.Release != "" {
+		fmt.Fprintf(out, " (%s)", r.Source.Release)
+	}
+	fmt.Fprintf(out, "; release claim %s.\n", humanCodes([]string{r.Source.Claim}))
+	if len(r.Coverage.CollectionGaps) != 0 {
+		var gaps []string
+		for _, status := range slices.Sorted(maps.Keys(r.Coverage.CollectionGaps)) {
+			gaps = append(gaps, fmt.Sprintf("%s: %d", humanCodes([]string{string(status)}), r.Coverage.CollectionGaps[status]))
+		}
+		fmt.Fprintf(out, "  Scrape gaps: %s.\n", strings.Join(gaps, ", "))
+	}
+	fmt.Fprintf(out, "  Rules: %s %s", r.Rule.ID, r.Rule.Outcome)
+	for _, rule := range r.CounterRules {
+		fmt.Fprintf(out, " · %s %s", rule.ID, rule.Outcome)
+	}
+	fmt.Fprintln(out, ".")
+	writeRuleGaps(out, string(r.Rule.ID), r.Coverage.Gaps)
+	for _, e := range r.Exporters {
+		writeRuleGaps(out, fmt.Sprintf("%s target %s", r.Rule.ID, strings.TrimPrefix(e.Label, "exporter#")), e.Gaps)
+	}
+	for _, rule := range r.CounterRules {
+		writeRuleGaps(out, string(rule.ID), rule.Gaps)
+		for _, s := range rule.Series {
+			writeRuleGaps(out, fmt.Sprintf("%s %s", rule.ID, s.Label), s.Gaps)
+		}
+	}
+
+	var missing []string
+	var unverified, stale bool
+	names := make(map[string]string)
+	for _, g := range r.OperationalOverview.Groups {
+		title, _ := overviewDescription(g.Kind)
+		if g.Kind.IsQueue() {
+			title += " (" + g.Signal + ")"
+		}
+		var groupGaps []string
+		for _, gap := range g.Gaps {
+			switch gap {
+			case "source_continuity_unverified":
+				unverified = true
+			case "missing_metric_family", "no_compatible_series", "incomplete_collection":
+				// Unavailable groups and collection gaps are summarized separately.
+				if gap == "missing_metric_family" && len(g.Series) > 0 {
+					groupGaps = append(groupGaps, gap)
+				}
+			default:
+				groupGaps = append(groupGaps, gap)
+			}
+		}
+		if len(g.Series) == 0 {
+			missing = append(missing, title)
+		}
+		writeRuleGaps(out, title, groupGaps)
+		for _, s := range g.Series {
+			stale = stale || staleMark(s) != ""
+			if s.componentName != "" {
+				names[s.Component] = s.componentName
+			}
+			name := title + " " + strings.TrimSpace(s.Component+" "+s.Label)
+			var gaps []string
+			for _, gap := range s.Gaps {
+				if gap != "newer_evidence_unavailable" {
+					gaps = append(gaps, gap)
+				}
+			}
+			writeRuleGaps(out, name, gaps)
+			if staleMark(s) != "" {
+				if at := terminalLatest(s); !at.IsZero() && at.Before(r.Window.Through) {
+					fmt.Fprintf(out, "  %s: last usable evidence ended at %s.\n", name, overviewTime(at))
+				}
+			}
+		}
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(out, "  No compatible series: %s.\n", strings.Join(missing, "; "))
+	}
+	if stale {
+		fmt.Fprintln(out, "  * Older evidence; newer compatible measurements were unavailable.")
+	}
+	if unverified {
+		fmt.Fprintln(out, "  Source continuity unverified. Sample a single Collector directly to avoid mixing sources.")
+	}
+	fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.")
+	fmt.Fprintln(out, "  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
+	if len(names) > 0 {
+		fmt.Fprintln(out, "  Component names (opt-in; review before sharing):")
+		for _, key := range slices.Sorted(maps.Keys(names)) {
+			fmt.Fprintf(out, "    %s: %q\n", key, names[key])
+		}
+	}
+}
+
+func terminalLatest(s overviewSeries) time.Time {
+	switch {
+	case s.Rate != nil:
+		return s.Rate.Through
+	case s.Instant != nil:
+		return s.Instant.At
+	case s.Queue != nil:
+		return s.Queue.At
+	default:
+		return time.Time{}
+	}
+}
+
+func writeRuleGaps(out io.Writer, title string, gaps []string) {
+	if len(gaps) > 0 {
+		fmt.Fprintf(out, "  %s: %s.\n", title, humanCodes(gaps))
+	}
+}
+
+func humanCodes(codes []string) string {
+	return strings.ReplaceAll(strings.Join(codes, ", "), "_", " ")
+}
+
+func staleMark(s overviewSeries) string {
+	if slices.Contains(s.Gaps, "newer_evidence_unavailable") {
+		return "*"
+	}
+	return ""
+}
+
+func terminalInstant(s overviewSeries, unit string) string {
+	if s.Instant == nil {
+		return unavailable
+	}
+	return formatOverviewValue(s.Instant.Value, unit) + staleMark(s)
+}
+
+func terminalDelta(delta *rules.CounterDelta) string {
+	if delta == nil {
+		return unavailable
+	}
+	return terminalNumber(delta.Delta)
+}
+
+func terminalSpan(w inspectWindow) string {
+	return w.Through.Sub(w.From).Round(time.Millisecond).String()
+}
+
+func terminalWindow(w inspectWindow) string {
+	return overviewTime(w.From) + " to " + overviewTime(w.Through)
+}
+
+func terminalSigned(v float64) string {
+	if v > 0 {
+		return "+" + terminalNumber(v)
+	}
+	return terminalNumber(v)
+}
+
+func terminalPercent(v float64) string {
+	if v < 100 && terminalNumber(v) == "100" {
+		return "<100%"
+	}
+	return terminalNumber(v) + "%"
+}
+
+func terminalNumber(v float64) string { return strconv.FormatFloat(v, 'g', 6, 64) }
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return noun
+	}
+	return noun + "s"
+}

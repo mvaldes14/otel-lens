@@ -1,0 +1,34 @@
+OTEL LENS / INSPECT    5s observed · 2 usable samples
+No findings in sampled evidence; this is not a health assessment.
+
+EXPORTERS
+  Component / series    Signal    Queue      Net units/s   Enqueue fail¹   Send fail¹
+  exporter#1 series#1   logs      0% (0/4)   0             —               0
+  —                     metrics   —          —             —               —
+  —                     traces    —          —             —               —
+  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
+  In flight (separate logs gauge; includes retry backoff):
+    —
+
+THROUGHPUT
+  Signal             Accepted/s   Sent/s
+  Logs (records)     19.8         19.8
+  Metrics (points)   —            —
+  Traces (spans)     —            —
+  Rates use independent scrape intervals; accepted and sent are not paired.
+
+PROCESS (instance scope)
+  CPU               28 mCPU latest · 28 mCPU avg · 28 mCPU peak sampled
+  RSS               191.9 MiB · 7.777 MiB change over 5s
+  Go heap           36.07 MiB
+  Uptime            7.411 s
+  Heap allocation   12.26 MiB/s
+
+COVERAGE
+  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+  Source: observed target info (0.144.0); release claim absent.
+  Rules: RUN001 pass · RUN002 unknown · RUN003 pass · RUN004 pass.
+  RUN002: missing counter family.
+  No compatible series: Exporter in-flight requests (includes retry backoff); Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces).
+  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
+  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

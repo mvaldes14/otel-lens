@@ -184,7 +184,7 @@ func TestInspectComponentNameFlag(t *testing.T) {
 				if len(fields["operational_overview"]) == 0 {
 					t.Fatal("missing overview in inspect JSON")
 				}
-			} else if !strings.Contains(stdout.String(), "Operational overview") {
+			} else if !strings.HasPrefix(stdout.String(), "OTEL LENS / INSPECT") {
 				t.Fatal("missing overview in inspect text")
 			}
 		})

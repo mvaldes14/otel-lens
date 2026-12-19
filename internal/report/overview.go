@@ -1,13 +1,11 @@
 package report
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/mvaldes14/otel-lens/internal/metrics"
@@ -19,6 +17,8 @@ import (
 type InspectOverview struct {
 	Inspect
 	OperationalOverview operationalOverview `json:"operational_overview"`
+
+	queueFindingSeries map[string]overviewSeries // text-only links, keyed by RUN001 target
 }
 
 type operationalOverview struct {
@@ -35,7 +35,6 @@ type measurementGap struct {
 	Measurement string `json:"measurement"`
 	State       string `json:"state"`
 	Next        string `json:"next"`
-	title       string
 }
 
 type overviewGroup struct {
@@ -92,7 +91,7 @@ type queueFailures struct {
 
 func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
 	runtime := evaluateRuntime(result, cadence, claim)
-	r := InspectOverview{Inspect: projectInspect(result, runtime)}
+	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[string]overviewSeries)}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
 	o := operationalOverview{
@@ -104,11 +103,11 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 		ResourceLimits:     "unknown",
 		MeasurementGaps: []measurementGap{
 			{
-				Measurement: "request_batch_and_wire_size", State: "not_measured", title: "Request, batch, and wire size",
+				Measurement: "request_batch_and_wire_size", State: "not_measured",
 				Next: "Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.",
 			},
 			{
-				Measurement: "processing_duration", State: "not_measured", title: "Processing duration",
+				Measurement: "processing_duration", State: "not_measured",
 				Next: "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.",
 			},
 		},
@@ -183,6 +182,13 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 			s.State = "unknown"
 			if s.Rate != nil || s.Instant != nil || s.Queue != nil {
 				s.State = "observed"
+			}
+			if group.Kind == metrics.ExporterQueue {
+				for _, target := range runtime.pressure.Targets {
+					if target.MatchesFindingSeries(series) {
+						r.queueFindingSeries[target.Exporter] = s
+					}
+				}
 			}
 			g.Series = append(g.Series, s)
 		}
@@ -269,101 +275,6 @@ func (r InspectOverview) JSON() ([]byte, error) {
 		return nil, err
 	}
 	return append(data, '\n'), nil
-}
-
-func (r InspectOverview) Text() []byte {
-	var out bytes.Buffer
-	out.Write(r.Inspect.Text())
-	fmt.Fprintln(&out, "\nOperational overview — sampled evidence, not a health assessment")
-	var unverifiedContinuity bool
-	for _, g := range r.OperationalOverview.Groups {
-		unverifiedContinuity = unverifiedContinuity || slices.Contains(g.Gaps, "source_continuity_unverified")
-		title, _ := overviewDescription(g.Kind)
-		scope := "instance scope; component unlocalized"
-		if g.Scope == "component" {
-			scope = fmt.Sprintf("%s signal; %s component scope", g.Signal, g.Role)
-		}
-		fmt.Fprintf(&out, "%s [%s]", title, scope)
-		if len(g.Series) == 0 {
-			fmt.Fprint(&out, ": unknown")
-		}
-		fmt.Fprintln(&out)
-		if len(g.Gaps) > 0 {
-			fmt.Fprintf(&out, "  Gaps: %s\n", strings.Join(g.Gaps, ", "))
-		}
-		for _, s := range g.Series {
-			fmt.Fprint(&out, "  ")
-			if s.Component != "" {
-				fmt.Fprint(&out, s.Component, " ")
-			}
-			if s.componentName != "" {
-				fmt.Fprintf(&out, "(%q) ", s.componentName)
-			}
-			fmt.Fprintf(&out, "%s: ", s.Label)
-			switch {
-			case s.Rate != nil:
-				writeOverviewInterval(&out, "", g.Unit, s.Rate, false)
-			case s.Instant != nil:
-				fmt.Fprintf(&out, "%s at %s\n", formatOverviewValue(s.Instant.Value, g.Unit), overviewTime(s.Instant.At))
-			case s.Queue != nil:
-				q := s.Queue
-				fmt.Fprintf(&out, "%g/%g queue units (%.6g%% occupied) at %s\n", q.Size, q.Capacity, q.OccupancyPercent, overviewTime(q.At))
-				if q.Trend != nil {
-					fmt.Fprintf(&out, "    Occupancy change: %+.6g percentage points, %s to %s\n", q.Trend.Value, overviewTime(q.Trend.From), overviewTime(q.Trend.Through))
-				} else {
-					fmt.Fprintln(&out, "    Occupancy change: unknown")
-				}
-				writeOverviewInterval(&out, "    Net queue change: ", "queue units/s", q.NetRate, true)
-				if q.SecondsToFull != nil {
-					fmt.Fprintf(&out, "    Estimated time to full: %.6g s from sample (if growth continues)\n", *q.SecondsToFull)
-				}
-				if q.Failures != nil {
-					fmt.Fprintf(&out, "    During queue interval: %s log records failed enqueue; %s log records in failed send attempts\n",
-						queueFailureCount(q.Failures.Enqueue), queueFailureCount(q.Failures.Send))
-				}
-			default:
-				fmt.Fprintln(&out, "unknown")
-			}
-			if g.Kind == metrics.ProcessCPU && s.Rate != nil {
-				writeOverviewInterval(&out, "    Average CPU: ", g.Unit, s.CPUAverage, false)
-				writeOverviewInterval(&out, "    Peak sampled CPU: ", g.Unit, s.CPUPeak, false)
-			}
-			if g.Kind == metrics.ProcessRSS && s.Instant != nil {
-				writeOverviewInterval(&out, "    RSS growth: ", g.Unit, s.RSSGrowth, true)
-			}
-			if len(s.Gaps) > 0 {
-				fmt.Fprintf(&out, "    Gaps: %s\n", strings.Join(s.Gaps, ", "))
-			}
-		}
-	}
-	if unverifiedContinuity {
-		fmt.Fprintln(&out, "Without usable instance metadata, intervals assume one unchanged source at the sampled endpoint. For source continuity, sample a single Collector directly rather than a load-balanced endpoint.")
-	}
-	fmt.Fprintln(&out, "Unknown: processor operation, signals beyond logs, metrics, and traces, and resource limits/headroom.")
-	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent within and across signals.")
-	for _, gap := range r.OperationalOverview.MeasurementGaps {
-		fmt.Fprintf(&out, "  %s: %s. %s\n", gap.title, strings.ReplaceAll(gap.State, "_", " "), gap.Next)
-	}
-	return out.Bytes()
-}
-
-func queueFailureCount(change *rules.CounterDelta) string {
-	if change == nil {
-		return "unknown"
-	}
-	return fmt.Sprintf("%g", change.Delta)
-}
-
-func writeOverviewInterval(out *bytes.Buffer, label, unit string, w *overviewInterval, signed bool) {
-	if w == nil {
-		fmt.Fprintln(out, label+"unknown")
-		return
-	}
-	sign := ""
-	if signed && w.Value > 0 {
-		sign = "+"
-	}
-	fmt.Fprintf(out, "%s%s%s, %s to %s\n", label, sign, formatOverviewValue(w.Value, unit), overviewTime(w.From), overviewTime(w.Through))
 }
 
 func formatOverviewValue(value float64, unit string) string {
