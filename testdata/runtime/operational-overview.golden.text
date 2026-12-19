@@ -1,15 +1,38 @@
 
 Operational overview — sampled evidence, not a health assessment
 Receiver accepted logs [logs signal; receiver component scope]
-  receiver#1 series#1: 1.4 log_records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  receiver#1 series#1: 1.4 log records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
 Exporter sent logs [logs signal; exporter component scope]
-  exporter#1 series#1: 0 log_records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  exporter#1 series#1: 0 log records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
 Exporter queue [logs signal; exporter component scope]
-  exporter#1 series#1: 4/4 queue_units (100% occupied) at 2026-01-01T00:00:05.001Z
+  exporter#1 series#1: 4/4 queue units (100% occupied) at 2026-01-01T00:00:05.001Z
     Occupancy change: +0 percentage points, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Receiver accepted metric points [metrics signal; receiver component scope]: unknown
+  Gaps: missing_metric_family, no_compatible_series
+Exporter sent metric points [metrics signal; exporter component scope]: unknown
+  Gaps: missing_metric_family, no_compatible_series
+Exporter queue [metrics signal; exporter component scope]: unknown
+  Gaps: no_compatible_series
+Receiver accepted spans [traces signal; receiver component scope]: unknown
+  Gaps: missing_metric_family, no_compatible_series
+Exporter sent spans [traces signal; exporter component scope]: unknown
+  Gaps: missing_metric_family, no_compatible_series
+Exporter queue [traces signal; exporter component scope]: unknown
+  Gaps: no_compatible_series
 Process CPU [instance scope; component unlocalized]
-  series#1: 0.012 cores, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  series#1: 12 mCPU, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Average CPU: 12 mCPU, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Peak sampled CPU: 12 mCPU, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
 Process RSS [instance scope; component unlocalized]
-  series#1: 2.43593216e+08 bytes at 2026-01-01T00:00:05.001Z
-Unknown: processor operation, other signals, and resource limits/headroom.
-Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.
+  series#1: 232.3 MiB at 2026-01-01T00:00:05.001Z
+    RSS growth: +28 KiB, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Go heap allocated [instance scope; component unlocalized]
+  series#1: 49.08 MiB at 2026-01-01T00:00:05.001Z
+Go heap allocation rate [instance scope; component unlocalized]
+  series#1: 1.015 MiB/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+Process uptime [instance scope; component unlocalized]
+  series#1: 14.39 s at 2026-01-01T00:00:05.001Z
+Unknown: processor operation, signals beyond logs, metrics, and traces, and resource limits/headroom.
+Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent within and across signals.
+  Request, batch, and wire size: not measured. Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.
+  Processing duration: not measured. Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.

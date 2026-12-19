@@ -1,0 +1,20 @@
+# HELP otelcol_exporter_queue_capacity Fixed capacity of the retry queue (in batches). [Alpha]
+# TYPE otelcol_exporter_queue_capacity gauge
+otelcol_exporter_queue_capacity{data_type="metrics",exporter="otlphttp/fixture"} 4
+otelcol_exporter_queue_capacity{data_type="traces",exporter="otlphttp/fixture"} 4
+# HELP otelcol_exporter_queue_size Current size of the retry queue (in batches). [Alpha]
+# TYPE otelcol_exporter_queue_size gauge
+otelcol_exporter_queue_size{data_type="metrics",exporter="otlphttp/fixture"} 0
+otelcol_exporter_queue_size{data_type="traces",exporter="otlphttp/fixture"} 0
+# HELP otelcol_exporter_sent_metric_points Number of metric points successfully sent to destination. [Alpha]
+# TYPE otelcol_exporter_sent_metric_points counter
+otelcol_exporter_sent_metric_points{exporter="otlphttp/fixture",server_address="127.0.0.1",server_port="14318",url_path="/v1/metrics"} 1
+# HELP otelcol_receiver_accepted_metric_points Number of metric points successfully pushed into the pipeline. [Alpha]
+# TYPE otelcol_receiver_accepted_metric_points counter
+otelcol_receiver_accepted_metric_points{receiver="otlp",transport="http"} 1
+# HELP otelcol_exporter_sent_spans Number of spans successfully sent to destination. [Alpha]
+# TYPE otelcol_exporter_sent_spans counter
+otelcol_exporter_sent_spans{exporter="otlphttp/fixture",server_address="127.0.0.1",server_port="14318",url_path="/v1/traces"} 1
+# HELP otelcol_receiver_accepted_spans Number of spans successfully pushed into the pipeline. [Alpha]
+# TYPE otelcol_receiver_accepted_spans counter
+otelcol_receiver_accepted_spans{receiver="otlp",transport="http"} 1

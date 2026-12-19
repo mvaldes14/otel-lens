@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,12 +21,20 @@ type InspectOverview struct {
 }
 
 type operationalOverview struct {
-	Groups             []overviewGroup `json:"groups"`
-	PipelineIdentity   string          `json:"pipeline_identity"`
-	ProcessorOperation string          `json:"processor_operation"`
-	StageLatency       string          `json:"stage_latency"`
-	OtherSignals       string          `json:"other_signals"`
-	ResourceLimits     string          `json:"resource_limits"`
+	Groups             []overviewGroup  `json:"groups"`
+	PipelineIdentity   string           `json:"pipeline_identity"`
+	ProcessorOperation string           `json:"processor_operation"`
+	StageLatency       string           `json:"stage_latency"`
+	OtherSignals       string           `json:"other_signals"`
+	ResourceLimits     string           `json:"resource_limits"`
+	MeasurementGaps    []measurementGap `json:"measurement_gaps"`
+}
+
+type measurementGap struct {
+	Measurement string `json:"measurement"`
+	State       string `json:"state"`
+	Next        string `json:"next"`
+	title       string
 }
 
 type overviewGroup struct {
@@ -39,14 +48,17 @@ type overviewGroup struct {
 }
 
 type overviewSeries struct {
-	Label     string            `json:"series"`
-	Component string            `json:"component,omitempty"`
-	Metrics   []string          `json:"metrics"`
-	State     string            `json:"state"`
-	Rate      *overviewInterval `json:"rate,omitempty"`
-	Instant   *overviewInstant  `json:"instant,omitempty"`
-	Queue     *overviewQueue    `json:"queue,omitempty"`
-	Gaps      []string          `json:"gaps"`
+	Label      string            `json:"series"`
+	Component  string            `json:"component,omitempty"`
+	Metrics    []string          `json:"metrics"`
+	State      string            `json:"state"`
+	Rate       *overviewInterval `json:"rate,omitempty"`
+	Instant    *overviewInstant  `json:"instant,omitempty"`
+	Queue      *overviewQueue    `json:"queue,omitempty"`
+	CPUAverage *overviewInterval `json:"average,omitempty"`
+	CPUPeak    *overviewInterval `json:"peak_sampled,omitempty"`
+	RSSGrowth  *overviewInterval `json:"growth,omitempty"`
+	Gaps       []string          `json:"gaps"`
 
 	componentName string // never serialized; populated only on text opt-in
 }
@@ -80,6 +92,16 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 		StageLatency:       "not_measured",
 		OtherSignals:       "unknown",
 		ResourceLimits:     "unknown",
+		MeasurementGaps: []measurementGap{
+			{
+				Measurement: "request_batch_and_wire_size", State: "not_measured", title: "Request, batch, and wire size",
+				Next: "Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.",
+			},
+			{
+				Measurement: "processing_duration", State: "not_measured", title: "Processing duration",
+				Next: "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.",
+			},
+		},
 	}
 	for _, group := range groups {
 		g := overviewGroup{Kind: group.Kind, Signal: group.Signal, Scope: "instance", Gaps: group.Gaps,
@@ -101,7 +123,7 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 				interval = &overviewInterval{inspectWindow{w.From.At, w.Through.At}, w.Value}
 			}
 			switch group.Kind {
-			case metrics.ExporterQueue:
+			case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
 				s.Metrics = append(s.Metrics, metrics.QueueCapacityFamily)
 				if p := series.Latest; p != nil {
 					s.Queue = &overviewQueue{At: p.At, Size: p.Value, Capacity: p.Capacity, OccupancyPercent: 100 * (p.Value / p.Capacity)}
@@ -109,10 +131,17 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 						s.Queue.Trend = interval
 					}
 				}
-			case metrics.ProcessRSS:
+			case metrics.ProcessRSS, metrics.ProcessHeap, metrics.ProcessUptime:
 				if p := series.Latest; p != nil {
 					s.Instant = &overviewInstant{At: p.At, Value: p.Value}
 				}
+				if group.Kind == metrics.ProcessRSS {
+					s.RSSGrowth = projectOverviewWindow(series.RSSGrowth())
+				}
+			case metrics.ProcessCPU:
+				s.Rate = interval
+				average, peak := series.CPUConsumption()
+				s.CPUAverage, s.CPUPeak = projectOverviewWindow(average), projectOverviewWindow(peak)
 			default:
 				s.Rate = interval
 			}
@@ -126,6 +155,13 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 	}
 	r.OperationalOverview = o
 	return r
+}
+
+func projectOverviewWindow(w *metrics.OverviewWindow) *overviewInterval {
+	if w == nil {
+		return nil
+	}
+	return &overviewInterval{inspectWindow{w.From.At, w.Through.At}, w.Value}
 }
 
 func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.OverviewComponent]string {
@@ -165,12 +201,26 @@ func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
 		return "Receiver accepted logs", "log_records/s"
 	case metrics.ExporterSent:
 		return "Exporter sent logs", "log_records/s"
-	case metrics.ExporterQueue:
+	case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
 		return "Exporter queue", "queue_units"
+	case metrics.ReceiverAcceptedPoints:
+		return "Receiver accepted metric points", "metric_points/s"
+	case metrics.ExporterSentPoints:
+		return "Exporter sent metric points", "metric_points/s"
+	case metrics.ReceiverAcceptedSpans:
+		return "Receiver accepted spans", "spans/s"
+	case metrics.ExporterSentSpans:
+		return "Exporter sent spans", "spans/s"
 	case metrics.ProcessCPU:
 		return "Process CPU", "cores"
 	case metrics.ProcessRSS:
 		return "Process RSS", "bytes"
+	case metrics.ProcessHeap:
+		return "Go heap allocated", "bytes"
+	case metrics.ProcessAllocRate:
+		return "Go heap allocation rate", "bytes/s"
+	case metrics.ProcessUptime:
+		return "Process uptime", "seconds"
 	default:
 		return "Unknown observation", "unknown"
 	}
@@ -188,7 +238,9 @@ func (r InspectOverview) Text() []byte {
 	var out bytes.Buffer
 	out.Write(r.Inspect.Text())
 	fmt.Fprintln(&out, "\nOperational overview — sampled evidence, not a health assessment")
+	var unverifiedContinuity bool
 	for _, g := range r.OperationalOverview.Groups {
+		unverifiedContinuity = unverifiedContinuity || slices.Contains(g.Gaps, "source_continuity_unverified")
 		title, _ := overviewDescription(g.Kind)
 		scope := "instance scope; component unlocalized"
 		if g.Scope == "component" {
@@ -213,12 +265,12 @@ func (r InspectOverview) Text() []byte {
 			fmt.Fprintf(&out, "%s: ", s.Label)
 			switch {
 			case s.Rate != nil:
-				fmt.Fprintf(&out, "%.6g %s, %s to %s\n", s.Rate.Value, g.Unit, overviewTime(s.Rate.From), overviewTime(s.Rate.Through))
+				writeOverviewInterval(&out, "", g.Unit, s.Rate, false)
 			case s.Instant != nil:
-				fmt.Fprintf(&out, "%g %s at %s\n", s.Instant.Value, g.Unit, overviewTime(s.Instant.At))
+				fmt.Fprintf(&out, "%s at %s\n", formatOverviewValue(s.Instant.Value, g.Unit), overviewTime(s.Instant.At))
 			case s.Queue != nil:
 				q := s.Queue
-				fmt.Fprintf(&out, "%g/%g %s (%.6g%% occupied) at %s\n", q.Size, q.Capacity, g.Unit, q.OccupancyPercent, overviewTime(q.At))
+				fmt.Fprintf(&out, "%g/%g queue units (%.6g%% occupied) at %s\n", q.Size, q.Capacity, q.OccupancyPercent, overviewTime(q.At))
 				if q.Trend != nil {
 					fmt.Fprintf(&out, "    Occupancy change: %+.6g percentage points, %s to %s\n", q.Trend.Value, overviewTime(q.Trend.From), overviewTime(q.Trend.Through))
 				} else {
@@ -227,14 +279,74 @@ func (r InspectOverview) Text() []byte {
 			default:
 				fmt.Fprintln(&out, "unknown")
 			}
+			if g.Kind == metrics.ProcessCPU && s.Rate != nil {
+				writeOverviewInterval(&out, "    Average CPU: ", g.Unit, s.CPUAverage, false)
+				writeOverviewInterval(&out, "    Peak sampled CPU: ", g.Unit, s.CPUPeak, false)
+			}
+			if g.Kind == metrics.ProcessRSS && s.Instant != nil {
+				writeOverviewInterval(&out, "    RSS growth: ", g.Unit, s.RSSGrowth, true)
+			}
 			if len(s.Gaps) > 0 {
 				fmt.Fprintf(&out, "    Gaps: %s\n", strings.Join(s.Gaps, ", "))
 			}
 		}
 	}
-	fmt.Fprintln(&out, "Unknown: processor operation, other signals, and resource limits/headroom.")
-	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.")
+	if unverifiedContinuity {
+		fmt.Fprintln(&out, "Without usable instance metadata, intervals assume one unchanged source at the sampled endpoint. For source continuity, sample a single Collector directly rather than a load-balanced endpoint.")
+	}
+	fmt.Fprintln(&out, "Unknown: processor operation, signals beyond logs, metrics, and traces, and resource limits/headroom.")
+	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent within and across signals.")
+	for _, gap := range r.OperationalOverview.MeasurementGaps {
+		fmt.Fprintf(&out, "  %s: %s. %s\n", gap.title, strings.ReplaceAll(gap.State, "_", " "), gap.Next)
+	}
 	return out.Bytes()
+}
+
+func writeOverviewInterval(out *bytes.Buffer, label, unit string, w *overviewInterval, signed bool) {
+	if w == nil {
+		fmt.Fprintln(out, label+"unknown")
+		return
+	}
+	sign := ""
+	if signed && w.Value > 0 {
+		sign = "+"
+	}
+	fmt.Fprintf(out, "%s%s%s, %s to %s\n", label, sign, formatOverviewValue(w.Value, unit), overviewTime(w.From), overviewTime(w.Through))
+}
+
+func formatOverviewValue(value float64, unit string) string {
+	switch unit {
+	case "bytes", "bytes/s":
+		units := [...]string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
+		i := 0
+		for ; i < len(units)-1 && math.Abs(value) >= 1024; i++ {
+			value /= 1024
+		}
+		suffix := units[i]
+		if unit == "bytes/s" {
+			suffix += "/s"
+		}
+		return fmt.Sprintf("%.4g %s", value, suffix)
+	case "seconds":
+		if value >= 60 && value < float64(math.MaxInt64)/float64(time.Second) {
+			uptime := time.Duration(value) * time.Second
+			const day = 24 * time.Hour
+			if uptime >= day {
+				return fmt.Sprintf("%dd %s", uptime/day, uptime%day)
+			}
+			return uptime.String()
+		}
+		return fmt.Sprintf("%.4g s", value)
+	case "cores":
+		if value > 0 && value < 1 {
+			return fmt.Sprintf("%.4g mCPU", 1000*value)
+		}
+	case "log_records/s":
+		unit = "log records/s"
+	case "metric_points/s":
+		unit = "metric points/s"
+	}
+	return fmt.Sprintf("%.6g %s", value, unit)
 }
 
 func overviewTime(t time.Time) string { return t.Format(time.RFC3339Nano) }

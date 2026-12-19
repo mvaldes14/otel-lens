@@ -1,8 +1,10 @@
 package metrics
 
 import (
+	"cmp"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,25 +15,39 @@ import (
 type OverviewKind string
 
 const (
-	ReceiverAccepted OverviewKind = "receiver_accepted"
-	ExporterSent     OverviewKind = "exporter_sent"
-	ExporterQueue    OverviewKind = "exporter_queue"
-	ProcessCPU       OverviewKind = "process_cpu"
-	ProcessRSS       OverviewKind = "process_rss"
+	ReceiverAccepted       OverviewKind = "receiver_accepted"
+	ExporterSent           OverviewKind = "exporter_sent"
+	ExporterQueue          OverviewKind = "exporter_queue"
+	ReceiverAcceptedPoints OverviewKind = "receiver_accepted_metric_points"
+	ExporterSentPoints     OverviewKind = "exporter_sent_metric_points"
+	ExporterMetricsQueue   OverviewKind = "exporter_queue_metrics"
+	ReceiverAcceptedSpans  OverviewKind = "receiver_accepted_spans"
+	ExporterSentSpans      OverviewKind = "exporter_sent_spans"
+	ExporterTracesQueue    OverviewKind = "exporter_queue_traces"
+	ProcessCPU             OverviewKind = "process_cpu"
+	ProcessRSS             OverviewKind = "process_rss"
+	ProcessHeap            OverviewKind = "process_heap_alloc"
+	ProcessAllocRate       OverviewKind = "process_heap_allocation_rate"
+	ProcessUptime          OverviewKind = "process_uptime"
 )
 
-// OverviewIdentity is an opaque, comparable series key scoped to this endpoint.
-// It includes source, metric kind, and all series labels, not report ordinals.
-type OverviewIdentity struct {
-	component OverviewComponent
-	kind      OverviewKind
-	labels    string
+func (k OverviewKind) IsQueue() bool {
+	return k == ExporterQueue || k == ExporterMetricsQueue || k == ExporterTracesQueue
 }
 
-// OverviewComponent keys component evidence within the sampled source. Its ID
-// is untrusted: do not render it without validation and explicit opt-in.
+// OverviewIdentity is an opaque, comparable series key scoped to this endpoint.
+// It includes the continuity segment, family spelling and complete series
+// labels, not report ordinals.
+type OverviewIdentity struct {
+	component      OverviewComponent
+	family, labels string
+}
+
+// OverviewComponent keys component evidence within a continuity segment. Its
+// ID is untrusted: do not render it without validation and explicit opt-in.
 type OverviewComponent struct {
-	source, role, id string
+	segment  int
+	role, id string
 }
 
 func (id OverviewIdentity) Component() OverviewComponent { return id.component }
@@ -44,13 +60,13 @@ func (c OverviewComponent) Compare(other OverviewComponent) int {
 	if n := strings.Compare(c.id, other.id); n != 0 {
 		return n
 	}
-	return strings.Compare(c.source, other.source)
+	return cmp.Compare(c.segment, other.segment)
 }
 
 type OverviewGroup struct {
 	Kind   OverviewKind
 	Role   string // receiver, exporter, or instance
-	Signal string // logs for component evidence; empty for instance evidence
+	Signal string // logs, metrics, or traces for component evidence; empty for instance evidence
 	Series []OverviewSeries
 	Gaps   []string
 }
@@ -70,78 +86,178 @@ type OverviewPoint struct {
 }
 
 // OverviewWindow retains both valid adjacent observations. Value is a rate
-// for counters, or a signed occupancy change in percentage points for queues.
+// for counters, signed bytes for RSS, or percentage-point change for queues.
 type OverviewWindow struct {
 	From, Through OverviewPoint
 	Value         float64
 }
 
-type overviewProfile struct {
-	kind      OverviewKind
-	role      string
-	names     [2]string // pinned 0.144.0, then pinned 0.166.0
+// CPUConsumption summarizes the most recent contiguous run of valid rate
+// intervals. Peak is an interval average, not an instantaneous maximum.
+func (s OverviewSeries) CPUConsumption() (average, peak *OverviewWindow) {
+	windows := s.latestContinuousWindows()
+	if len(windows) == 0 {
+		return nil, nil
+	}
+	first, last := windows[0].From, windows[len(windows)-1].Through
+	high := windows[0]
+	for _, w := range windows[1:] {
+		if w.Value > high.Value {
+			high = w
+		}
+	}
+	return &OverviewWindow{From: first, Through: last, Value: (last.Value - first.Value) / last.At.Sub(first.At).Seconds()}, &high
+}
+
+// RSSGrowth is a signed net change in resident bytes, not an allocation
+// rate. Its run must end at the reported RSS point.
+func (s OverviewSeries) RSSGrowth() *OverviewWindow {
+	windows := s.latestContinuousWindows()
+	if len(windows) == 0 || s.Latest == nil || !windows[len(windows)-1].Through.At.Equal(s.Latest.At) {
+		return nil
+	}
+	first, last := windows[0].From, windows[len(windows)-1].Through
+	return &OverviewWindow{From: first, Through: last, Value: last.Value - first.Value}
+}
+
+func (s OverviewSeries) latestContinuousWindows() []OverviewWindow {
+	i := max(0, len(s.Windows)-1)
+	for i > 0 && s.Windows[i-1].Through.At.Equal(s.Windows[i].From.At) {
+		i--
+	}
+	return s.Windows[i:]
+}
+
+// Keep type, HELP and unit evidence together. Prometheus text 0.0.4 has no
+// separate unit declaration: units come from verified instrument metadata
+// and compatible HELP, with only these known exposition spellings.
+type overviewFamily struct {
+	names     []string
 	help      string
 	valueType dto.MetricType
 }
 
-var overviewProfiles = [...]overviewProfile{
-	{ReceiverAccepted, "receiver", [2]string{"otelcol_receiver_accepted_log_records_total", "otelcol_receiver_accepted_log_records"},
-		"Number of log records successfully pushed into the pipeline. [Alpha]", dto.MetricType_COUNTER},
-	{ExporterSent, "exporter", [2]string{"otelcol_exporter_sent_log_records_total", "otelcol_exporter_sent_log_records"},
-		"Number of log record successfully sent to destination. [Alpha]", dto.MetricType_COUNTER},
-	{ExporterQueue, "exporter", [2]string{QueueSizeFamily, QueueSizeFamily}, queueSizeHelp, dto.MetricType_GAUGE},
-	{ProcessCPU, "instance", [2]string{"otelcol_process_cpu_seconds_total", "otelcol_process_cpu_seconds"},
-		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER},
-	{ProcessRSS, "instance", [2]string{"otelcol_process_memory_rss_bytes", "otelcol_process_memory_rss"},
-		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE},
+type overviewProfile struct {
+	kind         OverviewKind
+	role, signal string
+	overviewFamily
 }
 
-var overviewQueueCapacity = overviewProfile{
-	ExporterQueue, "exporter", [2]string{QueueCapacityFamily, QueueCapacityFamily}, queueCapacityHelp, dto.MetricType_GAUGE,
+func receiverOverview(kind OverviewKind, signal, suffix, items string) overviewProfile {
+	name := "otelcol_receiver_accepted_" + suffix
+	return overviewProfile{kind, "receiver", signal, overviewFamily{[]string{name, name + "_total"},
+		"Number of " + items + " successfully pushed into the pipeline.", dto.MetricType_COUNTER}}
+}
+
+func exporterOverview(kind OverviewKind, signal, suffix, items string) overviewProfile {
+	name := "otelcol_exporter_sent_" + suffix
+	return overviewProfile{kind, "exporter", signal, overviewFamily{[]string{name, name + "_total"},
+		"Number of " + items + " successfully sent to destination.", dto.MetricType_COUNTER}}
+}
+
+func queueOverview(kind OverviewKind, signal string) overviewProfile {
+	return overviewProfile{kind, "exporter", signal, overviewFamily{[]string{QueueSizeFamily}, queueSizeHelp, dto.MetricType_GAUGE}}
+}
+
+var overviewProfiles = [...]overviewProfile{
+	receiverOverview(ReceiverAccepted, "logs", "log_records", "log records"),
+	exporterOverview(ExporterSent, "logs", "log_records", "log record"),
+	queueOverview(ExporterQueue, "logs"),
+	receiverOverview(ReceiverAcceptedPoints, "metrics", "metric_points", "metric points"),
+	exporterOverview(ExporterSentPoints, "metrics", "metric_points", "metric points"),
+	queueOverview(ExporterMetricsQueue, "metrics"),
+	receiverOverview(ReceiverAcceptedSpans, "traces", "spans", "spans"),
+	exporterOverview(ExporterSentSpans, "traces", "spans", "spans"),
+	queueOverview(ExporterTracesQueue, "traces"),
+	{ProcessCPU, "instance", "", overviewFamily{[]string{"otelcol_process_cpu_seconds", "otelcol_process_cpu_seconds_total"},
+		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER}},
+	{ProcessRSS, "instance", "", overviewFamily{[]string{"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes"},
+		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessHeap, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_heap_alloc", "otelcol_process_runtime_heap_alloc_bytes"},
+		"Bytes of allocated heap objects (see 'go doc runtime.MemStats.HeapAlloc') [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessAllocRate, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_total_alloc", "otelcol_process_runtime_total_alloc_total", "otelcol_process_runtime_total_alloc_bytes", "otelcol_process_runtime_total_alloc_bytes_total"},
+		"Cumulative bytes allocated for heap objects (see 'go doc runtime.MemStats.TotalAlloc') [Alpha]", dto.MetricType_COUNTER}},
+	{ProcessUptime, "instance", "", overviewUptime},
+}
+
+var overviewUptime = overviewFamily{
+	[]string{"otelcol_process_uptime", "otelcol_process_uptime_total", "otelcol_process_uptime_seconds", "otelcol_process_uptime_seconds_total"},
+	"Uptime of the process [Alpha]", dto.MetricType_COUNTER,
+}
+
+// Ignore editorial changes to HELP, not changes to what is measured. Keep
+// unrecognized descriptions (including missing HELP) out of known mappings.
+func normalizedOverviewHelp(help string) string {
+	help = strings.ToLower(strings.Join(strings.Fields(help), " "))
+	help = strings.TrimSuffix(help, ".")
+	for _, stability := range []string{" [development]", " [alpha]", " [beta]", " [stable]", " [deprecated]"} {
+		if body, ok := strings.CutSuffix(help, stability); ok {
+			help = body
+			break
+		}
+	}
+	return strings.TrimSuffix(help, ".")
+}
+
+func (p overviewFamily) matchesHelp(help string) bool {
+	got := normalizedOverviewHelp(help)
+	want := normalizedOverviewHelp(p.help)
+	if want == "number of log record successfully sent to destination" {
+		return got == want || got == "number of log records successfully sent to destination"
+	}
+	return got == want
+}
+
+func (p overviewFamily) resolve(families map[string]*dto.MetricFamily) (*dto.MetricFamily, string) {
+	var chosen *dto.MetricFamily
+	var spelling string
+	for _, name := range p.names {
+		if f := families[name]; f != nil {
+			if chosen != nil {
+				return nil, "ambiguous_metric_aliases"
+			}
+			chosen, spelling = f, name
+		}
+	}
+	switch {
+	case len(chosen.GetMetric()) == 0:
+		return nil, "missing_metric_family"
+	case chosen.GetName() != spelling || chosen.Type == nil || chosen.GetType() != p.valueType || !p.matchesHelp(chosen.GetHelp()) || chosen.GetUnit() != "":
+		return nil, "incompatible_metric_type_or_semantics"
+	default:
+		return chosen, ""
+	}
 }
 
 type overviewFrame struct {
 	Sample
-	source, gap  string
-	profileIndex int
-	uptime       *float64
-	uptimeSeries string
+	segment       int // private ordinal; not an instance identity
+	instance, gap string
+	sourceBreak   string // applies to the interval ending at this sample
+	uptime        *float64
+	uptimeSeries  string
 }
 
 func readOverviewFrame(s Sample) overviewFrame {
 	f := overviewFrame{Sample: s}
-	targetFamily := s.Families["target_info"]
-	target, gap := readQueueTarget(targetFamily)
-	switch {
-	case s.Slot.IsZero() || s.CapturedAt.Before(s.Slot):
+	if s.Slot.IsZero() || s.CapturedAt.Before(s.Slot) {
 		f.gap = "invalid_capture_time"
-	case gap == "missing":
-		f.gap = "missing_source_metadata"
-	case gap != "" || targetFamily.GetHelp() != "Target metadata":
-		f.gap = "ambiguous_source_metadata"
-	case target.service != "otelcol-contrib" || (target.release != "0.144.0" && target.release != "0.166.0"):
-		f.gap = "unsupported_source_profile"
-	default:
-		var ok bool
-		f.source, ok = labelIdentity(targetFamily.Metric[0].GetLabel())
-		if !ok {
-			f.gap = "ambiguous_source_metadata"
-			return f
+		return f
+	}
+	// Only a compatible singleton identity or uptime drop can corroborate
+	// source changes. Source metadata is never used to enable a metric.
+	targetFamily := s.Families["target_info"]
+	if target, gap := readQueueTarget(targetFamily); gap == "" && normalizedOverviewHelp(targetFamily.GetHelp()) == "target metadata" && targetFamily.GetUnit() == "" {
+		if _, ok := labelIdentity(targetFamily.Metric[0].GetLabel()); ok {
+			f.instance = target.instance
 		}
-		if target.release == "0.166.0" {
-			f.profileIndex = 1
-		}
-		// Uptime is only optional restart evidence, never used for a value
-		// or as a substitute for compatible target/series identity.
-		uptime := [2]string{"otelcol_process_uptime_seconds_total", "otelcol_process_uptime"}
-		family := s.Families[uptime[f.profileIndex]]
-		if s.Families[uptime[1-f.profileIndex]] == nil && family.GetType() == dto.MetricType_COUNTER &&
-			family.GetHelp() == "Uptime of the process [Alpha]" && len(family.GetMetric()) == 1 && instanceLabels(family.Metric[0]) {
-			m := family.Metric[0]
-			if id, ok := labelIdentity(m.GetLabel()); ok {
-				f.uptime = overviewNumber(m, dto.MetricType_COUNTER)
-				f.uptimeSeries = id
-			}
+	}
+	family, _ := overviewUptime.resolve(s.Families)
+	if len(family.GetMetric()) == 1 && instanceLabels(family.Metric[0]) {
+		m := family.Metric[0]
+		if id, ok := labelIdentity(m.GetLabel()); ok {
+			f.uptime = overviewNumber(m, dto.MetricType_COUNTER)
+			f.uptimeSeries = family.GetName() + id
 		}
 	}
 	return f
@@ -165,7 +281,7 @@ func instanceLabels(m *dto.Metric) bool {
 }
 
 func overviewNumber(m *dto.Metric, kind dto.MetricType) *float64 {
-	if m.TimestampMs != nil {
+	if m == nil || m.TimestampMs != nil {
 		return nil
 	}
 	var v *float64
@@ -189,59 +305,68 @@ type overviewReading struct {
 	gap             string
 }
 
+// Collector component.ID syntax in the pinned sources. Rendering an ID has
+// a separate, narrower allowlist and requires explicit text opt-in.
+var (
+	overviewComponentType = regexp.MustCompile(`^[a-zA-Z][0-9a-zA-Z_]{0,62}$`)
+	overviewComponentName = regexp.MustCompile(`^[^\pZ\pC\pS]+$`)
+)
+
+func validOverviewComponent(id string) bool {
+	typ, name, named := strings.Cut(id, "/")
+	return overviewComponentType.MatchString(typ) && (!named || (len(name) <= 1024 && overviewComponentName.MatchString(name)))
+}
+
 func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool) map[OverviewIdentity]overviewReading {
-	name, alternate := p.names[f.profileIndex], p.names[1-f.profileIndex]
-	family := f.Families[name]
-	switch {
-	case name != alternate && f.Families[alternate] != nil:
-		if family == nil {
-			gaps["incompatible_metric_alias"] = true
-		} else {
-			gaps["ambiguous_metric_aliases"] = true
-		}
+	family, gap := p.resolve(f.Families)
+	if gap != "" {
+		gaps[gap] = true
 		return nil
-	case len(family.GetMetric()) == 0:
-		gaps["missing_metric_family"] = true
-		return nil
-	case family.GetType() != p.valueType || family.GetHelp() != p.help || family.GetUnit() != "":
-		gaps["incompatible_metric_type_or_semantics"] = true
-		return nil
-	case p.role == "instance" && len(family.GetMetric()) != 1:
+	}
+	if p.role == "instance" && len(family.Metric) != 1 {
 		gaps["ambiguous_instance_series"] = true
 		return nil
 	}
+	spelling := family.GetName()
+	if p.kind.IsQueue() {
+		spelling = QueueSizeFamily // pair size and capacity on the same identity
+	}
 	series := make(map[OverviewIdentity]overviewReading)
 	for _, m := range family.Metric {
-		component := labelValue(m, p.role)
-		typ, suffix, named := strings.Cut(component, "/")
+		var component string
 		labels, valid := labelIdentity(m.GetLabel())
-		switch p.kind {
-		case ReceiverAccepted:
-			valid = valid && typ == "otlp" && labelValue(m, "transport") == "http"
-		case ExporterSent:
-			valid = valid && typ == "otlphttp"
-		case ExporterQueue:
-			valid = valid && typ == "otlphttp" && labelValue(m, "data_type") == "logs"
-		default:
+		if p.role == "instance" {
 			valid = valid && instanceLabels(m)
-		}
-		if p.role != "instance" {
+		} else {
+			dataType := labelValue(m, "data_type")
+			if p.kind.IsQueue() && dataType != p.signal && (dataType == "logs" || dataType == "metrics" || dataType == "traces") {
+				continue // another supported signal has its own independent queue group
+			}
+			component = labelValue(m, p.role)
+			valid = valid && validOverviewComponent(component)
 			for _, label := range []string{"data_type", "otel_signal"} {
-				if value := labelValue(m, label); value != "" && value != "logs" {
+				if value := labelValue(m, label); value != "" && value != p.signal {
 					valid = false
 				}
 			}
+			if p.role == "receiver" {
+				// Receiver helper identifies operations by receiver and transport;
+				// transport can be explicitly empty.
+				valid = valid && slices.ContainsFunc(m.GetLabel(), func(l *dto.LabelPair) bool { return l.GetName() == "transport" })
+			} else if p.kind.IsQueue() {
+				valid = valid && dataType == p.signal
+			}
 		}
-		if !valid || (named && suffix == "") {
+		if !valid {
 			gaps["unsupported_or_unattributed_series"] = true
 			continue
 		}
-		id := OverviewIdentity{OverviewComponent{f.source, p.role, component}, p.kind, labels}
+		id := OverviewIdentity{OverviewComponent{f.segment, p.role, component}, spelling, labels}
 		v := overviewNumber(m, p.valueType)
 		switch _, duplicate := series[id]; {
 		case duplicate:
 			series[id] = overviewReading{gap: "ambiguous_metric_series"}
-		case v == nil || ((p.kind == ReceiverAccepted || p.kind == ExporterSent) && !isExactCount(*v)):
+		case v == nil || (p.signal != "" && p.valueType == dto.MetricType_COUNTER && !isExactCount(*v)):
 			series[id] = overviewReading{gap: "invalid_metric_sample"}
 		default:
 			series[id] = overviewReading{value: *v}
@@ -252,7 +377,9 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 
 func readOverviewQueues(f overviewFrame, p overviewProfile, gaps map[string]bool) map[OverviewIdentity]overviewReading {
 	sizes := readOverviewSeries(f, p, gaps)
-	capacities := readOverviewSeries(f, overviewQueueCapacity, gaps)
+	capacityProfile := p
+	capacityProfile.overviewFamily = overviewFamily{[]string{QueueCapacityFamily}, queueCapacityHelp, dto.MetricType_GAUGE}
+	capacities := readOverviewSeries(f, capacityProfile, gaps)
 	queues := make(map[OverviewIdentity]overviewReading)
 	maps.Copy(queues, sizes)
 	maps.Copy(queues, capacities)
@@ -283,21 +410,12 @@ type overviewTrack struct {
 	lastPair time.Time // slot of latest valid interval
 }
 
-// ObserveOverview evaluates only the metric shapes verified in the pinned
-// contrib fixtures. Observed metadata can narrow compatibility but cannot by
-// itself establish metric semantics or attest to a live Collector binary.
+// ObserveOverview interprets only vetted metric shapes, independently of
+// observed (or claimed) release and distribution metadata.
 func ObserveOverview(result Result, cadence time.Duration) []OverviewGroup {
-	frames := make([]overviewFrame, 0, len(result.Samples))
-	var lastSlot, lastCapture time.Time
+	frames := overviewFrames(result.Samples)
+	var lastSlot time.Time
 	for _, s := range result.Samples {
-		frame := readOverviewFrame(s)
-		switch {
-		case s.CapturedAt.After(lastCapture):
-			lastCapture = s.CapturedAt
-		case frame.gap == "":
-			frame.gap = "non_monotonic_capture_time"
-		}
-		frames = append(frames, frame)
 		if s.Slot.After(lastSlot) {
 			lastSlot = s.Slot
 		}
@@ -314,11 +432,47 @@ func ObserveOverview(result Result, cadence time.Duration) []OverviewGroup {
 	return groups
 }
 
-func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence time.Duration, lastSlot time.Time, collectionGap bool) OverviewGroup {
-	group := OverviewGroup{Kind: p.kind, Role: p.role, Series: []OverviewSeries{}}
-	if p.role != "instance" {
-		group.Signal = "logs"
+func overviewFrames(samples []Sample) []overviewFrame {
+	frames := make([]overviewFrame, len(samples))
+	var lastCapture time.Time
+	segment, lastKnown := 0, -1
+	for i, s := range samples {
+		f := readOverviewFrame(s)
+		if f.gap == "" && !s.CapturedAt.After(lastCapture) {
+			f.gap = "non_monotonic_capture_time"
+		}
+		if f.gap == "" {
+			lastCapture = s.CapturedAt
+			if f.instance != "" {
+				if lastKnown >= 0 && frames[lastKnown].instance != f.instance {
+					// When metadata is intermittent, the exact transition
+					// is unknown. Reject all pairs between the two IDs.
+					for j := lastKnown + 1; j < i; j++ {
+						frames[j].sourceBreak = "source_identity_changed"
+					}
+					f.sourceBreak = "source_identity_changed"
+				}
+				lastKnown = i
+			}
+			if i > 0 && f.sourceBreak == "" {
+				prev := frames[i-1]
+				if prev.gap == "" && prev.uptime != nil && f.uptime != nil &&
+					prev.uptimeSeries == f.uptimeSeries && *f.uptime < *prev.uptime {
+					f.sourceBreak = "process_restart_observed"
+				}
+			}
+			if f.sourceBreak != "" {
+				segment++
+			}
+		}
+		f.segment = segment
+		frames[i] = f
 	}
+	return frames
+}
+
+func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence time.Duration, lastSlot time.Time, collectionGap bool) OverviewGroup {
+	group := OverviewGroup{Kind: p.kind, Role: p.role, Signal: p.signal, Series: []OverviewSeries{}}
 	gaps := make(map[string]bool)
 	if collectionGap {
 		gaps["incomplete_collection"] = true
@@ -327,11 +481,14 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 	var prev overviewFrame
 	var previous map[OverviewIdentity]overviewReading
 	for i, frame := range frames {
+		if frame.gap == "" && frame.instance == "" {
+			gaps["source_continuity_unverified"] = true
+		}
 		var current map[OverviewIdentity]overviewReading
 		switch {
 		case frame.gap != "":
 			gaps[frame.gap] = true
-		case p.kind == ExporterQueue:
+		case p.kind.IsQueue():
 			current = readOverviewQueues(frame, p, gaps)
 		default:
 			current = readOverviewSeries(frame, p, gaps)
@@ -346,7 +503,7 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 		for id, reading := range current {
 			t := tracks[id]
 			if t == nil {
-				t = &overviewTrack{OverviewSeries: OverviewSeries{Identity: id, Metric: p.names[frame.profileIndex]}, gaps: make(map[string]bool)}
+				t = &overviewTrack{OverviewSeries: OverviewSeries{Identity: id, Metric: id.family}, gaps: make(map[string]bool)}
 				tracks[id] = t
 			}
 			if reading.gap != "" {
@@ -356,7 +513,7 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 			t.valid++
 			t.last = frame.Slot
 			t.Latest = &OverviewPoint{At: frame.CapturedAt.UTC(), Value: reading.value, Capacity: reading.capacity}
-			if p.kind == ProcessRSS || pairGap != "" {
+			if p.instantOnly() || pairGap != "" {
 				continue
 			}
 			if prior, ok := previous[id]; ok && prior.gap == "" {
@@ -370,11 +527,11 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 		if t.valid < len(frames) {
 			t.gaps["incomplete_series_observations"] = true
 		}
-		if p.kind != ProcessRSS && (len(t.Windows) == 0 || (p.kind == ExporterQueue && !t.lastPair.Equal(t.last))) {
+		if !p.instantOnly() && (len(t.Windows) == 0 || ((p.kind.IsQueue() || p.kind == ProcessRSS) && !t.lastPair.Equal(t.last))) {
 			t.gaps["insufficient_interval"] = true
 		}
 		lastEvidence := t.last
-		if p.valueType == dto.MetricType_COUNTER {
+		if p.valueType == dto.MetricType_COUNTER && !p.instantOnly() {
 			lastEvidence = t.lastPair
 		}
 		if !lastEvidence.IsZero() && lastSlot.After(lastEvidence) {
@@ -390,16 +547,16 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 	return group
 }
 
+func (p overviewProfile) instantOnly() bool { return p.kind == ProcessHeap || p.kind == ProcessUptime }
+
 func overviewPairGap(prev, current overviewFrame, cadence time.Duration) string {
 	switch {
 	case prev.gap != "" || current.gap != "":
 		return "incompatible_source_or_capture"
 	case cadence <= 0 || current.Slot.Sub(prev.Slot) != cadence:
 		return "discontinuous_scrape_slots"
-	case prev.source != current.source:
-		return "source_identity_changed"
-	case prev.uptime != nil && current.uptime != nil && prev.uptimeSeries == current.uptimeSeries && *current.uptime < *prev.uptime:
-		return "process_restart_observed"
+	case current.sourceBreak != "":
+		return current.sourceBreak
 	default:
 		return ""
 	}
@@ -408,12 +565,14 @@ func overviewPairGap(prev, current overviewFrame, cadence time.Duration) string 
 func (t *overviewTrack) compare(kind OverviewKind, from time.Time, current overviewFrame, before, after overviewReading) {
 	var value float64
 	switch {
-	case kind == ExporterQueue:
+	case kind.IsQueue():
 		if before.capacity != after.capacity {
 			t.gaps["queue_capacity_changed"] = true
 			return
 		}
 		value = 100 * ((after.value - before.value) / after.capacity)
+	case kind == ProcessRSS:
+		value = after.value - before.value
 	case after.value < before.value:
 		t.gaps["counter_reset"] = true
 		return
@@ -436,7 +595,10 @@ func compareOverviewIdentity(a, b OverviewIdentity) int {
 	if n := a.component.Compare(b.component); n != 0 {
 		return n
 	}
-	return strings.Compare(a.labels, b.labels)
+	if n := strings.Compare(a.labels, b.labels); n != 0 {
+		return n
+	}
+	return strings.Compare(a.family, b.family)
 }
 
 func overviewGapCodes(gaps map[string]bool) []string {

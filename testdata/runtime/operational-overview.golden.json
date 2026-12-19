@@ -80,6 +80,76 @@
       "gaps": []
     },
     {
+      "kind": "receiver_accepted_metric_points",
+      "scope": "component",
+      "role": "receiver",
+      "signal": "metrics",
+      "unit": "metric_points/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_sent_metric_points",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "metrics",
+      "unit": "metric_points/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_queue_metrics",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "metrics",
+      "unit": "queue_units",
+      "series": [],
+      "gaps": [
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "receiver_accepted_spans",
+      "scope": "component",
+      "role": "receiver",
+      "signal": "traces",
+      "unit": "spans/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_sent_spans",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "traces",
+      "unit": "spans/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_queue_traces",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "traces",
+      "unit": "queue_units",
+      "series": [],
+      "gaps": [
+        "no_compatible_series"
+      ]
+    },
+    {
       "kind": "process_cpu",
       "scope": "instance",
       "unit": "cores",
@@ -91,6 +161,16 @@
           ],
           "state": "observed",
           "rate": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 0.012
+          },
+          "average": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 0.012
+          },
+          "peak_sampled": {
             "from": "2026-01-01T00:00:00.001Z",
             "through": "2026-01-01T00:00:05.001Z",
             "value": 0.012
@@ -115,6 +195,72 @@
             "at": "2026-01-01T00:00:05.001Z",
             "value": 243593216
           },
+          "growth": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 28672
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_heap_alloc",
+      "scope": "instance",
+      "unit": "bytes",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_runtime_heap_alloc_bytes"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "value": 51467296
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_heap_allocation_rate",
+      "scope": "instance",
+      "unit": "bytes/s",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_runtime_total_alloc_bytes"
+          ],
+          "state": "observed",
+          "rate": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 1063793.6
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_uptime",
+      "scope": "instance",
+      "unit": "seconds",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_uptime"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "value": 14.393462427
+          },
           "gaps": []
         }
       ],
@@ -125,5 +271,17 @@
   "processor_operation": "unknown",
   "stage_latency": "not_measured",
   "other_signals": "unknown",
-  "resource_limits": "unknown"
+  "resource_limits": "unknown",
+  "measurement_gaps": [
+    {
+      "measurement": "request_batch_and_wire_size",
+      "state": "not_measured",
+      "next": "Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size."
+    },
+    {
+      "measurement": "processing_duration",
+      "state": "not_measured",
+      "next": "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing."
+    }
+  ]
 }
