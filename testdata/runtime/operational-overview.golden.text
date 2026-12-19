@@ -1,42 +1,47 @@
+OTEL LENS / INSPECT    5s observed · 2 usable samples
+4 findings require attention
 
-Operational overview — sampled evidence, not a health assessment
-Receiver accepted logs [logs signal; receiver component scope]
-  receiver#1 series#1: 1.4 log records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-Exporter sent logs [logs signal; exporter component scope]
-  exporter#1 series#1: 0 log records/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-Exporter queue [logs signal; exporter component scope]
-  exporter#1 series#1: 4/4 queue units (100% occupied) at 2026-01-01T00:00:05.001Z
-    Occupancy change: +0 percentage points, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-    Net queue change: 0 queue units/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-    During queue interval: 92 log records failed enqueue; 7 log records in failed send attempts
-Exporter in-flight requests (includes retry backoff) [logs signal; exporter component scope]
-  exporter#1 series#1: 1 request at 2026-01-01T00:00:05.001Z
-Receiver accepted metric points [metrics signal; receiver component scope]: unknown
-  Gaps: missing_metric_family, no_compatible_series
-Exporter sent metric points [metrics signal; exporter component scope]: unknown
-  Gaps: missing_metric_family, no_compatible_series
-Exporter queue [metrics signal; exporter component scope]: unknown
-  Gaps: no_compatible_series
-Receiver accepted spans [traces signal; receiver component scope]: unknown
-  Gaps: missing_metric_family, no_compatible_series
-Exporter sent spans [traces signal; exporter component scope]: unknown
-  Gaps: missing_metric_family, no_compatible_series
-Exporter queue [traces signal; exporter component scope]: unknown
-  Gaps: no_compatible_series
-Process CPU [instance scope; component unlocalized]
-  series#1: 12 mCPU, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-    Average CPU: 12 mCPU, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-    Peak sampled CPU: 12 mCPU, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-Process RSS [instance scope; component unlocalized]
-  series#1: 232.3 MiB at 2026-01-01T00:00:05.001Z
-    RSS growth: +28 KiB, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-Go heap allocated [instance scope; component unlocalized]
-  series#1: 49.08 MiB at 2026-01-01T00:00:05.001Z
-Go heap allocation rate [instance scope; component unlocalized]
-  series#1: 1.015 MiB/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
-Process uptime [instance scope; component unlocalized]
-  series#1: 14.39 s at 2026-01-01T00:00:05.001Z
-Unknown: processor operation, signals beyond logs, metrics, and traces, and resource limits/headroom.
-Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent within and across signals.
-  Request, batch, and wire size: not measured. Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.
-  Processing duration: not measured. Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.
+FINDINGS
+  RUN001  exporter#1 series#1 [logs]: sustained queue pressure
+    100% occupied at 2 observations over 5s (threshold ≥80% for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check downstream exporter responsiveness and throughput before changing queue settings.
+  RUN002  Exporter enqueue failures (exporter scope; rule-local series#1)
+    92 log records failed to enqueue; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check exporter queue pressure, downstream responsiveness, and enqueue errors.
+  RUN003  Exporter send failures (exporter scope; rule-local series#1)
+    7 log records in failed send attempts; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check exporter error logs and downstream connectivity or rejections; failed attempts do not establish final delivery.
+  RUN004  Receiver refusals (receiver scope; rule-local series#1)
+    92 log records refused; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check receiver errors and downstream pipeline backpressure before changing receiver limits.
+
+EXPORTERS
+  Component / series    Signal    Queue        Net units/s   Enqueue fail¹   Send fail¹
+  exporter#1 series#1   logs      100% (4/4)   0             92              7
+  —                     metrics   —            —             —               —
+  —                     traces    —            —             —               —
+  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
+  In flight (separate logs gauge; includes retry backoff):
+    exporter#1 series#1: 1 request
+
+THROUGHPUT
+  Signal             Accepted/s   Sent/s
+  Logs (records)     1.4          0
+  Metrics (points)   —            —
+  Traces (spans)     —            —
+  Rates use independent scrape intervals; accepted and sent are not paired.
+
+PROCESS (instance scope)
+  CPU               12 mCPU latest · 12 mCPU avg · 12 mCPU peak sampled
+  RSS               232.3 MiB · 28 KiB change over 5s
+  Go heap           49.08 MiB
+  Uptime            14.39 s
+  Heap allocation   1.015 MiB/s
+
+COVERAGE
+  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+  Source: observed target info (0.166.0); release claim absent.
+  Rules: RUN001 finding · RUN002 finding · RUN003 finding · RUN004 finding.
+  No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces).
+  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
+  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

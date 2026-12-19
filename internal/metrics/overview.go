@@ -133,6 +133,13 @@ func (s OverviewSeries) QueueTrend() (rate *OverviewWindow, secondsToFull *float
 	return rate, &eta
 }
 
+// MatchesQueueSample links an exact queue identity and sample within this
+// continuity segment without returning any of the labels to callers.
+func (s OverviewSeries) MatchesQueueSample(labels map[string]string, at time.Time) bool {
+	return s.Metric == QueueSizeFamily && len(labels) != 0 && maps.Equal(s.labels, labels) &&
+		slices.ContainsFunc(s.Windows, func(w OverviewWindow) bool { return w.Through.At.Equal(at) })
+}
+
 // MatchesExporter compares runtime identity without exposing series labels.
 func (s OverviewSeries) MatchesExporter(labels map[string]string) bool {
 	return s.Identity.component.role == "exporter" && CompatibleSharedLabels(s.labels, labels)

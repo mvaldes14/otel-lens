@@ -14,6 +14,12 @@ task check
 
 `inspect` reads one HTTP(S) endpoint using Prometheus text 0.0.4. Defaults: 30s collection window, 5s cadence, 10s timeout per attempt, verified TLS, and no redirects. See [sampler bounds](internal/metrics/README.md).
 
+### Default terminal report
+
+`inspect` opens with findings, the measured evidence, and what to check next. It then shows exporter queues and in-flight requests, accepted/sent throughput by signal, process resources, and coverage. The header shows elapsed time between the first and last usable scrapes, not the requested collection duration. `—` means unavailable; `0` means observed zero. A `*` flags older evidence when a newer compatible measurement was unavailable. Multiple throughput series are listed separately, not summed or paired. The failure columns count log records over the corresponding queue interval, not failed requests or final loss. Counter findings keep rule-local series labels rather than guessing a link to an exporter row.
+
+This layout is for standalone `inspect` text only. JSON, exit status, `audit`, and `diagnose` are unchanged.
+
 ### Operational overview
 
 No Collector config required. The overview shows independent receiver accepted and exporter sent rates for logs, metrics, and traces in `log_records/s`, `metric_points/s`, and `spans/s`, respectively. It also shows matched exporter queue size, capacity, occupancy, and change in occupancy for each signal with compatible `data_type` labels. Process resource measurements are **instance-scoped only**. Each rate uses the latest valid adjacent scrape pair with the same family spelling and complete series labels, divided by actual elapsed capture time. RSS and queue size/capacity are point-in-time observations. Queue change reports percentage points and signed **net** queue units/s between adjacent samples ending at the displayed point, with matching labels and unchanged positive capacity. Negative means the queue shrank, not gross drain throughput. `queue_units` does not identify the configured sizer. Time to full is conditional on growth continuing: it requires at least three consecutive rising samples and is shown only when the estimated remaining time is no longer than that rising window. It is omitted when the trend is interrupted or stale, the queue is flat or already full, or observed instance metadata is ambiguous or conflicting.

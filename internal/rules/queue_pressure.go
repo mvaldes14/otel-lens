@@ -37,6 +37,12 @@ type QueuePressureTarget struct {
 	pressureWindows []QueueWindow
 }
 
+// MatchesFindingSeries joins the finding to an overview series only when the
+// full queue identity and the end of its evaluated window are present there.
+func (t QueuePressureTarget) MatchesFindingSeries(s metrics.OverviewSeries) bool {
+	return t.Outcome == Finding && t.Window != nil && s.MatchesQueueSample(t.labels, t.Window.Through)
+}
+
 type QueueObservation struct {
 	At       time.Time `json:"at"`
 	Size     float64   `json:"size"`

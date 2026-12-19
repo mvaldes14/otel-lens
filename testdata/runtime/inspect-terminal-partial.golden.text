@@ -1,0 +1,42 @@
+OTEL LENS / INSPECT    5s observed · 2 usable samples
+1 finding requires attention
+
+FINDINGS
+  RUN001  exporter#1 series#1 [logs]: sustained queue pressure
+    100% occupied at 2 observations over 5s (threshold ≥80% for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check downstream exporter responsiveness and throughput before changing queue settings.
+
+EXPORTERS
+  Component / series    Signal    Queue         Net units/s   Enqueue fail¹   Send fail¹
+  exporter#1 series#1   logs      100% (4/4)*   0             0               —
+  —                     metrics   —             —             —               —
+  —                     traces    —             —             —               —
+  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
+  In flight (separate logs gauge; includes retry backoff):
+    exporter#1 series#1: 1 request*
+
+THROUGHPUT
+  Signal             Accepted/s   Sent/s
+  Logs (records)     1.4*         0*
+  Metrics (points)   —            —
+  Traces (spans)     —            —
+  Rates use independent scrape intervals; accepted and sent are not paired.
+
+PROCESS (instance scope)
+  CPU               12 mCPU* latest · 12 mCPU avg · 12 mCPU peak sampled
+  RSS               232.3 MiB* · 28 KiB change over 5s
+  Go heap           49.08 MiB*
+  Uptime            14.39 s*
+  Heap allocation   1.015 MiB/s*
+
+COVERAGE
+  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+  Source: observed target info (0.166.0); release claim absent.
+  Scrape gaps: malformed metrics: 1.
+  Rules: RUN001 finding · RUN002 pass · RUN003 unknown · RUN004 unknown.
+  RUN003: missing counter family.
+  RUN004: missing counter family.
+  No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces).
+  * Older evidence; newer compatible measurements were unavailable.
+  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
+  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

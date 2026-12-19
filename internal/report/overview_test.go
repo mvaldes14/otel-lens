@@ -21,9 +21,14 @@ var updateOverview = flag.Bool("update-overview", false, "regenerate operational
 
 func overviewFixtureResult(t *testing.T) metrics.Result {
 	t.Helper()
+	return overviewFixturePair(t, "0.166.0", "failed")
+}
+
+func overviewFixturePair(t *testing.T, version, phase string) metrics.Result {
+	t.Helper()
 	var result metrics.Result
-	for i, name := range []string{"failed-1.prom", "failed-2.prom"} {
-		file := filepath.Join("..", "..", "testdata", "runtime", "snapshots", "contrib-0.166.0", name)
+	for i, number := range []string{"1", "2"} {
+		file := filepath.Join("..", "..", "testdata", "runtime", "snapshots", "contrib-"+version, phase+"-"+number+".prom")
 		body, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -44,8 +49,8 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	r := NewInspectOverview(result, 5*time.Second, "", false)
 	legacy := NewInspect(result, 5*time.Second, "")
 	text := r.Text()
-	if !bytes.HasPrefix(text, legacy.Text()) {
-		t.Fatal("inspect legacy text changed")
+	if bytes.HasPrefix(text, legacy.Text()) {
+		t.Fatal("legacy runtime report leaked into default inspect text")
 	}
 	data, err := r.JSON()
 	if err != nil {
@@ -77,7 +82,7 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	for _, out := range []struct {
 		suffix string
 		body   []byte
-	}{{"text", text[len(legacy.Text()):]}, {"json", pretty.Bytes()}} {
+	}{{"text", text}, {"json", pretty.Bytes()}} {
 		for _, private := range []string{"otlphttp/fixture", "fixture-instance", "127.0.0.1", "/v1/logs", "InvalidArgument"} {
 			if bytes.Contains(out.body, []byte(private)) {
 				t.Fatalf("redacted overview leaks %q", private)
@@ -122,13 +127,16 @@ func TestInspectOverviewProjectsAllSignals(t *testing.T) {
 		}
 	}
 	r := NewInspectOverview(result, 5*time.Second, "", false)
+	lines := make(map[string]bool)
+	for _, line := range strings.Split(string(r.Text()), "\n") {
+		lines[strings.Join(strings.Fields(line), " ")] = true
+	}
 	for _, want := range []string{
-		"Receiver accepted metric points [metrics signal; receiver component scope]", "1.2 metric points/s",
-		"Exporter sent spans [traces signal; exporter component scope]", "1.2 spans/s",
-		"Exporter queue [metrics signal; exporter component scope]", "Exporter queue [traces signal; exporter component scope]",
+		"Metrics (points) 1.2 1.2", "Traces (spans) 1.2 1.2",
+		"exporter#1 series#1 metrics 0% (0/4) 0 — —", "exporter#1 series#1 traces 0% (0/4) 0 — —",
 	} {
-		if !bytes.Contains(r.Text(), []byte(want)) {
-			t.Errorf("missing %q from overview text", want)
+		if !lines[want] {
+			t.Errorf("missing %q from overview text:\n%s", want, r.Text())
 		}
 	}
 	data, err := r.JSON()
@@ -209,7 +217,7 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	delete(result.Samples[1].Families, "otelcol_exporter_sent_log_records")
 	r := NewInspectOverview(result, 5*time.Second, "", false)
 	text := string(r.Text())
-	for _, want := range []string{"4/8 queue units (50% occupied)", "Occupancy change: unknown", "queue_capacity_changed", "missing_metric_family", "insufficient_interval"} {
+	for _, want := range []string{"50% (4/8)", "queue capacity changed", "missing metric family", "insufficient interval"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -227,20 +235,19 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	}
 	r = NewInspectOverview(result, 5*time.Second, "0.166.0", false)
 	text = string(r.Text())
-	_, overviewText, ok := strings.Cut(text, "\nOperational overview")
-	if !ok || strings.Contains(overviewText, "unchecked-private-version") {
+	if !strings.HasPrefix(text, "OTEL LENS / INSPECT") || strings.Contains(text, "unchecked-private-version") {
 		t.Fatal("overview missing or leaked metadata")
 	}
 	for _, want := range []string{
-		"1.4 log records/s", "source_continuity_unverified", "assume one unchanged source",
-		"Request, batch, and wire size: not measured", "Processing duration: not measured",
+		"1.4", "Source continuity unverified", "Sample a single Collector directly",
+		"Direct stage latency and request/batch/wire size not measured",
 	} {
-		if !strings.Contains(overviewText, want) {
+		if !strings.Contains(text, want) {
 			t.Errorf("overview missing %q", want)
 		}
 	}
 	for _, nonMeasurement := range []string{"http_server_request_body_size", "exporter_enqueue_size_bytes", "http_server_request_duration"} {
-		if strings.Contains(overviewText, nonMeasurement) {
+		if strings.Contains(text, nonMeasurement) {
 			t.Errorf("overview promoted unverified family %q", nonMeasurement)
 		}
 	}
