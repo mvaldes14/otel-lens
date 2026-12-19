@@ -41,6 +41,9 @@ type CounterFrame struct {
 	ExporterIDs      map[string]string            `json:"-"`
 	Labels           map[string]map[string]string `json:"-"`
 	Gaps             []string
+	SourceBreak      string
+	CaptureGap       string
+	Spelling         string
 }
 
 // NormalizeCounters maps only known log-record counter semantics, independently
@@ -48,6 +51,15 @@ type CounterFrame struct {
 // both appear, neither is selected.
 func NormalizeCounters(samples []Sample, claim string) []CounterData {
 	_, gap := selectRuntimeSource(samples, claim)
+	return normalizeCounterFrames(overviewFrames(samples), gap)
+}
+
+// NormalizeCountersWithQueues reuses the queue sample continuity and source policy.
+func NormalizeCountersWithQueues(queues QueueData) []CounterData {
+	return normalizeCounterFrames(queues.frames, queues.Gap)
+}
+
+func normalizeCounterFrames(samples []overviewFrame, gap string) []CounterData {
 	out := make([]CounterData, 0, len(counterProfiles))
 	for _, p := range counterProfiles {
 		data := CounterData{Kind: p.kind, Gap: gap}
@@ -58,7 +70,7 @@ func NormalizeCounters(samples []Sample, claim string) []CounterData {
 		canonical, total := p.name, p.name+"_total"
 		data.Family = canonical
 		for _, sample := range samples {
-			frame := CounterFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt}
+			frame := CounterFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt, SourceBreak: sample.sourceBreak, CaptureGap: sample.gap}
 			f, alternate := sample.Families[canonical], sample.Families[total]
 			switch {
 			case f != nil && alternate != nil:
@@ -66,12 +78,14 @@ func NormalizeCounters(samples []Sample, claim string) []CounterData {
 			case f == nil && alternate == nil:
 				frame.Gaps = []string{"missing_counter_family"}
 			default:
+				spelling := canonical
 				if f == nil {
-					f = alternate
+					f, spelling = alternate, total
 				}
-				if f.GetType() != dto.MetricType_COUNTER || !matchesCounterHelp(f.GetHelp(), p) {
+				if f.GetName() != spelling || f.Type == nil || f.GetType() != dto.MetricType_COUNTER || f.GetUnit() != "" || !matchesCounterHelp(f.GetHelp(), p) {
 					frame.Gaps = []string{"incompatible_counter_type_or_unit"}
 				} else {
+					frame.Spelling = spelling
 					frame.Series, frame.ExporterIDs, frame.Labels, frame.Gaps = readCounterSeries(f.Metric, p.kind)
 				}
 			}
@@ -141,6 +155,13 @@ func matchesCounterLabels(m *dto.Metric, kind CounterKind) bool {
 		typ, suffix, named := strings.Cut(labelValue(m, "receiver"), "/")
 		return typ == "otlp" && (!named || suffix != "") && labelValue(m, "transport") == "http"
 	}
-	typ, suffix, named := strings.Cut(labelValue(m, "exporter"), "/")
-	return typ == "otlphttp" && (!named || suffix != "")
+	if !validOverviewComponent(labelValue(m, "exporter")) {
+		return false
+	}
+	for _, key := range []string{"data_type", "otel_signal"} {
+		if signal := labelValue(m, key); signal != "" && signal != "logs" {
+			return false
+		}
+	}
+	return true
 }

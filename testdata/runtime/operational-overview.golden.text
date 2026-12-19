@@ -7,6 +7,10 @@ Exporter sent logs [logs signal; exporter component scope]
 Exporter queue [logs signal; exporter component scope]
   exporter#1 series#1: 4/4 queue units (100% occupied) at 2026-01-01T00:00:05.001Z
     Occupancy change: +0 percentage points, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Net queue change: 0 queue units/s, 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    During queue interval: 92 log records failed enqueue; 7 log records in failed send attempts
+Exporter in-flight requests (includes retry backoff) [logs signal; exporter component scope]
+  exporter#1 series#1: 1 request at 2026-01-01T00:00:05.001Z
 Receiver accepted metric points [metrics signal; receiver component scope]: unknown
   Gaps: missing_metric_family, no_compatible_series
 Exporter sent metric points [metrics signal; exporter component scope]: unknown

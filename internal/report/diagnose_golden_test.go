@@ -89,15 +89,7 @@ func diagnoseFromFixture(t *testing.T, scenario string, binding Binding) Diagnos
 	if err != nil {
 		t.Fatal(err)
 	}
-	queues := rules.EvaluateQueuePressure(metrics.NormalizeQueues(result.Samples, ""), interval)
-	var enqueue rules.CounterReport
-	for _, counter := range metrics.NormalizeCounters(result.Samples, "") {
-		if counter.Kind == metrics.EnqueueFailures {
-			enqueue = rules.EvaluateCounterChange(counter, interval)
-		}
-	}
-	mixed := rules.EvaluateMixedQueueEnqueue(queues, enqueue)
-	diagnose := NewDiagnose(NewAudit(rules.StaticAudit(configDoc.ActiveGraph())), NewInspect(result, interval, ""), mixed)
+	diagnose := NewRuntimeDiagnose(NewAudit(rules.StaticAudit(configDoc.ActiveGraph())), result, interval, "")
 	diagnose.Binding = binding
 	want := rules.Unknown
 	if scenario == "failed" {

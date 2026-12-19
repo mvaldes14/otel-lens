@@ -72,7 +72,47 @@
               "from": "2026-01-01T00:00:00.001Z",
               "through": "2026-01-01T00:00:05.001Z",
               "value": 0
+            },
+            "net_rate_queue_units_per_second": {
+              "from": "2026-01-01T00:00:00.001Z",
+              "through": "2026-01-01T00:00:05.001Z",
+              "value": 0
+            },
+            "failures_during_trend": {
+              "enqueue_failed_log_records": {
+                "from": "2026-01-01T00:00:00.001Z",
+                "through": "2026-01-01T00:00:05.001Z",
+                "delta": 92
+              },
+              "send_failed_log_records": {
+                "from": "2026-01-01T00:00:00.001Z",
+                "through": "2026-01-01T00:00:05.001Z",
+                "delta": 7
+              }
             }
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "exporter_in_flight",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "logs",
+      "unit": "requests",
+      "series": [
+        {
+          "series": "series#1",
+          "component": "exporter#1",
+          "metrics": [
+            "otelcol_exporter_in_flight_requests"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "value": 1
           },
           "gaps": []
         }

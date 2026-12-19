@@ -148,17 +148,7 @@ func diagnose(path, endpoint, claim string, opts metrics.Options, format, thresh
 			return fail(stderr, "cannot collect metrics")
 		}
 	}
-	queueChecks := rules.EvaluateQueuePressure(metrics.NormalizeQueues(result.Samples, claim), opts.Interval)
-	var enqueueChecks rules.CounterReport
-	for _, counter := range metrics.NormalizeCounters(result.Samples, claim) {
-		if counter.Kind == metrics.EnqueueFailures {
-			enqueueChecks = rules.EvaluateCounterChange(counter, opts.Interval)
-			break
-		}
-	}
-	mixedChecks := rules.EvaluateMixedQueueEnqueue(queueChecks, enqueueChecks)
-	r := report.NewDiagnose(report.NewAudit(rules.StaticAudit(doc.ActiveGraph())),
-		report.NewInspect(result, opts.Interval, claim), mixedChecks)
+	r := report.NewRuntimeDiagnose(report.NewAudit(rules.StaticAudit(doc.ActiveGraph())), result, opts.Interval, claim)
 	var data []byte
 	if format == "json" {
 		data, err = r.JSON()

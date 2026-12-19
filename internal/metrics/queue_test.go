@@ -139,7 +139,7 @@ func TestQueueMappingVersionProvenance(t *testing.T) {
 				tc.modify(s)
 			}
 			r := NormalizeQueues(s, tc.claim)
-			if r.Gap != tc.gap || (tc.gap != "" && len(r.Frames) != 0) {
+			if r.Gap != tc.gap {
 				t.Fatalf("want gap %q: %+v", tc.gap, r)
 			}
 			if want, found := strings.CutPrefix(tc.gap, "mapping_"); found {

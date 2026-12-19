@@ -22,7 +22,7 @@ func TestEvaluateMixedQueueEnqueue(t *testing.T) {
 	}
 	labels := map[string]string{"exporter": "otlphttp/private", "service.name": "collector-a"}
 	queueTarget := func(outcome Outcome, high, valid *QueueWindow, gaps ...string) QueuePressureTarget {
-		return QueuePressureTarget{Exporter: "exporter#1", Outcome: outcome, Window: high, validWindow: valid, correlationWindow: high,
+		return QueuePressureTarget{Exporter: "exporter#1", Outcome: outcome, Window: high, validWindow: valid,
 			exporterID: "otlphttp/private", signal: "logs", labels: labels, Gaps: gaps}
 	}
 	counterTarget := func(outcome Outcome, intervals []CounterDelta, labels map[string]string, gaps ...string) CounterTarget {
@@ -31,7 +31,9 @@ func TestEvaluateMixedQueueEnqueue(t *testing.T) {
 	}
 	qFinding := queueTarget(Finding, window(0, 5), window(0, 5))
 	qFindingLong := qFinding
-	qFindingLong.correlationWindow = window(0, 25)
+	qFindingLong.pressureWindows = []QueueWindow{*window(0, 25)}
+	qFindingEarly := qFinding
+	qFindingEarly.pressureWindows = []QueueWindow{*window(0, 5), *window(15, 20)}
 	cFinding := counterTarget(Finding, []CounterDelta{interval(0, 5, 2)}, labels)
 	qPass := queueTarget(Pass, nil, window(0, 10))
 	cPass := counterTarget(Pass, []CounterDelta{interval(0, 5, 0), interval(5, 10, 0)}, labels)
@@ -44,6 +46,7 @@ func TestEvaluateMixedQueueEnqueue(t *testing.T) {
 		wantGap string
 	}{
 		{"correlated finding", QueuePressureReport{Targets: []QueuePressureTarget{qFinding}}, CounterReport{ID: "RUN002", Targets: []CounterTarget{cFinding}}, Finding, ""},
+		{"correlated finding in earlier pressure window", QueuePressureReport{Targets: []QueuePressureTarget{qFindingEarly}}, CounterReport{ID: "RUN002", Targets: []CounterTarget{cFinding}}, Finding, ""},
 		{"correlated finding late in sustained pressure", QueuePressureReport{Targets: []QueuePressureTarget{qFindingLong}}, CounterReport{ID: "RUN002", Targets: []CounterTarget{counterTarget(Finding, []CounterDelta{interval(10, 15, 2)}, labels)}}, Finding, ""},
 		{"healthy overlap", QueuePressureReport{Targets: []QueuePressureTarget{qPass}}, CounterReport{ID: "RUN002", Targets: []CounterTarget{cPass}}, Pass, ""},
 		{"queue pressure without enqueue increase", QueuePressureReport{Targets: []QueuePressureTarget{qFinding}}, CounterReport{ID: "RUN002", Targets: []CounterTarget{counterTarget(Pass, []CounterDelta{interval(0, 5, 0)}, labels)}}, Pass, ""},

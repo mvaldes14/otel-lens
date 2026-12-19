@@ -72,11 +72,29 @@ type inspectCounterRule struct {
 	Series         []rules.CounterTarget `json:"series"`
 }
 
+type runtimeChecks struct {
+	queues   metrics.QueueData
+	pressure rules.QueuePressureReport
+	counters []rules.CounterReport
+}
+
+func evaluateRuntime(result metrics.Result, interval time.Duration, claim string) runtimeChecks {
+	r := runtimeChecks{queues: metrics.NormalizeQueues(result.Samples, claim)}
+	r.pressure = rules.EvaluateQueuePressure(r.queues, interval)
+	for _, counter := range metrics.NormalizeCountersWithQueues(r.queues) {
+		r.counters = append(r.counters, rules.EvaluateCounterChange(counter, interval))
+	}
+	return r
+}
+
 func NewInspect(result metrics.Result, interval time.Duration, claim string) Inspect {
-	data := metrics.NormalizeQueues(result.Samples, claim)
-	checks := rules.EvaluateQueuePressure(data, interval)
+	return projectInspect(result, evaluateRuntime(result, interval, claim))
+}
+
+func projectInspect(result metrics.Result, runtime runtimeChecks) Inspect {
+	checks := runtime.pressure
 	r := Inspect{
-		SchemaVersion: 1, Command: "inspect", Source: data.Source,
+		SchemaVersion: 1, Command: "inspect", Source: runtime.queues.Source,
 		Coverage: inspectCoverage{UsableSamples: len(result.Samples), CollectionGaps: map[metrics.Status]int{}, Gaps: checks.Gaps},
 		Rule: inspectRule{ID: rules.QueuePressureID, Outcome: checks.Outcome, ThresholdPct: rules.QueuePressurePercent,
 			MinSeconds: int(rules.QueuePressureWindow / time.Second), SizeFamily: metrics.QueueSizeFamily,
@@ -99,8 +117,7 @@ func NewInspect(result metrics.Result, interval time.Duration, claim string) Ins
 		}
 		r.Exporters = append(r.Exporters, inspectExporter{t.Exporter, "logs", "exporter", t.Outcome, t.Valid, t.Latest, t.Window, t.Gaps})
 	}
-	for _, data := range metrics.NormalizeCounters(result.Samples, claim) {
-		check := rules.EvaluateCounterChange(data, interval)
+	for _, check := range runtime.counters {
 		counter := inspectCounterRule{ID: check.ID, Title: check.Title, Outcome: check.Outcome, Metric: check.Family,
 			Units: "log_records", Scope: check.Scope, Gaps: check.Gaps, Series: check.Targets}
 		if check.Outcome == rules.Finding {

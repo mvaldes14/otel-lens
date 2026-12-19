@@ -204,7 +204,7 @@ func TestOverviewAcceptsEditorialHelpChanges(t *testing.T) {
 			continue // this test uses the logs-only captures
 		}
 		s := oneOverviewSeries(t, g)
-		if len(g.Gaps) != 0 || len(s.Gaps) != 0 || s.Latest == nil || (g.Kind != ProcessUptime && g.Kind != ProcessHeap && len(s.Windows) != 1) {
+		if len(g.Gaps) != 0 || len(s.Gaps) != 0 || s.Latest == nil || (g.Kind != ProcessUptime && g.Kind != ProcessHeap && g.Kind != ExporterInFlight && len(s.Windows) != 1) {
 			t.Errorf("%s: editorial HELP change suppressed an observation: %+v / %+v", g.Kind, g.Gaps, s)
 		}
 	}
