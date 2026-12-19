@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/metrics"
 )
 
 const MixedQueueEnqueueID ID = "MIX001"
@@ -30,6 +32,10 @@ func EvaluateMixedQueueEnqueue(queue QueuePressureReport, enqueue CounterReport)
 	if enqueue.ID != "RUN002" {
 		r.Gaps = append(r.Gaps, "incompatible_enqueue_rule")
 		r.Gaps = sortedGapCodes(toGapSet(r.Gaps))
+		return r
+	}
+	if ambiguousCounterEvidence(enqueue.Gaps) || slices.Contains(queue.Gaps, "unattributed_queue_series") {
+		r.Gaps = sortedGapCodes(toGapSet(append(r.Gaps, "ambiguous_correlation_identity")))
 		return r
 	}
 
@@ -103,16 +109,28 @@ func EvaluateMixedQueueEnqueue(queue QueuePressureReport, enqueue CounterReport)
 func evaluateMixedTarget(out *MixedTarget, queue QueuePressureTarget, enqueue CounterTarget) {
 	out.Gaps = append(out.Gaps, queue.Gaps...)
 	out.Gaps = append(out.Gaps, enqueue.Gaps...)
-	if !compatibleSharedLabels(queue.labels, enqueue.labels) {
+	if !metrics.CompatibleSharedLabels(queue.labels, enqueue.labels) {
 		out.Gaps = append(out.Gaps, "incompatible_exporter_labels")
 		return
 	}
 
 	window := queue.validWindow
 	if queue.Outcome == Finding {
-		window = queue.correlationWindow
-		if window == nil {
-			window = queue.Window
+		windows := queue.pressureWindows
+		if len(windows) == 0 && queue.Window != nil {
+			windows = []QueueWindow{*queue.Window}
+		}
+		window = nil
+		if len(windows) != 0 {
+			window = &windows[len(windows)-1]
+		}
+		for _, high := range windows {
+			for _, interval := range enqueue.intervals {
+				if interval.Delta > 0 && intervalsOverlap(high.From, high.Through, interval.From, interval.Through) {
+					out.QueueWindow, out.EnqueueDelta, out.Outcome = &high, &interval, Finding
+					return
+				}
+			}
 		}
 	}
 	if window == nil {
@@ -121,15 +139,6 @@ func evaluateMixedTarget(out *MixedTarget, queue QueuePressureTarget, enqueue Co
 	}
 	copyWindow := *window
 	out.QueueWindow = &copyWindow
-
-	for _, interval := range enqueue.intervals {
-		if interval.Delta > 0 && intervalsOverlap(window.From, window.Through, interval.From, interval.Through) && queue.Outcome == Finding {
-			copyInterval := interval
-			out.EnqueueDelta = &copyInterval
-			out.Outcome = Finding
-			return
-		}
-	}
 
 	if queue.Outcome == Unknown || enqueue.Outcome == Unknown {
 		out.Gaps = append(out.Gaps, "incomplete_source_evidence")
@@ -180,23 +189,6 @@ func coversWindow(intervals []CounterDelta, from, through time.Time) bool {
 		}
 	}
 	return false
-}
-
-func compatibleSharedLabels(a, b map[string]string) bool {
-	if len(a) == 0 || len(b) == 0 {
-		return false
-	}
-	for name, value := range a {
-		if other, ok := b[name]; ok && other != value {
-			return false
-		}
-	}
-	for name, value := range b {
-		if other, ok := a[name]; ok && other != value {
-			return false
-		}
-	}
-	return true
 }
 
 func toGapSet(gaps []string) map[string]bool {

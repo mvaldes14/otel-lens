@@ -37,12 +37,50 @@ type CounterDelta struct {
 	Delta   float64   `json:"delta"`
 }
 
+// ExporterInterval joins one unambiguous exporter counter series to a queue
+// interval with identical observed endpoints. Deltas are not summed or prorated.
+func (r CounterReport) ExporterInterval(queue metrics.OverviewSeries, from, through time.Time) *CounterDelta {
+	if (r.ID != "RUN002" && r.ID != "RUN003") || ambiguousCounterEvidence(r.Gaps) {
+		return nil
+	}
+	var matched *CounterTarget
+	for i := range r.Targets {
+		target := &r.Targets[i]
+		if target.exporterID == queue.Identity.Component().ID() {
+			if matched != nil {
+				return nil
+			}
+			matched = target
+		}
+	}
+	if matched == nil || !queue.MatchesExporter(matched.labels) {
+		return nil
+	}
+	for _, interval := range matched.intervals {
+		if from.Equal(interval.From) && through.Equal(interval.Through) {
+			return &interval
+		}
+	}
+	return nil
+}
+
+func ambiguousCounterEvidence(gaps []string) bool {
+	for _, gap := range gaps {
+		switch gap {
+		case "ambiguous_counter_series", "ambiguous_counter_aliases", "incompatible_counter_labels", "incompatible_counter_sample":
+			return true
+		}
+	}
+	return false
+}
+
 type counterTrack struct {
 	CounterTarget
 	gaps        map[string]bool
 	seen, index int
 	slot, at    time.Time
 	value       float64
+	spelling    string
 }
 
 // EvaluateCounterChange reports independently observed deltas. It never
@@ -113,7 +151,7 @@ func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) Cou
 
 func (t *counterTrack) observe(index int, interval time.Duration, f metrics.CounterFrame, value float64) {
 	t.seen++
-	if f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
+	if f.CaptureGap != "" || f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
 		t.gaps["incompatible_counter_sample"] = true
 		return
 	}
@@ -122,8 +160,12 @@ func (t *counterTrack) observe(index int, interval time.Duration, f metrics.Coun
 		case !f.CapturedAt.After(t.at):
 			t.gaps["non_monotonic_counter_time"] = true
 			return
-		case index != t.index+1 || f.Slot.Sub(t.slot) != interval:
+		case index != t.index+1 || interval <= 0 || f.Slot.Sub(t.slot) != interval:
 			t.gaps["discontinuous_counter_samples"] = true
+		case f.SourceBreak != "":
+			t.gaps[f.SourceBreak] = true
+		case f.Spelling != t.spelling:
+			t.gaps["counter_spelling_changed"] = true
 		case value < t.value:
 			t.gaps["counter_reset"] = true
 		default:
@@ -141,5 +183,5 @@ func (t *counterTrack) observe(index int, interval time.Duration, f metrics.Coun
 			}
 		}
 	}
-	t.index, t.slot, t.at, t.value = index, f.Slot, f.CapturedAt, value
+	t.index, t.slot, t.at, t.value, t.spelling = index, f.Slot, f.CapturedAt, value, f.Spelling
 }

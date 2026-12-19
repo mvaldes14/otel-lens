@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/metrics"
 
 	"github.com/mvaldes14/otel-lens/internal/rules"
 )
@@ -28,6 +31,19 @@ type Diagnose struct {
 }
 
 const unverifiedBindingReason = "the supplied configuration cannot be verified as the configuration running at the metrics endpoint"
+
+// NewRuntimeDiagnose evaluates runtime evidence once for inspect and MIX001.
+func NewRuntimeDiagnose(audit Audit, result metrics.Result, interval time.Duration, claim string) Diagnose {
+	runtime := evaluateRuntime(result, interval, claim)
+	var enqueue rules.CounterReport
+	for _, counter := range runtime.counters {
+		if counter.ID == "RUN002" {
+			enqueue = counter
+			break
+		}
+	}
+	return NewDiagnose(audit, projectInspect(result, runtime), rules.EvaluateMixedQueueEnqueue(runtime.pressure, enqueue))
+}
 
 func NewDiagnose(audit Audit, inspect Inspect, mixed rules.MixedReport) Diagnose {
 	return Diagnose{

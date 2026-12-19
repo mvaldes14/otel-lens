@@ -1,7 +1,7 @@
 package metrics
 
 import (
-	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -28,12 +28,16 @@ type QueueData struct {
 	Source RuntimeSource
 	Frames []QueueFrame
 	Gap    string
+	frames []overviewFrame
 }
 
 type QueueFrame struct {
 	Slot, CapturedAt time.Time
 	Queues           map[string]QueuePoint // raw complete exporter identity; never render
-	Gap              string
+	Gap              string                // frame-level logs rule gap
+	CaptureGap       string
+	SourceBreak      string // breaks continuity before this sample
+	groupGaps        map[string][]string
 }
 
 type QueuePoint struct {
@@ -49,17 +53,21 @@ type QueuePoint struct {
 // label identity, not by a pinned distribution release or exact label profile.
 func NormalizeQueues(samples []Sample, claim string) QueueData {
 	source, gap := selectRuntimeSource(samples, claim)
-	out := QueueData{Source: source, Gap: gap}
-	if gap != "" {
-		return out
-	}
-	for _, sample := range samples {
-		frame := QueueFrame{Slot: sample.Slot, CapturedAt: sample.CapturedAt}
-		frame.Queues, frame.Gap = readQueues(sample.Families)
+	return normalizeQueueFrames(overviewFrames(samples), source, gap)
+}
+
+func normalizeQueueFrames(frames []overviewFrame, source RuntimeSource, gap string) QueueData {
+	out := QueueData{Source: source, Gap: gap, frames: frames}
+	for _, f := range frames {
+		frame := readQueues(f.Families)
+		frame.Slot, frame.CapturedAt = f.Slot, f.CapturedAt
+		frame.SourceBreak, frame.CaptureGap = f.sourceBreak, f.gap
 		out.Frames = append(out.Frames, frame)
 	}
 	return out
 }
+
+var runtimeRelease = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$`)
 
 func selectRuntimeSource(samples []Sample, claim string) (RuntimeSource, string) {
 	source := RuntimeSource{Metadata: "missing", Claim: "absent"}
@@ -89,11 +97,11 @@ func selectRuntimeSource(samples []Sample, claim string) (RuntimeSource, string)
 	if observed.service == "otelcol-contrib" {
 		source.Distribution = "opentelemetry-collector-contrib"
 	}
-	if observed.release != "" && observed.release != "dev" {
+	if runtimeRelease.MatchString(observed.release) {
 		source.Release = observed.release
 	}
 	if claim != "" {
-		if observed.release != "" && observed.release != "dev" && strings.TrimPrefix(claim, "v") == observed.release {
+		if runtimeRelease.MatchString(observed.release) && strings.TrimPrefix(claim, "v") == observed.release {
 			source.Claim = "matches_observed"
 		} else {
 			source.Claim = "unverified"
@@ -127,22 +135,46 @@ type queueObservation struct {
 	labels     map[string]string
 }
 
-func readQueues(families map[string]*dto.MetricFamily) (map[string]QueuePoint, string) {
-	size, unboundSize, unknownSizeID := readQueueGauge(families[QueueSizeFamily], queueSizeHelp)
-	capacity, unboundCapacity, unknownCapacityID := readQueueGauge(families[QueueCapacityFamily], queueCapacityHelp)
-	result := make(map[string]QueuePoint)
+var queueSizeProfile = overviewFamily{[]string{QueueSizeFamily}, queueSizeHelp, dto.MetricType_GAUGE}
+var queueCapacityProfile = overviewFamily{[]string{QueueCapacityFamily}, queueCapacityHelp, dto.MetricType_GAUGE}
+
+func queueSignal(signal string) bool {
+	return signal == "logs" || signal == "metrics" || signal == "traces"
+}
+
+func readQueues(families map[string]*dto.MetricFamily) QueueFrame {
+	ambiguous := make(map[string]bool)
+	size, sizeGap := readQueueGauge(families, queueSizeProfile, ambiguous)
+	capacity, capacityGap := readQueueGauge(families, queueCapacityProfile, ambiguous)
+	frame := QueueFrame{Queues: make(map[string]QueuePoint), groupGaps: make(map[string][]string)}
+	for _, signal := range []string{"logs", "metrics", "traces"} {
+		for _, gap := range []string{sizeGap, capacityGap} {
+			if gap != "" {
+				frame.groupGaps[signal] = append(frame.groupGaps[signal], gap)
+			}
+		}
+		if ambiguous[""] || ambiguous[signal] {
+			frame.groupGaps[signal] = append(frame.groupGaps[signal], "unsupported_or_unattributed_series")
+		}
+	}
 	for id := range size {
-		result[id] = QueuePoint{}
+		frame.Queues[id] = QueuePoint{}
 	}
 	for id := range capacity {
-		result[id] = QueuePoint{}
+		frame.Queues[id] = QueuePoint{}
 	}
-	for id := range result {
+	logs := false
+	for id := range frame.Queues {
 		s, sOK := size[id]
 		c, cOK := capacity[id]
-		p := QueuePoint{}
+		identity := s
+		if !sOK {
+			identity = c
+		}
+		p := QueuePoint{ExporterID: identity.exporterID, Signal: identity.signal, Labels: identity.labels}
+		logs = logs || p.Signal == "logs"
 		switch {
-		case unknownSizeID || unknownCapacityID:
+		case ambiguous[""] || ambiguous[p.Signal]:
 			p.Gap = "ambiguous_queue_pair"
 		case s.gap != "":
 			p.Gap = s.gap
@@ -150,61 +182,54 @@ func readQueues(families map[string]*dto.MetricFamily) (map[string]QueuePoint, s
 			p.Gap = c.gap
 		case !sOK || !cOK:
 			p.Gap = "missing_queue_pair"
-		case c.value <= 0 || s.value < 0 || s.value > c.value:
+		case c.value <= 0 || s.value > c.value:
 			p.Gap = "invalid_queue_values"
 		default:
 			p.Size, p.Capacity = s.value, c.value
-			p.ExporterID, p.Signal, p.Labels = s.exporterID, s.signal, s.labels
 		}
-		result[id] = p
+		frame.Queues[id] = p
 	}
 	switch {
-	case unboundSize || unboundCapacity:
-		return result, "unattributed_queue_series"
-	case len(result) == 0:
-		return result, "missing_queue_pair"
-	default:
-		return result, ""
+	case ambiguous[""] || ambiguous["logs"]:
+		frame.Gap = "unattributed_queue_series"
+	case !logs:
+		frame.Gap = "missing_queue_pair"
 	}
+	return frame
 }
 
-func readQueueGauge(f *dto.MetricFamily, help string) (map[string]queueObservation, bool, bool) {
+func readQueueGauge(families map[string]*dto.MetricFamily, profile overviewFamily, ambiguous map[string]bool) (map[string]queueObservation, string) {
 	out := make(map[string]queueObservation)
-	if f == nil {
-		return out, false, false
-	}
-	var unbound, unknownID bool
-	for _, m := range f.Metric {
+	_, familyGap := profile.resolve(families)
+	for _, m := range families[profile.names[0]].GetMetric() {
 		id, validIdentity := labelIdentity(m.GetLabel())
 		exporter := labelValue(m, "exporter")
 		signal := labelValue(m, "data_type")
-		typ, suffix, named := strings.Cut(exporter, "/")
-		knownExporter := typ == "otlphttp" || typ == "clickhouse"
-		knownSignal := signal == "logs" || signal == "metrics" || signal == "traces"
-		if !validIdentity || !knownExporter || (named && suffix == "") || !knownSignal {
-			unbound = true
-			if (exporter == "" || !knownExporter) && (signal == "" || knownSignal) {
-				unknownID = true
+		if !validIdentity || !validOverviewComponent(exporter) || !queueSignal(signal) {
+			if !validIdentity || !queueSignal(signal) {
+				ambiguous[""] = true
+			} else if queueSignal(signal) {
+				ambiguous[signal] = true
 			}
 			continue
 		}
-		if _, exists := out[id]; exists {
-			out[id] = queueObservation{gap: "ambiguous_queue_pair"}
-			continue
-		}
-		switch {
-		case f.GetType() != dto.MetricType_GAUGE || m.GetGauge() == nil || f.GetHelp() != help:
-			out[id] = queueObservation{gap: "incompatible_queue_type_or_unit"}
-		case m.GetGauge().Value == nil || m.TimestampMs != nil:
-			out[id] = queueObservation{gap: "incompatible_queue_sample"}
+		row := queueObservation{exporterID: exporter, signal: signal, labels: labelMap(m)}
+		v := overviewNumber(m, dto.MetricType_GAUGE)
+		switch _, exists := out[id]; {
+		case exists:
+			row.gap = "ambiguous_queue_pair"
+		case familyGap != "":
+			row.gap = "incompatible_queue_type_or_unit"
+		case m.GetGauge() == nil || m.GetGauge().Value == nil || m.TimestampMs != nil:
+			row.gap = "incompatible_queue_sample"
+		case v == nil:
+			row.gap = "invalid_queue_values"
+		case labelValue(m, "otel_signal") != "" && labelValue(m, "otel_signal") != signal:
+			row.gap = "incompatible_queue_sample"
 		default:
-			value := m.GetGauge().GetValue()
-			if math.IsNaN(value) || math.IsInf(value, 0) {
-				out[id] = queueObservation{gap: "invalid_queue_values"}
-			} else {
-				out[id] = queueObservation{value: value, exporterID: labelValue(m, "exporter"), signal: labelValue(m, "data_type"), labels: labelMap(m)}
-			}
+			row.value = *v
 		}
+		out[id] = row
 	}
-	return out, unbound, unknownID
+	return out, familyGap
 }

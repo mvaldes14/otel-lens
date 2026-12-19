@@ -30,11 +30,11 @@ type QueuePressureTarget struct {
 	Window   *QueueWindow
 	Gaps     []string
 
-	exporterID        string
-	signal            string
-	labels            map[string]string
-	validWindow       *QueueWindow
-	correlationWindow *QueueWindow
+	exporterID      string
+	signal          string
+	labels          map[string]string
+	validWindow     *QueueWindow
+	pressureWindows []QueueWindow
 }
 
 type QueueObservation struct {
@@ -73,6 +73,9 @@ func EvaluateQueuePressure(data metrics.QueueData, interval time.Duration) Queue
 			frameGaps[frame.Gap] = true
 		}
 		for id, p := range frame.Queues {
+			if p.Signal != "" && p.Signal != "logs" {
+				continue
+			}
 			track := tracks[id]
 			if track == nil {
 				track = &queueTrack{QueuePressureTarget: QueuePressureTarget{
@@ -127,7 +130,7 @@ func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueF
 		t.gaps[p.Gap] = true
 		return
 	}
-	if f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
+	if f.CaptureGap != "" || f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
 		t.gaps["incompatible_queue_sample"] = true
 		return
 	}
@@ -136,8 +139,11 @@ func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueF
 		case !f.CapturedAt.After(t.lastCapture):
 			t.gaps["incompatible_queue_sample"] = true
 			return
-		case index != t.lastIndex+1 || f.Slot.Sub(t.lastSlot) != interval:
+		case index != t.lastIndex+1 || interval <= 0 || f.Slot.Sub(t.lastSlot) != interval:
 			t.gaps["discontinuous_queue_samples"] = true
+			t.validRun, t.highRun = QueueWindow{}, QueueWindow{}
+		case f.SourceBreak != "":
+			t.gaps[f.SourceBreak] = true
 			t.validRun, t.highRun = QueueWindow{}, QueueWindow{}
 		case p.Capacity != t.validRun.Capacity:
 			t.gaps["queue_capacity_changed"] = true
@@ -159,8 +165,12 @@ func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueF
 		t.validWindow = &w
 	}
 	if qualifies(t.highRun) {
-		w := t.highRun
-		t.correlationWindow = &w
+		n := len(t.pressureWindows)
+		if n > 0 && t.pressureWindows[n-1].From.Equal(t.highRun.From) {
+			t.pressureWindows[n-1] = t.highRun
+		} else {
+			t.pressureWindows = append(t.pressureWindows, t.highRun)
+		}
 	}
 	if t.Outcome != Finding && qualifies(t.highRun) {
 		w := t.highRun

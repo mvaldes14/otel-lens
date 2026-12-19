@@ -92,7 +92,7 @@ func TestInspectMeasuresAlternateAliasesWithoutRuntimeProfile(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"inspect", "--endpoint", srv.URL, "--format=json", "--fail-on=warning",
 		"--duration=2s", "--interval=1s", "--collector-version=0.166.0"}, &stdout, &stderr)
-	if code != 0 || stderr.Len() != 0 || strings.Contains(stdout.String(), "private") {
+	if code != 1 || stderr.Len() != 0 || strings.Contains(stdout.String(), "private") {
 		t.Fatalf("exit %d, stdout=%s, stderr=%s", code, &stdout, &stderr)
 	}
 	var result struct {

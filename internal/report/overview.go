@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mvaldes14/otel-lens/internal/metrics"
+	"github.com/mvaldes14/otel-lens/internal/rules"
 )
 
 // InspectOverview is the standalone inspect projection. Diagnose deliberately
@@ -79,11 +80,20 @@ type overviewQueue struct {
 	Capacity         float64           `json:"capacity"`
 	OccupancyPercent float64           `json:"occupancy_percent"`
 	Trend            *overviewInterval `json:"occupancy_change_percentage_points"`
+	NetRate          *overviewInterval `json:"net_rate_queue_units_per_second,omitempty"`
+	SecondsToFull    *float64          `json:"estimated_seconds_to_full,omitempty"`
+	Failures         *queueFailures    `json:"failures_during_trend,omitempty"`
+}
+
+type queueFailures struct {
+	Enqueue *rules.CounterDelta `json:"enqueue_failed_log_records"`
+	Send    *rules.CounterDelta `json:"send_failed_log_records"`
 }
 
 func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
-	r := InspectOverview{Inspect: NewInspect(result, cadence, claim)}
-	groups := metrics.ObserveOverview(result, cadence)
+	runtime := evaluateRuntime(result, cadence, claim)
+	r := InspectOverview{Inspect: projectInspect(result, runtime)}
+	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
 	o := operationalOverview{
 		Groups:             make([]overviewGroup, 0, len(groups)),
@@ -110,6 +120,12 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 			g.Scope, g.Role = "component", group.Role
 		}
 		_, g.Unit = overviewDescription(group.Kind)
+		queueCounts := make(map[string]int)
+		if group.Kind == metrics.ExporterQueue {
+			for _, series := range group.Series {
+				queueCounts[series.Identity.Component().ID()]++
+			}
+		}
 		for i, series := range group.Series {
 			s := overviewSeries{Label: fmt.Sprintf("series#%d", i+1), Metrics: []string{series.Metric}, Gaps: series.Gaps}
 			component := series.Identity.Component()
@@ -130,8 +146,27 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 					if interval != nil && interval.Through.Equal(p.At) {
 						s.Queue.Trend = interval
 					}
+					rate, eta := series.QueueTrend()
+					s.Queue.NetRate = projectOverviewWindow(rate)
+					if runtime.queues.Gap == "" {
+						s.Queue.SecondsToFull = eta
+					}
+					if group.Signal == "logs" && rate != nil {
+						s.Queue.Failures = &queueFailures{}
+						if queueCounts[component.ID()] == 1 && !slices.Contains(group.Gaps, "unsupported_or_unattributed_series") {
+							for _, counter := range runtime.counters {
+								switch counter.ID {
+								case "RUN002":
+									s.Queue.Failures.Enqueue = counter.ExporterInterval(series, rate.From.At, rate.Through.At)
+								case "RUN003":
+									s.Queue.Failures.Send = counter.ExporterInterval(series, rate.From.At, rate.Through.At)
+								}
+							}
+						}
+					}
 				}
-			case metrics.ProcessRSS, metrics.ProcessHeap, metrics.ProcessUptime:
+			case metrics.ProcessRSS, metrics.ProcessHeap, metrics.ProcessUptime,
+				metrics.ExporterInFlight:
 				if p := series.Latest; p != nil {
 					s.Instant = &overviewInstant{At: p.At, Value: p.Value}
 				}
@@ -203,6 +238,8 @@ func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
 		return "Exporter sent logs", "log_records/s"
 	case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
 		return "Exporter queue", "queue_units"
+	case metrics.ExporterInFlight:
+		return "Exporter in-flight requests (includes retry backoff)", "requests"
 	case metrics.ReceiverAcceptedPoints:
 		return "Receiver accepted metric points", "metric_points/s"
 	case metrics.ExporterSentPoints:
@@ -276,6 +313,14 @@ func (r InspectOverview) Text() []byte {
 				} else {
 					fmt.Fprintln(&out, "    Occupancy change: unknown")
 				}
+				writeOverviewInterval(&out, "    Net queue change: ", "queue units/s", q.NetRate, true)
+				if q.SecondsToFull != nil {
+					fmt.Fprintf(&out, "    Estimated time to full: %.6g s from sample (if growth continues)\n", *q.SecondsToFull)
+				}
+				if q.Failures != nil {
+					fmt.Fprintf(&out, "    During queue interval: %s log records failed enqueue; %s log records in failed send attempts\n",
+						queueFailureCount(q.Failures.Enqueue), queueFailureCount(q.Failures.Send))
+				}
 			default:
 				fmt.Fprintln(&out, "unknown")
 			}
@@ -300,6 +345,13 @@ func (r InspectOverview) Text() []byte {
 		fmt.Fprintf(&out, "  %s: %s. %s\n", gap.title, strings.ReplaceAll(gap.State, "_", " "), gap.Next)
 	}
 	return out.Bytes()
+}
+
+func queueFailureCount(change *rules.CounterDelta) string {
+	if change == nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("%g", change.Delta)
 }
 
 func writeOverviewInterval(out *bytes.Buffer, label, unit string, w *overviewInterval, signed bool) {
@@ -340,6 +392,10 @@ func formatOverviewValue(value float64, unit string) string {
 	case "cores":
 		if value > 0 && value < 1 {
 			return fmt.Sprintf("%.4g mCPU", 1000*value)
+		}
+	case "requests":
+		if value == 1 {
+			unit = "request"
 		}
 	case "log_records/s":
 		unit = "log records/s"
