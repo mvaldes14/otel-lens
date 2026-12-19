@@ -15,15 +15,25 @@ import (
 type OverviewKind string
 
 const (
-	ReceiverAccepted OverviewKind = "receiver_accepted"
-	ExporterSent     OverviewKind = "exporter_sent"
-	ExporterQueue    OverviewKind = "exporter_queue"
-	ProcessCPU       OverviewKind = "process_cpu"
-	ProcessRSS       OverviewKind = "process_rss"
-	ProcessHeap      OverviewKind = "process_heap_alloc"
-	ProcessAllocRate OverviewKind = "process_heap_allocation_rate"
-	ProcessUptime    OverviewKind = "process_uptime"
+	ReceiverAccepted       OverviewKind = "receiver_accepted"
+	ExporterSent           OverviewKind = "exporter_sent"
+	ExporterQueue          OverviewKind = "exporter_queue"
+	ReceiverAcceptedPoints OverviewKind = "receiver_accepted_metric_points"
+	ExporterSentPoints     OverviewKind = "exporter_sent_metric_points"
+	ExporterMetricsQueue   OverviewKind = "exporter_queue_metrics"
+	ReceiverAcceptedSpans  OverviewKind = "receiver_accepted_spans"
+	ExporterSentSpans      OverviewKind = "exporter_sent_spans"
+	ExporterTracesQueue    OverviewKind = "exporter_queue_traces"
+	ProcessCPU             OverviewKind = "process_cpu"
+	ProcessRSS             OverviewKind = "process_rss"
+	ProcessHeap            OverviewKind = "process_heap_alloc"
+	ProcessAllocRate       OverviewKind = "process_heap_allocation_rate"
+	ProcessUptime          OverviewKind = "process_uptime"
 )
+
+func (k OverviewKind) IsQueue() bool {
+	return k == ExporterQueue || k == ExporterMetricsQueue || k == ExporterTracesQueue
+}
 
 // OverviewIdentity is an opaque, comparable series key scoped to this endpoint.
 // It includes the continuity segment, family spelling and complete series
@@ -56,7 +66,7 @@ func (c OverviewComponent) Compare(other OverviewComponent) int {
 type OverviewGroup struct {
 	Kind   OverviewKind
 	Role   string // receiver, exporter, or instance
-	Signal string // logs for component evidence; empty for instance evidence
+	Signal string // logs, metrics, or traces for component evidence; empty for instance evidence
 	Series []OverviewSeries
 	Gaps   []string
 }
@@ -128,30 +138,46 @@ type overviewFamily struct {
 }
 
 type overviewProfile struct {
-	kind OverviewKind
-	role string
+	kind         OverviewKind
+	role, signal string
 	overviewFamily
 }
 
-var overviewProfiles = [...]overviewProfile{
-	{ReceiverAccepted, "receiver", overviewFamily{[]string{"otelcol_receiver_accepted_log_records", "otelcol_receiver_accepted_log_records_total"},
-		"Number of log records successfully pushed into the pipeline. [Alpha]", dto.MetricType_COUNTER}},
-	{ExporterSent, "exporter", overviewFamily{[]string{"otelcol_exporter_sent_log_records", "otelcol_exporter_sent_log_records_total"},
-		"Number of log record successfully sent to destination. [Alpha]", dto.MetricType_COUNTER}},
-	{ExporterQueue, "exporter", overviewFamily{[]string{QueueSizeFamily}, queueSizeHelp, dto.MetricType_GAUGE}},
-	{ProcessCPU, "instance", overviewFamily{[]string{"otelcol_process_cpu_seconds", "otelcol_process_cpu_seconds_total"},
-		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER}},
-	{ProcessRSS, "instance", overviewFamily{[]string{"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes"},
-		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE}},
-	{ProcessHeap, "instance", overviewFamily{[]string{"otelcol_process_runtime_heap_alloc", "otelcol_process_runtime_heap_alloc_bytes"},
-		"Bytes of allocated heap objects (see 'go doc runtime.MemStats.HeapAlloc') [Alpha]", dto.MetricType_GAUGE}},
-	{ProcessAllocRate, "instance", overviewFamily{[]string{"otelcol_process_runtime_total_alloc", "otelcol_process_runtime_total_alloc_total", "otelcol_process_runtime_total_alloc_bytes", "otelcol_process_runtime_total_alloc_bytes_total"},
-		"Cumulative bytes allocated for heap objects (see 'go doc runtime.MemStats.TotalAlloc') [Alpha]", dto.MetricType_COUNTER}},
-	{ProcessUptime, "instance", overviewUptime},
+func receiverOverview(kind OverviewKind, signal, suffix, items string) overviewProfile {
+	name := "otelcol_receiver_accepted_" + suffix
+	return overviewProfile{kind, "receiver", signal, overviewFamily{[]string{name, name + "_total"},
+		"Number of " + items + " successfully pushed into the pipeline.", dto.MetricType_COUNTER}}
 }
 
-var overviewQueueCapacity = overviewProfile{
-	ExporterQueue, "exporter", overviewFamily{[]string{QueueCapacityFamily}, queueCapacityHelp, dto.MetricType_GAUGE},
+func exporterOverview(kind OverviewKind, signal, suffix, items string) overviewProfile {
+	name := "otelcol_exporter_sent_" + suffix
+	return overviewProfile{kind, "exporter", signal, overviewFamily{[]string{name, name + "_total"},
+		"Number of " + items + " successfully sent to destination.", dto.MetricType_COUNTER}}
+}
+
+func queueOverview(kind OverviewKind, signal string) overviewProfile {
+	return overviewProfile{kind, "exporter", signal, overviewFamily{[]string{QueueSizeFamily}, queueSizeHelp, dto.MetricType_GAUGE}}
+}
+
+var overviewProfiles = [...]overviewProfile{
+	receiverOverview(ReceiverAccepted, "logs", "log_records", "log records"),
+	exporterOverview(ExporterSent, "logs", "log_records", "log record"),
+	queueOverview(ExporterQueue, "logs"),
+	receiverOverview(ReceiverAcceptedPoints, "metrics", "metric_points", "metric points"),
+	exporterOverview(ExporterSentPoints, "metrics", "metric_points", "metric points"),
+	queueOverview(ExporterMetricsQueue, "metrics"),
+	receiverOverview(ReceiverAcceptedSpans, "traces", "spans", "spans"),
+	exporterOverview(ExporterSentSpans, "traces", "spans", "spans"),
+	queueOverview(ExporterTracesQueue, "traces"),
+	{ProcessCPU, "instance", "", overviewFamily{[]string{"otelcol_process_cpu_seconds", "otelcol_process_cpu_seconds_total"},
+		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER}},
+	{ProcessRSS, "instance", "", overviewFamily{[]string{"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes"},
+		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessHeap, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_heap_alloc", "otelcol_process_runtime_heap_alloc_bytes"},
+		"Bytes of allocated heap objects (see 'go doc runtime.MemStats.HeapAlloc') [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessAllocRate, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_total_alloc", "otelcol_process_runtime_total_alloc_total", "otelcol_process_runtime_total_alloc_bytes", "otelcol_process_runtime_total_alloc_bytes_total"},
+		"Cumulative bytes allocated for heap objects (see 'go doc runtime.MemStats.TotalAlloc') [Alpha]", dto.MetricType_COUNTER}},
+	{ProcessUptime, "instance", "", overviewUptime},
 }
 
 var overviewUptime = overviewFamily{
@@ -302,7 +328,7 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		return nil
 	}
 	spelling := family.GetName()
-	if p.kind == ExporterQueue {
+	if p.kind.IsQueue() {
 		spelling = QueueSizeFamily // pair size and capacity on the same identity
 	}
 	series := make(map[OverviewIdentity]overviewReading)
@@ -312,20 +338,23 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		if p.role == "instance" {
 			valid = valid && instanceLabels(m)
 		} else {
+			dataType := labelValue(m, "data_type")
+			if p.kind.IsQueue() && dataType != p.signal && (dataType == "logs" || dataType == "metrics" || dataType == "traces") {
+				continue // another supported signal has its own independent queue group
+			}
 			component = labelValue(m, p.role)
 			valid = valid && validOverviewComponent(component)
 			for _, label := range []string{"data_type", "otel_signal"} {
-				if value := labelValue(m, label); value != "" && value != "logs" {
+				if value := labelValue(m, label); value != "" && value != p.signal {
 					valid = false
 				}
 			}
-			switch p.kind {
-			case ReceiverAccepted:
-				// Receiver helper identifies all log operations with a
-				// receiver ID and transport, which may be explicitly empty.
+			if p.role == "receiver" {
+				// Receiver helper identifies operations by receiver and transport;
+				// transport can be explicitly empty.
 				valid = valid && slices.ContainsFunc(m.GetLabel(), func(l *dto.LabelPair) bool { return l.GetName() == "transport" })
-			case ExporterQueue:
-				valid = valid && labelValue(m, "data_type") == "logs"
+			} else if p.kind.IsQueue() {
+				valid = valid && dataType == p.signal
 			}
 		}
 		if !valid {
@@ -337,7 +366,7 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		switch _, duplicate := series[id]; {
 		case duplicate:
 			series[id] = overviewReading{gap: "ambiguous_metric_series"}
-		case v == nil || ((p.kind == ReceiverAccepted || p.kind == ExporterSent) && !isExactCount(*v)):
+		case v == nil || (p.signal != "" && p.valueType == dto.MetricType_COUNTER && !isExactCount(*v)):
 			series[id] = overviewReading{gap: "invalid_metric_sample"}
 		default:
 			series[id] = overviewReading{value: *v}
@@ -348,7 +377,9 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 
 func readOverviewQueues(f overviewFrame, p overviewProfile, gaps map[string]bool) map[OverviewIdentity]overviewReading {
 	sizes := readOverviewSeries(f, p, gaps)
-	capacities := readOverviewSeries(f, overviewQueueCapacity, gaps)
+	capacityProfile := p
+	capacityProfile.overviewFamily = overviewFamily{[]string{QueueCapacityFamily}, queueCapacityHelp, dto.MetricType_GAUGE}
+	capacities := readOverviewSeries(f, capacityProfile, gaps)
 	queues := make(map[OverviewIdentity]overviewReading)
 	maps.Copy(queues, sizes)
 	maps.Copy(queues, capacities)
@@ -441,10 +472,7 @@ func overviewFrames(samples []Sample) []overviewFrame {
 }
 
 func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence time.Duration, lastSlot time.Time, collectionGap bool) OverviewGroup {
-	group := OverviewGroup{Kind: p.kind, Role: p.role, Series: []OverviewSeries{}}
-	if p.role != "instance" {
-		group.Signal = "logs"
-	}
+	group := OverviewGroup{Kind: p.kind, Role: p.role, Signal: p.signal, Series: []OverviewSeries{}}
 	gaps := make(map[string]bool)
 	if collectionGap {
 		gaps["incomplete_collection"] = true
@@ -460,7 +488,7 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 		switch {
 		case frame.gap != "":
 			gaps[frame.gap] = true
-		case p.kind == ExporterQueue:
+		case p.kind.IsQueue():
 			current = readOverviewQueues(frame, p, gaps)
 		default:
 			current = readOverviewSeries(frame, p, gaps)
@@ -499,7 +527,7 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 		if t.valid < len(frames) {
 			t.gaps["incomplete_series_observations"] = true
 		}
-		if !p.instantOnly() && (len(t.Windows) == 0 || ((p.kind == ExporterQueue || p.kind == ProcessRSS) && !t.lastPair.Equal(t.last))) {
+		if !p.instantOnly() && (len(t.Windows) == 0 || ((p.kind.IsQueue() || p.kind == ProcessRSS) && !t.lastPair.Equal(t.last))) {
 			t.gaps["insufficient_interval"] = true
 		}
 		lastEvidence := t.last
@@ -537,7 +565,7 @@ func overviewPairGap(prev, current overviewFrame, cadence time.Duration) string 
 func (t *overviewTrack) compare(kind OverviewKind, from time.Time, current overviewFrame, before, after overviewReading) {
 	var value float64
 	switch {
-	case kind == ExporterQueue:
+	case kind.IsQueue():
 		if before.capacity != after.capacity {
 			t.gaps["queue_capacity_changed"] = true
 			return

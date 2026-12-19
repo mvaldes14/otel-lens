@@ -123,7 +123,7 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 				interval = &overviewInterval{inspectWindow{w.From.At, w.Through.At}, w.Value}
 			}
 			switch group.Kind {
-			case metrics.ExporterQueue:
+			case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
 				s.Metrics = append(s.Metrics, metrics.QueueCapacityFamily)
 				if p := series.Latest; p != nil {
 					s.Queue = &overviewQueue{At: p.At, Size: p.Value, Capacity: p.Capacity, OccupancyPercent: 100 * (p.Value / p.Capacity)}
@@ -201,8 +201,16 @@ func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
 		return "Receiver accepted logs", "log_records/s"
 	case metrics.ExporterSent:
 		return "Exporter sent logs", "log_records/s"
-	case metrics.ExporterQueue:
+	case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
 		return "Exporter queue", "queue_units"
+	case metrics.ReceiverAcceptedPoints:
+		return "Receiver accepted metric points", "metric_points/s"
+	case metrics.ExporterSentPoints:
+		return "Exporter sent metric points", "metric_points/s"
+	case metrics.ReceiverAcceptedSpans:
+		return "Receiver accepted spans", "spans/s"
+	case metrics.ExporterSentSpans:
+		return "Exporter sent spans", "spans/s"
 	case metrics.ProcessCPU:
 		return "Process CPU", "cores"
 	case metrics.ProcessRSS:
@@ -286,8 +294,8 @@ func (r InspectOverview) Text() []byte {
 	if unverifiedContinuity {
 		fmt.Fprintln(&out, "Without usable instance metadata, intervals assume one unchanged source at the sampled endpoint. For source continuity, sample a single Collector directly rather than a load-balanced endpoint.")
 	}
-	fmt.Fprintln(&out, "Unknown: processor operation, other signals, and resource limits/headroom.")
-	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.")
+	fmt.Fprintln(&out, "Unknown: processor operation, signals beyond logs, metrics, and traces, and resource limits/headroom.")
+	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent within and across signals.")
 	for _, gap := range r.OperationalOverview.MeasurementGaps {
 		fmt.Fprintf(&out, "  %s: %s. %s\n", gap.title, strings.ReplaceAll(gap.State, "_", " "), gap.Next)
 	}
@@ -335,6 +343,8 @@ func formatOverviewValue(value float64, unit string) string {
 		}
 	case "log_records/s":
 		unit = "log records/s"
+	case "metric_points/s":
+		unit = "metric points/s"
 	}
 	return fmt.Sprintf("%.6g %s", value, unit)
 }

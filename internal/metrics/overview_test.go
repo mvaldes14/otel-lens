@@ -200,6 +200,9 @@ func TestOverviewAcceptsEditorialHelpChanges(t *testing.T) {
 	second[cpuFamily].Help = proto.String("TOTAL CPU user and system time in seconds.")
 	second[rssFamily].Help = proto.String("Total physical memory (resident set size) [Beta]")
 	for _, g := range ObserveOverview(r, overviewCadence) {
+		if g.Signal == "metrics" || g.Signal == "traces" {
+			continue // this test uses the logs-only captures
+		}
 		s := oneOverviewSeries(t, g)
 		if len(g.Gaps) != 0 || len(s.Gaps) != 0 || s.Latest == nil || (g.Kind != ProcessUptime && g.Kind != ProcessHeap && len(s.Windows) != 1) {
 			t.Errorf("%s: editorial HELP change suppressed an observation: %+v / %+v", g.Kind, g.Gaps, s)
@@ -435,9 +438,9 @@ func TestOverviewQueuePairsAndCapacity(t *testing.T) {
 		{"capacity missing", "missing_queue_counterpart", func(s *Sample) { delete(s.Families, QueueCapacityFamily) }, false},
 		{"nonpositive capacity", "invalid_queue_values", func(s *Sample) { s.Families[QueueCapacityFamily].Metric[0].Gauge.Value = proto.Float64(0) }, false},
 		{"duplicate pair", "ambiguous_metric_series", func(s *Sample) { f := s.Families[QueueCapacityFamily]; f.Metric = append(f.Metric, f.Metric[0]) }, false},
-		{"other signal", "unsupported_or_unattributed_series", func(s *Sample) {
+		{"unsupported signal", "unsupported_or_unattributed_series", func(s *Sample) {
 			for _, family := range []string{QueueSizeFamily, QueueCapacityFamily} {
-				changeOverviewLabel(s.Families[family].Metric[0], "data_type", "traces")
+				changeOverviewLabel(s.Families[family].Metric[0], "data_type", "profiles")
 			}
 		}, false},
 	} {

@@ -99,6 +99,49 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	}
 }
 
+func TestInspectOverviewProjectsAllSignals(t *testing.T) {
+	result := overviewFixtureResult(t)
+	body, err := os.ReadFile(filepath.Join("..", "..", "testdata", "runtime", "signals", "contrib-0.166.0.prom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, sample := range result.Samples {
+		p := expfmt.NewTextParser(model.LegacyValidation)
+		families, err := p.TextToMetricFamilies(bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, f := range families {
+			if name == metrics.QueueSizeFamily || name == metrics.QueueCapacityFamily {
+				old := sample.Families[name]
+				old.Metric = append(old.Metric, f.Metric...)
+			} else {
+				f.Metric[0].Counter.Value = proto.Float64(1 + 6*float64(i))
+				sample.Families[name] = f
+			}
+		}
+	}
+	r := NewInspectOverview(result, 5*time.Second, "", false)
+	for _, want := range []string{
+		"Receiver accepted metric points [metrics signal; receiver component scope]", "1.2 metric points/s",
+		"Exporter sent spans [traces signal; exporter component scope]", "1.2 spans/s",
+		"Exporter queue [metrics signal; exporter component scope]", "Exporter queue [traces signal; exporter component scope]",
+	} {
+		if !bytes.Contains(r.Text(), []byte(want)) {
+			t.Errorf("missing %q from overview text", want)
+		}
+	}
+	data, err := r.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"otlphttp/fixture", "127.0.0.1", "/v1/metrics", "/v1/traces"} {
+		if bytes.Contains(data, []byte(private)) || bytes.Contains(r.Text(), []byte(private)) {
+			t.Errorf("overview leaked %q", private)
+		}
+	}
+}
+
 func TestOverviewHumanReadableUnits(t *testing.T) {
 	for _, tc := range []struct {
 		value float64

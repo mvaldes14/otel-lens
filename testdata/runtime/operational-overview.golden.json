@@ -80,6 +80,76 @@
       "gaps": []
     },
     {
+      "kind": "receiver_accepted_metric_points",
+      "scope": "component",
+      "role": "receiver",
+      "signal": "metrics",
+      "unit": "metric_points/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_sent_metric_points",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "metrics",
+      "unit": "metric_points/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_queue_metrics",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "metrics",
+      "unit": "queue_units",
+      "series": [],
+      "gaps": [
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "receiver_accepted_spans",
+      "scope": "component",
+      "role": "receiver",
+      "signal": "traces",
+      "unit": "spans/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_sent_spans",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "traces",
+      "unit": "spans/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_queue_traces",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "traces",
+      "unit": "queue_units",
+      "series": [],
+      "gaps": [
+        "no_compatible_series"
+      ]
+    },
+    {
       "kind": "process_cpu",
       "scope": "instance",
       "unit": "cores",
