@@ -26,6 +26,19 @@ type OverviewIdentity struct {
 	component OverviewComponent
 	kind      OverviewKind
 	labels    string
+	context   string // private cross-family identity; populated only for finding evidence
+}
+
+// OverviewContextKey excludes only verified metric-specific dimensions. It is
+// comparable but must not be rendered. It never replaces full series identity
+// when evaluating a metric over time.
+type OverviewContextKey struct {
+	component OverviewComponent
+	labels    string
+}
+
+func (id OverviewIdentity) ContextKey() (OverviewContextKey, bool) {
+	return OverviewContextKey{id.component, id.context}, id.context != ""
 }
 
 // OverviewComponent keys component evidence within the sampled source. Its ID
@@ -106,6 +119,9 @@ type overviewFrame struct {
 	profileIndex int
 	uptime       *float64
 	uptimeSeries string
+	// Non-nil only for finding evidence, where component labels must also
+	// agree with any resource dimensions shared with the sampled target.
+	targetLabels map[string]string
 }
 
 func readOverviewFrame(s Sample) overviewFrame {
@@ -203,7 +219,8 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 	case len(family.GetMetric()) == 0:
 		gaps["missing_metric_family"] = true
 		return nil
-	case family.GetType() != p.valueType || family.GetHelp() != p.help || family.GetUnit() != "":
+	case (f.targetLabels != nil && family.Type == nil) || family.GetType() != p.valueType ||
+		!p.acceptsHelp(f.profileIndex, family.GetHelp()) || family.GetUnit() != "":
 		gaps["incompatible_metric_type_or_semantics"] = true
 		return nil
 	case p.role == "instance" && len(family.GetMetric()) != 1:
@@ -216,9 +233,9 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		typ, suffix, named := strings.Cut(component, "/")
 		labels, valid := labelIdentity(m.GetLabel())
 		switch p.kind {
-		case ReceiverAccepted:
+		case ReceiverAccepted, OverviewReceiverRefusals:
 			valid = valid && typ == "otlp" && labelValue(m, "transport") == "http"
-		case ExporterSent:
+		case ExporterSent, OverviewEnqueueFailures, OverviewSendFailures:
 			valid = valid && typ == "otlphttp"
 		case ExporterQueue:
 			valid = valid && typ == "otlphttp" && labelValue(m, "data_type") == "logs"
@@ -236,12 +253,19 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 			gaps["unsupported_or_unattributed_series"] = true
 			continue
 		}
-		id := OverviewIdentity{OverviewComponent{f.source, p.role, component}, p.kind, labels}
+		id := OverviewIdentity{component: OverviewComponent{f.source, p.role, component}, kind: p.kind, labels: labels}
+		if f.targetLabels != nil {
+			id.context, valid = findingContextIdentity(f, p, m)
+			if !valid {
+				gaps["incompatible_finding_labels"] = true
+				continue
+			}
+		}
 		v := overviewNumber(m, p.valueType)
 		switch _, duplicate := series[id]; {
 		case duplicate:
 			series[id] = overviewReading{gap: "ambiguous_metric_series"}
-		case v == nil || ((p.kind == ReceiverAccepted || p.kind == ExporterSent) && !isExactCount(*v)):
+		case v == nil || (p.valueType == dto.MetricType_COUNTER && p.role != "instance" && !isExactCount(*v)):
 			series[id] = overviewReading{gap: "invalid_metric_sample"}
 		default:
 			series[id] = overviewReading{value: *v}
@@ -256,10 +280,24 @@ func readOverviewQueues(f overviewFrame, p overviewProfile, gaps map[string]bool
 	queues := make(map[OverviewIdentity]overviewReading)
 	maps.Copy(queues, sizes)
 	maps.Copy(queues, capacities)
+	var ambiguous map[OverviewComponent]bool
+	if f.targetLabels != nil {
+		ambiguous = make(map[OverviewComponent]bool)
+		for _, gauge := range []map[OverviewIdentity]overviewReading{sizes, capacities} {
+			seen := make(map[OverviewComponent]bool)
+			for id := range gauge {
+				component := id.Component()
+				ambiguous[component] = ambiguous[component] || seen[component]
+				seen[component] = true
+			}
+		}
+	}
 	for id := range queues {
 		s, hasSize := sizes[id]
 		c, hasCapacity := capacities[id]
 		switch {
+		case ambiguous[id.Component()]:
+			queues[id] = overviewReading{gap: "ambiguous_queue_identity"}
 		case s.gap != "":
 			queues[id] = s
 		case c.gap != "":
@@ -287,10 +325,29 @@ type overviewTrack struct {
 // contrib fixtures. Observed metadata can narrow compatibility but cannot by
 // itself establish metric semantics or attest to a live Collector binary.
 func ObserveOverview(result Result, cadence time.Duration) []OverviewGroup {
+	return observeOverview(result, cadence, false)
+}
+
+// ObserveFindingEvidence reuses overview normalization and interval tracking,
+// but additionally verifies the label profiles needed for component findings.
+// Neither legacy rule projections nor presentation ordinals are inputs.
+func ObserveFindingEvidence(result Result, cadence time.Duration) []OverviewGroup {
+	return observeOverview(result, cadence, true)
+}
+
+func observeOverview(result Result, cadence time.Duration, findings bool) []OverviewGroup {
 	frames := make([]overviewFrame, 0, len(result.Samples))
 	var lastSlot, lastCapture time.Time
 	for _, s := range result.Samples {
 		frame := readOverviewFrame(s)
+		if findings && frame.gap == "" {
+			target := s.Families["target_info"]
+			if target.GetUnit() != "" {
+				frame.gap = "ambiguous_source_metadata"
+			} else {
+				frame.targetLabels = labelMap(target.Metric[0])
+			}
+		}
 		switch {
 		case s.CapturedAt.After(lastCapture):
 			lastCapture = s.CapturedAt
@@ -307,8 +364,15 @@ func ObserveOverview(result Result, cadence time.Duration) []OverviewGroup {
 			lastSlot = d.Slot
 		}
 	}
-	groups := make([]OverviewGroup, 0, len(overviewProfiles))
-	for _, p := range overviewProfiles {
+	profiles := overviewProfiles[:]
+	if findings {
+		profiles = slices.Concat(profiles, overviewFailureProfiles[:])
+	}
+	groups := make([]OverviewGroup, 0, len(profiles))
+	for _, p := range profiles {
+		if findings && p.role == "instance" {
+			continue
+		}
 		groups = append(groups, observeOverviewGroup(p, frames, cadence, lastSlot, len(result.Diagnostics) != 0))
 	}
 	return groups

@@ -22,6 +22,21 @@ Missing families or counterparts, resets, changed identity/capacity, and failed 
 
 Component IDs are redacted by default. Use `inspect --show-component-names` to reveal only validated receiver/exporter IDs in text. IDs outside a bounded ASCII allowlist stay redacted. Review opted-in output before sharing because valid-looking IDs may still contain sensitive names. The flag is rejected with `--format json` before collection. Standalone inspect JSON adds one redacted `operational_overview` field; overview ordinals are display labels, not join keys or links to legacy rules. `audit` and `diagnose` do not include the overview.
 
+### Operational findings
+
+Standalone `inspect` adds component-localized findings to text and to `operational_overview.findings` in JSON. It reuses RUN001–RUN004 conditions but requires matching observed pinned Contrib source and metric profiles. This projection covers logs for `otlphttp` exporters and OTLP receivers on HTTP; compatibility evidence comes from the pinned fixtures, not every Collector with those version strings. Findings show UTC capture windows, units, metric evidence, remaining gaps, and a next investigation:
+
+| Rule | Measured condition | Next investigation |
+| --- | --- | --- |
+| RUN001 | Exporter queue occupancy ≥80% at consecutive usable observations spanning ≥5s, at unchanged positive capacity. | Check queue drain and downstream responsiveness. |
+| RUN002 | Exporter enqueue-failure log-record counter increased across one valid adjacent interval. | Check enqueue errors, queue admission, and downstream drain. |
+| RUN003 | Exporter failed-send-attempt log-record counter increased across one valid adjacent interval. | Check exporter errors, retry outcomes, and downstream connectivity or rejections. Retries may succeed. |
+| RUN004 | OTLP/HTTP receiver refused-log-record counter increased across one valid adjacent interval. | Check receiver errors and limits, upstream retries, and downstream backpressure. |
+
+Counter findings show the largest valid delta **per complete series**, not a sum over the window or across series. Related queue and throughput observations are independent context, attached only to the same valid adjacent capture interval and a compatible private identity. For example, a destination-specific sent rate does not attach to component-wide enqueue failures without a matching identity. Coverage distinguishes observed zero change from an absent or unverified series. `issue_observed` can coexist with partial coverage; without a supported finding the overview reports `insufficient_evidence` for broader operation. Processor-stage bottlenecks and memory pressure remain unknown; RSS is instance consumption only, not a budget or pressure measure. None of these findings establishes cause, final delivery, permanent loss, or pipeline membership.
+
+The existing inspect rules are unchanged and remain the only input to `inspect --fail-on`. Operational findings use separate, stricter evidence and can differ from the legacy rule projection. MIX001 remains `diagnose`-only.
+
 ### Existing runtime checks
 
 RUN001 warns at **≥80% observed occupancy across ≥5s** of consecutive valid observations at unchanged positive capacity. Missing observations, skipped slots, ambiguous joins, and capacity changes break the window. This is sampled evidence, not proof of continuous saturation, data loss, or pipeline latency. If a target cannot establish a window, its outcome is unknown rather than healthy.

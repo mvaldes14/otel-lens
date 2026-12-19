@@ -22,25 +22,31 @@ func TestInspectHTTPExitsAndRedaction(t *testing.T) {
 		name, format, gate, claim, want string
 		duration, interval              string
 		badBody, malformedOnce          bool
+		unsupportedProfile              bool
 		exit                            int
 	}{
-		{"opt in", "json", "warning", "", `"outcome": "finding"`, "7s", "3s", false, false, 1},
-		{"no gate", "text", "", "", "RUN001 finding", "7s", "3s", false, false, 0},
-		{"critical gate", "text", "critical", "", "RUN001 finding", "7s", "3s", false, false, 0},
-		{"partial with finding", "json", "info", "", `"malformed_metrics": 1`, "10s", "3s", false, true, 1},
-		{"claim conflict", "json", "info", "private-claim", `"outcome": "unknown"`, "1s", "1s", false, false, 0},
-		{"no usable samples", "json", "info", "", "no usable metrics samples", "1s", "1s", true, false, 2},
+		{"opt in", "json", "warning", "", `"finding_state": "issue_observed"`, "7s", "3s", false, false, false, 1},
+		{"no gate", "text", "", "", "Operational findings — issue observed", "7s", "3s", false, false, false, 0},
+		{"critical gate", "text", "critical", "", "RUN001 warning: Sustained exporter queue pressure", "7s", "3s", false, false, false, 0},
+		{"partial with finding", "json", "info", "", `"malformed_metrics": 1`, "10s", "3s", false, true, false, 1},
+		{"claim conflict", "json", "info", "private-claim", `"finding_state": "insufficient_evidence"`, "1s", "1s", false, false, false, 0},
+		{"no usable samples", "json", "info", "", "no usable metrics samples", "1s", "1s", true, false, false, 2},
+		{"unsupported profile preserves legacy gate", "json", "warning", "0.166.0", `"findings": []`, "7s", "3s", false, false, true, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var requests atomic.Int32
+			fixture := body
+			if tc.unsupportedProfile {
+				fixture = strings.ReplaceAll(fixture, `service_name="otelcol-contrib"`, `service_name="other-collector"`)
+			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 				if n := requests.Add(1); tc.badBody || (tc.malformedOnce && n == 4) {
 					w.Write([]byte("broken private-value\n"))
 					return
 				}
-				w.Write([]byte(body))
+				w.Write([]byte(fixture))
 			}))
 			defer srv.Close()
 			var stdout, stderr bytes.Buffer
@@ -55,8 +61,13 @@ func TestInspectHTTPExitsAndRedaction(t *testing.T) {
 				t.Fatalf("wrong output channel: stdout=%s stderr=%s", &stdout, &stderr)
 			}
 			if tc.malformedOnce && (!strings.Contains(stdout.String(), `"operational_overview":`) ||
-				!strings.Contains(stdout.String(), `"newer_evidence_unavailable"`)) {
+				!strings.Contains(stdout.String(), `"newer_evidence_unavailable"`) ||
+				!strings.Contains(stdout.String(), `"incomplete_collection"`)) {
 				t.Fatal("partial collection was not carried into overview")
+			}
+			if tc.unsupportedProfile && (!strings.Contains(stdout.String(), `"outcome": "finding"`) ||
+				!strings.Contains(stdout.String(), `"unsupported_source_profile"`)) {
+				t.Fatal("strict findings changed legacy rule outcome or trusted release claim")
 			}
 		})
 	}

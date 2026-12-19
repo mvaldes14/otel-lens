@@ -47,3 +47,7 @@ The following profiles and queue gauges above are exercised by `TestOverviewPinn
 | Process RSS | `process_memory_rss_bytes` | `process_memory_rss` | `gauge`; resident memory in bytes at the capture time. No memory budget. |
 
 Process uptime (`process_uptime_seconds_total` / `process_uptime`) can corroborate a restart when it decreases, but is not shown as an overview metric. Synthetic tests exercise continuity, restart, changed capacity and identity, partial scrapes, and unsupported/conflicting evidence. The legacy Python verifier remains focused on fixture provenance and RUN001–RUN004 inputs.
+
+## Operational findings (DO-974)
+
+`TestOperationalPinnedFindings` maps the saved failed pair for each release through strict standalone inspect normalization: sampled queue pressure at `4/4`, and independent counter changes of `+92` enqueue, `+7` failed send attempts, and `+92` refused log records. It also checks baseline zero versus absent counters. Synthetic variants of the pinned snapshots cover retryable failures alongside nonzero sent throughput, ambiguous/mismatched labels, partial scrapes, and reset/capacity changes. These variants exercise report logic, not behavior of a running Collector with retries enabled. The operational overview goldens show the component-scoped warnings and coverage for `0.166.0`; audit and diagnose goldens do not change.

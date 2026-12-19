@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mvaldes14/otel-lens/internal/metrics"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 	"google.golang.org/protobuf/proto"
@@ -21,9 +22,14 @@ var updateOverview = flag.Bool("update-overview", false, "regenerate operational
 
 func overviewFixtureResult(t *testing.T) metrics.Result {
 	t.Helper()
+	return overviewFixturePair(t, "0.166.0", "failed")
+}
+
+func overviewFixturePair(t *testing.T, release, phase string) metrics.Result {
+	t.Helper()
 	var result metrics.Result
-	for i, name := range []string{"failed-1.prom", "failed-2.prom"} {
-		file := filepath.Join("..", "..", "testdata", "runtime", "snapshots", "contrib-0.166.0", name)
+	for i, name := range []string{phase + "-1.prom", phase + "-2.prom"} {
+		file := filepath.Join("..", "..", "testdata", "runtime", "snapshots", "contrib-"+release, name)
 		body, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -121,7 +127,8 @@ func TestInspectOverviewOptInNameSafety(t *testing.T) {
 			redacted := NewInspectOverview(result, 5*time.Second, "", false)
 			named := NewInspectOverview(result, 5*time.Second, "", true)
 			want := name == "otlphttp/Safe-name_01"
-			if bytes.Contains(named.Text(), []byte(name)) != want || bytes.Contains(redacted.Text(), []byte(name)) {
+			_, findings, _ := bytes.Cut(named.Text(), []byte("\nOperational findings"))
+			if bytes.Contains(named.Text(), []byte(name)) != want || bytes.Contains(findings, []byte(name)) != want || bytes.Contains(redacted.Text(), []byte(name)) {
 				t.Fatal("component ID visibility violates opt-in validation")
 			}
 			if bytes.Contains(named.Text(), []byte("127.0.0.1")) || bytes.Contains(named.Text(), []byte("/v1/logs")) {
@@ -173,5 +180,68 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	}
 	if bytes.Contains(data, []byte("unchecked-private-version")) {
 		t.Fatal("overview JSON leaked metadata")
+	}
+}
+
+func TestInspectOperationalFindingsKeepOrdinalsAndPrivateLabelsSeparate(t *testing.T) {
+	result := overviewFixtureResult(t)
+	for _, s := range result.Samples {
+		f := s.Families["otelcol_exporter_enqueue_failed_log_records"].Metric[0]
+		for _, l := range f.Label {
+			if l.GetName() == "exporter" {
+				l.Value = proto.String("otlphttp/A-finding-only")
+			}
+		}
+		f.Label = append(f.Label, &dto.LabelPair{Name: proto.String("private_label_key"), Value: proto.String("private-label-value")})
+	}
+	r := NewInspectOverview(result, 5*time.Second, "", true)
+	for _, f := range r.OperationalOverview.Findings {
+		switch f.ID {
+		case "RUN001":
+			if f.Component != "exporter#1" {
+				t.Fatalf("existing observation ordinal changed: %s", f.Component)
+			}
+		case "RUN002":
+			if f.Component != "exporter#2" || len(f.Context) != 0 || f.Evidence.Value != 92 {
+				t.Fatalf("incorrect failure identity or attached unrelated context: %+v", f)
+			}
+		}
+	}
+	if len(r.OperationalOverview.Findings) != 4 {
+		t.Fatal("wrong number of findings")
+	}
+	data, err := r.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"private_label_key", "private-label-value", "InvalidArgument", "127.0.0.1", "/v1/logs", "fixture-instance"} {
+		if bytes.Contains(data, []byte(private)) || bytes.Contains(r.Text(), []byte(private)) {
+			t.Fatalf("private label leaked: %q", private)
+		}
+	}
+	if bytes.Contains(data, []byte("A-finding-only")) || !bytes.Contains(r.Text(), []byte("A-finding-only")) {
+		t.Fatal("finding component name did not follow text-only opt-in")
+	}
+}
+
+func TestInspectOperationalCoverageDistinguishesZeroAndAbsent(t *testing.T) {
+	for _, release := range []string{"0.144.0", "0.166.0"} {
+		t.Run(release, func(t *testing.T) {
+			r := NewInspectOverview(overviewFixturePair(t, release, "healthy"), 5*time.Second, "", false)
+			o := r.OperationalOverview
+			if o.FindingState != "insufficient_evidence" || len(o.Findings) != 0 || o.MemoryPressure != "unknown" || o.ProcessorBottleneck != "unknown" {
+				t.Fatalf("partial baseline misrepresented: %+v", o)
+			}
+			zero := map[string]bool{}
+			for _, c := range o.FindingCoverage {
+				if len(c.Targets) != 1 {
+					t.Fatalf("missing per-component coverage: %+v", c)
+				}
+				zero[string(c.ID)] = c.Targets[0].ZeroDelta != nil
+			}
+			if !zero["RUN004"] || zero["RUN002"] || zero["RUN003"] != (release == "0.144.0") {
+				t.Fatalf("lost distinction between zero and absent: %v", zero)
+			}
+		})
 	}
 }

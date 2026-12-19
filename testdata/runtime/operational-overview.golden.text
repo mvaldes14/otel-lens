@@ -13,3 +13,34 @@ Process RSS [instance scope; component unlocalized]
   series#1: 2.43593216e+08 bytes at 2026-01-01T00:00:05.001Z
 Unknown: processor operation, other signals, and resource limits/headroom.
 Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.
+
+Operational findings — issue observed
+RUN004 warning: Receiver refusals [receiver#1; logs/http; series#1]
+  Evidence: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z; +92 log_records [otelcol_receiver_refused_log_records]
+  Independent context, same interval: Receiver accepted logs 1.4 log_records/s [otelcol_receiver_accepted_log_records]
+  Gaps: pipeline_identity_unverified
+  Limit: Refusals are distinct from receiver internal failures and do not establish cause or final delivery.
+  Next: Check this receiver's errors and limits, upstream retry behavior, and downstream backpressure in this interval.
+RUN001 warning: Sustained exporter queue pressure [exporter#1; logs; series#1]
+  Evidence: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z; 4/4 queue_units (minimum 100% occupied; 2 observations; threshold ≥80% across ≥5s) [otelcol_exporter_queue_size, otelcol_exporter_queue_capacity]
+  Gaps: pipeline_identity_unverified
+  Limit: Sampled pressure does not establish continuous saturation, pipeline latency, or cause.
+  Next: Check this exporter's queue drain and downstream responsiveness before changing queue settings.
+RUN002 warning: Exporter enqueue failures [exporter#1; logs; series#1]
+  Evidence: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z; +92 log_records [otelcol_exporter_enqueue_failed_log_records]
+  Independent context, same interval: Exporter queue 4/4 queue_units (100% occupied) at end, +0 percentage points change [otelcol_exporter_queue_size, otelcol_exporter_queue_capacity]
+  Gaps: exporter_sent_context_unavailable, pipeline_identity_unverified
+  Limit: The enqueue delta does not establish cause or final delivery.
+  Next: Check this exporter's enqueue errors, queue admission, and downstream drain in this interval.
+RUN003 warning: Exporter failed send attempts [exporter#1; logs; series#1]
+  Evidence: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z; +7 log_records [otelcol_exporter_send_failed_log_records]
+  Independent context, same interval: Exporter sent logs 0 log_records/s [otelcol_exporter_sent_log_records]
+  Gaps: exporter_queue_context_unavailable, pipeline_identity_unverified
+  Limit: Retries may succeed. Failed attempts do not establish permanent loss or sustained degradation.
+  Next: Check this exporter's error logs, retry outcomes, and downstream connectivity or rejections in this interval.
+Finding coverage (verified profiles only):
+  RUN004 finding
+  RUN001 finding
+  RUN002 finding
+  RUN003 finding
+Unknown: processor-stage bottlenecks and memory pressure. RSS measures instance consumption, not a limit or budget.
