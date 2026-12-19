@@ -1,0 +1,240 @@
+package report
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mvaldes14/otel-lens/internal/metrics"
+)
+
+// InspectOverview is the standalone inspect projection. Diagnose deliberately
+// embeds the original Inspect report, without this additive field or names.
+type InspectOverview struct {
+	Inspect
+	OperationalOverview operationalOverview `json:"operational_overview"`
+}
+
+type operationalOverview struct {
+	Groups             []overviewGroup `json:"groups"`
+	PipelineIdentity   string          `json:"pipeline_identity"`
+	ProcessorOperation string          `json:"processor_operation"`
+	StageLatency       string          `json:"stage_latency"`
+	OtherSignals       string          `json:"other_signals"`
+	ResourceLimits     string          `json:"resource_limits"`
+}
+
+type overviewGroup struct {
+	Kind   metrics.OverviewKind `json:"kind"`
+	Scope  string               `json:"scope"`
+	Role   string               `json:"role,omitempty"`
+	Signal string               `json:"signal,omitempty"`
+	Unit   string               `json:"unit"`
+	Series []overviewSeries     `json:"series"`
+	Gaps   []string             `json:"gaps"`
+}
+
+type overviewSeries struct {
+	Label     string            `json:"series"`
+	Component string            `json:"component,omitempty"`
+	Metrics   []string          `json:"metrics"`
+	State     string            `json:"state"`
+	Rate      *overviewInterval `json:"rate,omitempty"`
+	Instant   *overviewInstant  `json:"instant,omitempty"`
+	Queue     *overviewQueue    `json:"queue,omitempty"`
+	Gaps      []string          `json:"gaps"`
+
+	componentName string // never serialized; populated only on text opt-in
+}
+
+type overviewInterval struct {
+	inspectWindow
+	Value float64 `json:"value"`
+}
+
+type overviewInstant struct {
+	At    time.Time `json:"at"`
+	Value float64   `json:"value"`
+}
+
+type overviewQueue struct {
+	At               time.Time         `json:"at"`
+	Size             float64           `json:"size"`
+	Capacity         float64           `json:"capacity"`
+	OccupancyPercent float64           `json:"occupancy_percent"`
+	Trend            *overviewInterval `json:"occupancy_change_percentage_points"`
+}
+
+func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
+	r := InspectOverview{Inspect: NewInspect(result, cadence, claim)}
+	groups := metrics.ObserveOverview(result, cadence)
+	labels := overviewComponentLabels(groups)
+	o := operationalOverview{
+		Groups:             make([]overviewGroup, 0, len(groups)),
+		PipelineIdentity:   "unverified",
+		ProcessorOperation: "unknown",
+		StageLatency:       "not_measured",
+		OtherSignals:       "unknown",
+		ResourceLimits:     "unknown",
+	}
+	for _, group := range groups {
+		g := overviewGroup{Kind: group.Kind, Signal: group.Signal, Scope: "instance", Gaps: group.Gaps,
+			Series: make([]overviewSeries, 0, len(group.Series))}
+		if group.Signal != "" {
+			g.Scope, g.Role = "component", group.Role
+		}
+		_, g.Unit = overviewDescription(group.Kind)
+		for i, series := range group.Series {
+			s := overviewSeries{Label: fmt.Sprintf("series#%d", i+1), Metrics: []string{series.Metric}, Gaps: series.Gaps}
+			component := series.Identity.Component()
+			s.Component = labels[component]
+			if showComponentNames && s.Component != "" && validOverviewName(component.ID()) {
+				s.componentName = component.ID()
+			}
+			var interval *overviewInterval
+			if n := len(series.Windows); n > 0 {
+				w := series.Windows[n-1]
+				interval = &overviewInterval{inspectWindow{w.From.At, w.Through.At}, w.Value}
+			}
+			switch group.Kind {
+			case metrics.ExporterQueue:
+				s.Metrics = append(s.Metrics, metrics.QueueCapacityFamily)
+				if p := series.Latest; p != nil {
+					s.Queue = &overviewQueue{At: p.At, Size: p.Value, Capacity: p.Capacity, OccupancyPercent: 100 * (p.Value / p.Capacity)}
+					if interval != nil && interval.Through.Equal(p.At) {
+						s.Queue.Trend = interval
+					}
+				}
+			case metrics.ProcessRSS:
+				if p := series.Latest; p != nil {
+					s.Instant = &overviewInstant{At: p.At, Value: p.Value}
+				}
+			default:
+				s.Rate = interval
+			}
+			s.State = "unknown"
+			if s.Rate != nil || s.Instant != nil || s.Queue != nil {
+				s.State = "observed"
+			}
+			g.Series = append(g.Series, s)
+		}
+		o.Groups = append(o.Groups, g)
+	}
+	r.OperationalOverview = o
+	return r
+}
+
+func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.OverviewComponent]string {
+	byRole := make(map[string][]metrics.OverviewComponent)
+	seen := make(map[metrics.OverviewComponent]bool)
+	for _, group := range groups {
+		if group.Signal == "" {
+			continue
+		}
+		for _, s := range group.Series {
+			id := s.Identity.Component()
+			if !seen[id] {
+				seen[id] = true
+				byRole[group.Role] = append(byRole[group.Role], id)
+			}
+		}
+	}
+	labels := make(map[metrics.OverviewComponent]string)
+	for role, ids := range byRole {
+		slices.SortFunc(ids, metrics.OverviewComponent.Compare)
+		for i, id := range ids {
+			labels[id] = fmt.Sprintf("%s#%d", role, i+1)
+		}
+	}
+	return labels
+}
+
+// Deliberately narrower than the Collector ID grammar. No whitelisted syntax
+// can detect sensitive content in an otherwise valid-looking ID.
+var overviewNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(/[A-Za-z0-9][A-Za-z0-9_-]*)?$`)
+
+func validOverviewName(id string) bool { return len(id) <= 128 && overviewNamePattern.MatchString(id) }
+
+func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
+	switch kind {
+	case metrics.ReceiverAccepted:
+		return "Receiver accepted logs", "log_records/s"
+	case metrics.ExporterSent:
+		return "Exporter sent logs", "log_records/s"
+	case metrics.ExporterQueue:
+		return "Exporter queue", "queue_units"
+	case metrics.ProcessCPU:
+		return "Process CPU", "cores"
+	case metrics.ProcessRSS:
+		return "Process RSS", "bytes"
+	default:
+		return "Unknown observation", "unknown"
+	}
+}
+
+func (r InspectOverview) JSON() ([]byte, error) {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+func (r InspectOverview) Text() []byte {
+	var out bytes.Buffer
+	out.Write(r.Inspect.Text())
+	fmt.Fprintln(&out, "\nOperational overview — sampled evidence, not a health assessment")
+	for _, g := range r.OperationalOverview.Groups {
+		title, _ := overviewDescription(g.Kind)
+		scope := "instance scope; component unlocalized"
+		if g.Scope == "component" {
+			scope = fmt.Sprintf("%s signal; %s component scope", g.Signal, g.Role)
+		}
+		fmt.Fprintf(&out, "%s [%s]", title, scope)
+		if len(g.Series) == 0 {
+			fmt.Fprint(&out, ": unknown")
+		}
+		fmt.Fprintln(&out)
+		if len(g.Gaps) > 0 {
+			fmt.Fprintf(&out, "  Gaps: %s\n", strings.Join(g.Gaps, ", "))
+		}
+		for _, s := range g.Series {
+			fmt.Fprint(&out, "  ")
+			if s.Component != "" {
+				fmt.Fprint(&out, s.Component, " ")
+			}
+			if s.componentName != "" {
+				fmt.Fprintf(&out, "(%q) ", s.componentName)
+			}
+			fmt.Fprintf(&out, "%s: ", s.Label)
+			switch {
+			case s.Rate != nil:
+				fmt.Fprintf(&out, "%.6g %s, %s to %s\n", s.Rate.Value, g.Unit, overviewTime(s.Rate.From), overviewTime(s.Rate.Through))
+			case s.Instant != nil:
+				fmt.Fprintf(&out, "%g %s at %s\n", s.Instant.Value, g.Unit, overviewTime(s.Instant.At))
+			case s.Queue != nil:
+				q := s.Queue
+				fmt.Fprintf(&out, "%g/%g %s (%.6g%% occupied) at %s\n", q.Size, q.Capacity, g.Unit, q.OccupancyPercent, overviewTime(q.At))
+				if q.Trend != nil {
+					fmt.Fprintf(&out, "    Occupancy change: %+.6g percentage points, %s to %s\n", q.Trend.Value, overviewTime(q.Trend.From), overviewTime(q.Trend.Through))
+				} else {
+					fmt.Fprintln(&out, "    Occupancy change: unknown")
+				}
+			default:
+				fmt.Fprintln(&out, "unknown")
+			}
+			if len(s.Gaps) > 0 {
+				fmt.Fprintf(&out, "    Gaps: %s\n", strings.Join(s.Gaps, ", "))
+			}
+		}
+	}
+	fmt.Fprintln(&out, "Unknown: processor operation, other signals, and resource limits/headroom.")
+	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.")
+	return out.Bytes()
+}
+
+func overviewTime(t time.Time) string { return t.Format(time.RFC3339Nano) }

@@ -46,7 +46,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	failOn := flags.String("fail-on", "", "optional finding severity gate: info, warning, or critical")
 	var configPath, endpoint, collectorVersion *string
 	var duration, interval, timeout *time.Duration
-	if command != "inspect" {
+	var showComponentNames bool
+	if command == "inspect" {
+		flags.BoolVar(&showComponentNames, "show-component-names", false, "show validated component IDs in text only; review before sharing")
+	} else {
 		configPath = flags.String("config", "", "local Collector YAML file")
 	}
 	if command != "audit" {
@@ -67,6 +70,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() != 0 || (*format != "text" && *format != "json") || !validSeverity(*failOn) {
 		return fail(stderr, "invalid arguments (use --help)")
 	}
+	if *format == "json" {
+		var namesFlagSet bool
+		flags.Visit(func(f *flag.Flag) { namesFlagSet = namesFlagSet || f.Name == "show-component-names" })
+		if namesFlagSet {
+			return fail(stderr, "--show-component-names requires text format")
+		}
+	}
 	if configPath != nil && strings.TrimSpace(*configPath) == "" {
 		return fail(stderr, "--config is required")
 	}
@@ -86,7 +96,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return audit(*configPath, *format, *failOn, stdout, stderr)
 	case "inspect":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
-		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
+		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, showComponentNames, stdout, stderr)
 	case "diagnose":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
 		return diagnose(*configPath, *endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
@@ -95,7 +105,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, stdout, stderr io.Writer) int {
+func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, showComponentNames bool, stdout, stderr io.Writer) int {
 	result, err := metrics.Collect(context.Background(), endpoint, opts)
 	if err != nil {
 		switch err {
@@ -105,7 +115,7 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 			return fail(stderr, "cannot collect metrics")
 		}
 	}
-	r := report.NewInspect(result, opts.Interval, claim)
+	r := report.NewInspectOverview(result, opts.Interval, claim, showComponentNames)
 	var data []byte
 	if format == "json" {
 		data, err = r.JSON()

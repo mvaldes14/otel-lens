@@ -34,3 +34,16 @@ Names below are prefixed with `otelcol_`. For the three counter rows, append `_t
 | RUN004 | `receiver_refused_log_records` / counter | Log records that could not be pushed into the pipeline; `(receiver, transport)` evidence. `receiver_failed_log_records` is a different family. | Present at zero in healthy snapshots on both. `33 → 125` in the failed samples on both. |
 
 0.144.0 includes `otel_scope_*` labels on these rule families; they are absent from the matching 0.166.0 series. No pipeline label appears. The setup has a known synthetic pipeline, but `inspect` must not infer pipeline identity from the endpoint or signal. The HTTP client/server duration histograms describe specific operations; the queue batch/enqueue histograms measure size, not latency. This kit does not validate direct stage or end-to-end latency, prove loss, or cover reset intervals, multiple exporters with ambiguous identity, other signals, or unsupported versions. None of those cases should be assumed to pass or be zero.
+
+## Operational overview (DO-973)
+
+The following profiles and queue gauges above are exercised by `TestOverviewPinnedFixtures` for both phases/releases. Names below omit the `otelcol_` prefix. Observed metadata narrows compatibility; it is not attestation. Interpretation also requires the pinned aliases, exact HELP, declared type, valid samples, and compatible identity. No new fixture collection is required.
+
+| Observation | `0.144.0` | `0.166.0` | Interpretation |
+|---|---|---|---|
+| Receiver accepted logs | `receiver_accepted_log_records_total` | `receiver_accepted_log_records` | `counter`; OTLP receiver and HTTP transport. Healthy `40 → 139`, failure `145 → 152` on each release. |
+| Exporter sent logs | `exporter_sent_log_records_total` | `exporter_sent_log_records` | `counter`; OTLP/HTTP exporter. Healthy `40 → 139`, failure `139 → 139` (observed zero rate). Keep destination labels private and separate across series. |
+| Process CPU | `process_cpu_seconds_total` | `process_cpu_seconds` | `counter`; CPU seconds / elapsed seconds gives cores used, not quota utilization. |
+| Process RSS | `process_memory_rss_bytes` | `process_memory_rss` | `gauge`; resident memory in bytes at the capture time. No memory budget. |
+
+Process uptime (`process_uptime_seconds_total` / `process_uptime`) can corroborate a restart when it decreases, but is not shown as an overview metric. Synthetic tests exercise continuity, restart, changed capacity and identity, partial scrapes, and unsupported/conflicting evidence. The legacy Python verifier remains focused on fixture provenance and RUN001–RUN004 inputs.

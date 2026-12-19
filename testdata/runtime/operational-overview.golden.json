@@ -1,0 +1,129 @@
+{
+  "groups": [
+    {
+      "kind": "receiver_accepted",
+      "scope": "component",
+      "role": "receiver",
+      "signal": "logs",
+      "unit": "log_records/s",
+      "series": [
+        {
+          "series": "series#1",
+          "component": "receiver#1",
+          "metrics": [
+            "otelcol_receiver_accepted_log_records"
+          ],
+          "state": "observed",
+          "rate": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 1.4
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "exporter_sent",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "logs",
+      "unit": "log_records/s",
+      "series": [
+        {
+          "series": "series#1",
+          "component": "exporter#1",
+          "metrics": [
+            "otelcol_exporter_sent_log_records"
+          ],
+          "state": "observed",
+          "rate": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 0
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "exporter_queue",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "logs",
+      "unit": "queue_units",
+      "series": [
+        {
+          "series": "series#1",
+          "component": "exporter#1",
+          "metrics": [
+            "otelcol_exporter_queue_size",
+            "otelcol_exporter_queue_capacity"
+          ],
+          "state": "observed",
+          "queue": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "size": 4,
+            "capacity": 4,
+            "occupancy_percent": 100,
+            "occupancy_change_percentage_points": {
+              "from": "2026-01-01T00:00:00.001Z",
+              "through": "2026-01-01T00:00:05.001Z",
+              "value": 0
+            }
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_cpu",
+      "scope": "instance",
+      "unit": "cores",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_cpu_seconds"
+          ],
+          "state": "observed",
+          "rate": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 0.012
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_rss",
+      "scope": "instance",
+      "unit": "bytes",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_memory_rss"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "value": 243593216
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    }
+  ],
+  "pipeline_identity": "unverified",
+  "processor_operation": "unknown",
+  "stage_latency": "not_measured",
+  "other_signals": "unknown",
+  "resource_limits": "unknown"
+}
