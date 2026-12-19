@@ -20,6 +20,9 @@ const (
 	ExporterQueue    OverviewKind = "exporter_queue"
 	ProcessCPU       OverviewKind = "process_cpu"
 	ProcessRSS       OverviewKind = "process_rss"
+	ProcessHeap      OverviewKind = "process_heap_alloc"
+	ProcessAllocRate OverviewKind = "process_heap_allocation_rate"
+	ProcessUptime    OverviewKind = "process_uptime"
 )
 
 // OverviewIdentity is an opaque, comparable series key scoped to this endpoint.
@@ -73,10 +76,46 @@ type OverviewPoint struct {
 }
 
 // OverviewWindow retains both valid adjacent observations. Value is a rate
-// for counters, or a signed occupancy change in percentage points for queues.
+// for counters, signed bytes for RSS, or percentage-point change for queues.
 type OverviewWindow struct {
 	From, Through OverviewPoint
 	Value         float64
+}
+
+// CPUConsumption summarizes the most recent contiguous run of valid rate
+// intervals. Peak is an interval average, not an instantaneous maximum.
+func (s OverviewSeries) CPUConsumption() (average, peak *OverviewWindow) {
+	windows := s.latestContinuousWindows()
+	if len(windows) == 0 {
+		return nil, nil
+	}
+	first, last := windows[0].From, windows[len(windows)-1].Through
+	high := windows[0]
+	for _, w := range windows[1:] {
+		if w.Value > high.Value {
+			high = w
+		}
+	}
+	return &OverviewWindow{From: first, Through: last, Value: (last.Value - first.Value) / last.At.Sub(first.At).Seconds()}, &high
+}
+
+// RSSGrowth is a signed net change in resident bytes, not an allocation
+// rate. Its run must end at the reported RSS point.
+func (s OverviewSeries) RSSGrowth() *OverviewWindow {
+	windows := s.latestContinuousWindows()
+	if len(windows) == 0 || s.Latest == nil || !windows[len(windows)-1].Through.At.Equal(s.Latest.At) {
+		return nil
+	}
+	first, last := windows[0].From, windows[len(windows)-1].Through
+	return &OverviewWindow{From: first, Through: last, Value: last.Value - first.Value}
+}
+
+func (s OverviewSeries) latestContinuousWindows() []OverviewWindow {
+	i := max(0, len(s.Windows)-1)
+	for i > 0 && s.Windows[i-1].Through.At.Equal(s.Windows[i].From.At) {
+		i--
+	}
+	return s.Windows[i:]
 }
 
 // Keep type, HELP and unit evidence together. Prometheus text 0.0.4 has no
@@ -104,6 +143,11 @@ var overviewProfiles = [...]overviewProfile{
 		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER}},
 	{ProcessRSS, "instance", overviewFamily{[]string{"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes"},
 		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessHeap, "instance", overviewFamily{[]string{"otelcol_process_runtime_heap_alloc", "otelcol_process_runtime_heap_alloc_bytes"},
+		"Bytes of allocated heap objects (see 'go doc runtime.MemStats.HeapAlloc') [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessAllocRate, "instance", overviewFamily{[]string{"otelcol_process_runtime_total_alloc", "otelcol_process_runtime_total_alloc_total", "otelcol_process_runtime_total_alloc_bytes", "otelcol_process_runtime_total_alloc_bytes_total"},
+		"Cumulative bytes allocated for heap objects (see 'go doc runtime.MemStats.TotalAlloc') [Alpha]", dto.MetricType_COUNTER}},
+	{ProcessUptime, "instance", overviewUptime},
 }
 
 var overviewQueueCapacity = overviewProfile{
@@ -441,7 +485,7 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 			t.valid++
 			t.last = frame.Slot
 			t.Latest = &OverviewPoint{At: frame.CapturedAt.UTC(), Value: reading.value, Capacity: reading.capacity}
-			if p.kind == ProcessRSS || pairGap != "" {
+			if p.instantOnly() || pairGap != "" {
 				continue
 			}
 			if prior, ok := previous[id]; ok && prior.gap == "" {
@@ -455,11 +499,11 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 		if t.valid < len(frames) {
 			t.gaps["incomplete_series_observations"] = true
 		}
-		if p.kind != ProcessRSS && (len(t.Windows) == 0 || (p.kind == ExporterQueue && !t.lastPair.Equal(t.last))) {
+		if !p.instantOnly() && (len(t.Windows) == 0 || ((p.kind == ExporterQueue || p.kind == ProcessRSS) && !t.lastPair.Equal(t.last))) {
 			t.gaps["insufficient_interval"] = true
 		}
 		lastEvidence := t.last
-		if p.valueType == dto.MetricType_COUNTER {
+		if p.valueType == dto.MetricType_COUNTER && !p.instantOnly() {
 			lastEvidence = t.lastPair
 		}
 		if !lastEvidence.IsZero() && lastSlot.After(lastEvidence) {
@@ -474,6 +518,8 @@ func observeOverviewGroup(p overviewProfile, frames []overviewFrame, cadence tim
 	group.Gaps = overviewGapCodes(gaps)
 	return group
 }
+
+func (p overviewProfile) instantOnly() bool { return p.kind == ProcessHeap || p.kind == ProcessUptime }
 
 func overviewPairGap(prev, current overviewFrame, cadence time.Duration) string {
 	switch {
@@ -497,6 +543,8 @@ func (t *overviewTrack) compare(kind OverviewKind, from time.Time, current overv
 			return
 		}
 		value = 100 * ((after.value - before.value) / after.capacity)
+	case kind == ProcessRSS:
+		value = after.value - before.value
 	case after.value < before.value:
 		t.gaps["counter_reset"] = true
 		return

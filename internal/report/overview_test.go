@@ -99,6 +99,23 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	}
 }
 
+func TestOverviewHumanReadableUnits(t *testing.T) {
+	for _, tc := range []struct {
+		value float64
+		unit  string
+		want  string
+	}{
+		{0, "bytes", "0 B"}, {-2048, "bytes", "-2 KiB"}, {3 * 1024 * 1024, "bytes/s", "3 MiB/s"},
+		{0.0385, "cores", "38.5 mCPU"}, {1.5, "cores", "1.5 cores"}, {0, "cores", "0 cores"},
+		{5.2, "seconds", "5.2 s"}, {93, "seconds", "1m33s"}, {90000, "seconds", "1d 1h0m0s"},
+		{42, "log_records/s", "42 log records/s"},
+	} {
+		if got := formatOverviewValue(tc.value, tc.unit); got != tc.want {
+			t.Errorf("%g %s: got %q, want %q", tc.value, tc.unit, got, tc.want)
+		}
+	}
+}
+
 func TestInspectOverviewOptInNameSafety(t *testing.T) {
 	for _, name := range []string{
 		"otlphttp/Safe-name_01", "otlphttp/private.example.com", "otlphttp/https://token@private",
@@ -149,7 +166,7 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	delete(result.Samples[1].Families, "otelcol_exporter_sent_log_records")
 	r := NewInspectOverview(result, 5*time.Second, "", false)
 	text := string(r.Text())
-	for _, want := range []string{"4/8 queue_units (50% occupied)", "Occupancy change: unknown", "queue_capacity_changed", "missing_metric_family", "insufficient_interval"} {
+	for _, want := range []string{"4/8 queue units (50% occupied)", "Occupancy change: unknown", "queue_capacity_changed", "missing_metric_family", "insufficient_interval"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -172,7 +189,7 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 		t.Fatal("overview missing or leaked metadata")
 	}
 	for _, want := range []string{
-		"1.4 log_records/s", "source_continuity_unverified", "assume one unchanged source",
+		"1.4 log records/s", "source_continuity_unverified", "assume one unchanged source",
 		"Request, batch, and wire size: not measured", "Processing duration: not measured",
 	} {
 		if !strings.Contains(overviewText, want) {

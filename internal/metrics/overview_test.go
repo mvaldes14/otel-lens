@@ -100,7 +100,7 @@ func TestOverviewPinnedFixtures(t *testing.T) {
 					}
 					switch tc.kind {
 					case ProcessRSS:
-						if len(s.Windows) != 0 || s.Latest == nil || s.Latest.Value != rss || s.Latest.At != second.CapturedAt.UTC() {
+						if len(s.Windows) != 1 || s.Latest == nil || s.Latest.Value != rss || s.Latest.At != second.CapturedAt.UTC() {
 							t.Fatalf("expected instantaneous %g bytes: %+v", rss, s.Latest)
 						}
 					case ExporterQueue:
@@ -201,7 +201,7 @@ func TestOverviewAcceptsEditorialHelpChanges(t *testing.T) {
 	second[rssFamily].Help = proto.String("Total physical memory (resident set size) [Beta]")
 	for _, g := range ObserveOverview(r, overviewCadence) {
 		s := oneOverviewSeries(t, g)
-		if len(g.Gaps) != 0 || len(s.Gaps) != 0 || s.Latest == nil || (g.Kind != ProcessRSS && len(s.Windows) != 1) {
+		if len(g.Gaps) != 0 || len(s.Gaps) != 0 || s.Latest == nil || (g.Kind != ProcessUptime && g.Kind != ProcessHeap && len(s.Windows) != 1) {
 			t.Errorf("%s: editorial HELP change suppressed an observation: %+v / %+v", g.Kind, g.Gaps, s)
 		}
 	}

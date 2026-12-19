@@ -95,6 +95,16 @@
             "through": "2026-01-01T00:00:05.001Z",
             "value": 0.012
           },
+          "average": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 0.012
+          },
+          "peak_sampled": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 0.012
+          },
           "gaps": []
         }
       ],
@@ -114,6 +124,72 @@
           "instant": {
             "at": "2026-01-01T00:00:05.001Z",
             "value": 243593216
+          },
+          "growth": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 28672
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_heap_alloc",
+      "scope": "instance",
+      "unit": "bytes",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_runtime_heap_alloc_bytes"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "value": 51467296
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_heap_allocation_rate",
+      "scope": "instance",
+      "unit": "bytes/s",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_runtime_total_alloc_bytes"
+          ],
+          "state": "observed",
+          "rate": {
+            "from": "2026-01-01T00:00:00.001Z",
+            "through": "2026-01-01T00:00:05.001Z",
+            "value": 1063793.6
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_uptime",
+      "scope": "instance",
+      "unit": "seconds",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_uptime"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:05.001Z",
+            "value": 14.393462427
           },
           "gaps": []
         }
