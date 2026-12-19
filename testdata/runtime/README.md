@@ -37,7 +37,7 @@ Names below are prefixed with `otelcol_`. For the three counter rows, append `_t
 
 ## Operational overview (DO-973)
 
-The following observed families and the queue gauges above are exercised by `TestOverviewPinnedFixtures` for both phases/releases. Names below omit the `otelcol_` prefix. The overview matches vetted names, exact HELP, declared type, units and identity independently of any distribution or version. Adding `_total` to a counter and adding a unit suffix to an eligible family are independent reader choices. Alias collisions block that measurement; a change in alias or full label set between scrapes is not joined. No new fixture collection is required.
+The following observed families and the queue gauges above are exercised by `TestOverviewPinnedFixtures` for both phases/releases. Names below omit the `otelcol_` prefix. The overview matches vetted names, compatible HELP, declared type, units and identity independently of any distribution or version. Regression tests cover editorial HELP variation and reject descriptions that change the meaning or unit. Adding `_total` to a counter and adding a unit suffix to an eligible family are independent reader choices. Alias collisions block that measurement; a change in alias or full label set between scrapes is not joined. No new fixture collection is required.
 
 | Observation | `0.144.0` | `0.166.0` | Interpretation |
 |---|---|---|---|
@@ -51,3 +51,16 @@ The upstream [receiver helper](https://github.com/open-telemetry/opentelemetry-c
 The fixtures also carry HTTP body sizes/durations and exporter size histograms. Do not use HTTP body metrics as log bytes, or treat exporter size families as aliases based on similar names: for example, `0.144.0`'s `exporter_queue_batch_send_size_bytes` was [recorded before queue offer](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/exporter/exporterhelper/internal/queue/obs_queue.go) despite its name and HELP. `0.166.0`'s `exporter_enqueue_size_bytes` measures [request `BytesSize()` before queue offer](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/exporter/exporterhelper/internal/queue/obs_queue.go), not successful enqueue or bytes on the wire. Those fixture size series lack signal identity; no size or duration histogram is projected by this overview. A histogram mapping needs independently verified labels, boundaries, and interval validation, including rejection of incomplete or duplicate constituents.
 
 Synthetic tests exercise cross-release suffixes, absent and untrusted metadata, resets, changed capacity and identity, partial scrapes, and conflicting evidence. The legacy Python verifier remains focused on fixture provenance and RUN001–RUN004 inputs.
+
+### Live compatibility checks and remaining gaps
+
+A read-only five-workload check on 2026-12-19 (two Contrib, three SigNoz) produced accepted/sent log rates and logs queue readings on all five using both naming variants. CPU and RSS were reported on four. These observations are not blanket distribution support or a health test. Existing fixture snapshots were not changed.
+
+| Family observed in the live check | Why the overview does not report it |
+|---|---|
+| `otelcol_processor_incoming_items[_total]` / `otelcol_processor_outgoing_items[_total]` | Component and signal labels observed on all five, but no processor-flow projection. These are item counts, not time, bytes, or a drop calculation. |
+| `otelcol_processor_batch_batch_send_size` | Histogram observed on all five with processor identity but without an explicit signal label. Batch item counts are not per-log bytes. |
+| `otelcol_receiver_accepted_metric_points[_total]`, `otelcol_receiver_accepted_spans[_total]`, `otelcol_exporter_sent_metric_points[_total]`, `otelcol_exporter_sent_spans[_total]` | Observed on some targets, but non-log throughput is outside this overview. |
+| `otelcol_process_cpu_seconds` and `otelcol_process_memory_rss` on the SigNoz node agent | Present, but extra labels do not match the current instance mapping. Alias or release is not the blocker; verify the extra dimensions before using these series as instance totals. |
+
+No known direct processor duration or exporter/HTTP byte-size family from the inventory shortlist was found in the supplemental single scrapes. That is not evidence that every such metric is absent, disabled, or zero. No elapsed processing time, log size, or wire bytes were reported.

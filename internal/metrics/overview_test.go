@@ -137,7 +137,10 @@ func TestOverviewCounterBreaks(t *testing.T) {
 		{"invalid receiver ID", "unsupported_or_unattributed_series", func(s *Sample) {
 			changeOverviewLabel(s.Families[acceptedFamily].Metric[0], "receiver", "otlp/response\nbody")
 		}},
-		{"wrong help", "incompatible_metric_type_or_semantics", func(s *Sample) { s.Families[acceptedFamily].Help = proto.String("unchecked help") }},
+		{"wrong help", "incompatible_metric_type_or_semantics", func(s *Sample) {
+			s.Families[acceptedFamily].Help = proto.String("Number of log records that could not be pushed into the pipeline. [Beta]")
+		}},
+		{"missing help", "incompatible_metric_type_or_semantics", func(s *Sample) { s.Families[acceptedFamily].Help = nil }},
 		{"wrong type", "incompatible_metric_type_or_semantics", func(s *Sample) { s.Families[acceptedFamily].Type = dto.MetricType_GAUGE.Enum() }},
 		{"no declared type", "incompatible_metric_type_or_semantics", func(s *Sample) { s.Families[acceptedFamily].Type = nil }},
 		{"unexpected unit", "incompatible_metric_type_or_semantics", func(s *Sample) { s.Families[acceptedFamily].Unit = proto.String("bytes") }},
@@ -180,6 +183,52 @@ func TestOverviewCounterBreaks(t *testing.T) {
 				}
 			}
 			t.Fatal("did not recover on valid adjacent samples")
+		})
+	}
+}
+
+func TestOverviewAcceptsEditorialHelpChanges(t *testing.T) {
+	r := fixturePair(t)
+	for _, s := range r.Samples {
+		s.Families["target_info"].Help = proto.String("Target  metadata.")
+	}
+	second := r.Samples[1].Families
+	second[acceptedFamily].Help = proto.String(" Number of log records successfully  pushed into the pipeline [Stable]. ")
+	second[sentFamily].Help = proto.String("Number of log records successfully sent to destination.")
+	second[QueueSizeFamily].Help = proto.String("Current size of the retry queue (in batches) [Development]")
+	second[QueueCapacityFamily].Help = proto.String("Fixed capacity of the retry queue (in batches).")
+	second[cpuFamily].Help = proto.String("TOTAL CPU user and system time in seconds.")
+	second[rssFamily].Help = proto.String("Total physical memory (resident set size) [Beta]")
+	for _, g := range ObserveOverview(r, overviewCadence) {
+		s := oneOverviewSeries(t, g)
+		if len(g.Gaps) != 0 || len(s.Gaps) != 0 || s.Latest == nil || (g.Kind != ProcessRSS && len(s.Windows) != 1) {
+			t.Errorf("%s: editorial HELP change suppressed an observation: %+v / %+v", g.Kind, g.Gaps, s)
+		}
+	}
+}
+
+func TestOverviewRejectsSemanticHelpChanges(t *testing.T) {
+	for _, tc := range []struct{ family, help string }{
+		{sentFamily, "Number of log records unsuccessfully sent to destination. [Stable]"},
+		{cpuFamily, "Total CPU user and system time in milliseconds. [Stable]"},
+		{rssFamily, "Total virtual memory (virtual memory size). [Beta]"},
+		{QueueSizeFamily, "Maximum size of the retry queue (in batches)."},
+	} {
+		t.Run(tc.family, func(t *testing.T) {
+			for _, p := range overviewProfiles {
+				if !slices.Contains(p.names, tc.family) {
+					continue
+				}
+				r := fixturePair(t)
+				r.Samples[1].Families[tc.family].Help = proto.String(tc.help)
+				g := overviewGroupOf(t, r, p.kind)
+				s := oneOverviewSeries(t, g)
+				if !slices.Contains(g.Gaps, "incompatible_metric_type_or_semantics") || len(s.Windows) != 0 || s.Latest == nil || !s.Latest.At.Equal(r.Samples[0].CapturedAt) {
+					t.Fatalf("semantic HELP change went undetected: %+v / %+v", g.Gaps, s)
+				}
+				return
+			}
+			t.Fatal("no mapping for test family")
 		})
 	}
 }

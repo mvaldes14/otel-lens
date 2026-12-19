@@ -80,8 +80,8 @@ type OverviewWindow struct {
 }
 
 // Keep type, HELP and unit evidence together. Prometheus text 0.0.4 has no
-// separate unit declaration: units come from the pinned upstream instrument
-// metadata and exact HELP, with only these known exposition spellings.
+// separate unit declaration: units come from verified instrument metadata
+// and compatible HELP, with only these known exposition spellings.
 type overviewFamily struct {
 	names     []string
 	help      string
@@ -115,6 +115,29 @@ var overviewUptime = overviewFamily{
 	"Uptime of the process [Alpha]", dto.MetricType_COUNTER,
 }
 
+// Ignore editorial changes to HELP, not changes to what is measured. Keep
+// unrecognized descriptions (including missing HELP) out of known mappings.
+func normalizedOverviewHelp(help string) string {
+	help = strings.ToLower(strings.Join(strings.Fields(help), " "))
+	help = strings.TrimSuffix(help, ".")
+	for _, stability := range []string{" [development]", " [alpha]", " [beta]", " [stable]", " [deprecated]"} {
+		if body, ok := strings.CutSuffix(help, stability); ok {
+			help = body
+			break
+		}
+	}
+	return strings.TrimSuffix(help, ".")
+}
+
+func (p overviewFamily) matchesHelp(help string) bool {
+	got := normalizedOverviewHelp(help)
+	want := normalizedOverviewHelp(p.help)
+	if want == "number of log record successfully sent to destination" {
+		return got == want || got == "number of log records successfully sent to destination"
+	}
+	return got == want
+}
+
 func (p overviewFamily) resolve(families map[string]*dto.MetricFamily) (*dto.MetricFamily, string) {
 	var chosen *dto.MetricFamily
 	var spelling string
@@ -129,7 +152,7 @@ func (p overviewFamily) resolve(families map[string]*dto.MetricFamily) (*dto.Met
 	switch {
 	case len(chosen.GetMetric()) == 0:
 		return nil, "missing_metric_family"
-	case chosen.GetName() != spelling || chosen.Type == nil || chosen.GetType() != p.valueType || chosen.GetHelp() != p.help || chosen.GetUnit() != "":
+	case chosen.GetName() != spelling || chosen.Type == nil || chosen.GetType() != p.valueType || !p.matchesHelp(chosen.GetHelp()) || chosen.GetUnit() != "":
 		return nil, "incompatible_metric_type_or_semantics"
 	default:
 		return chosen, ""
@@ -154,7 +177,7 @@ func readOverviewFrame(s Sample) overviewFrame {
 	// Only a compatible singleton identity or uptime drop can corroborate
 	// source changes. Source metadata is never used to enable a metric.
 	targetFamily := s.Families["target_info"]
-	if target, gap := readQueueTarget(targetFamily); gap == "" && targetFamily.GetHelp() == "Target metadata" && targetFamily.GetUnit() == "" {
+	if target, gap := readQueueTarget(targetFamily); gap == "" && normalizedOverviewHelp(targetFamily.GetHelp()) == "target metadata" && targetFamily.GetUnit() == "" {
 		if _, ok := labelIdentity(targetFamily.Metric[0].GetLabel()); ok {
 			f.instance = target.instance
 		}
