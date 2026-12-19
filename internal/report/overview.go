@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/mvaldes14/otel-lens/internal/metrics"
-	"github.com/mvaldes14/otel-lens/internal/rules"
 )
 
 // InspectOverview is the standalone inspect projection. Diagnose deliberately
@@ -21,17 +20,20 @@ type InspectOverview struct {
 }
 
 type operationalOverview struct {
-	Groups              []overviewGroup       `json:"groups"`
-	PipelineIdentity    string                `json:"pipeline_identity"`
-	ProcessorOperation  string                `json:"processor_operation"`
-	StageLatency        string                `json:"stage_latency"`
-	OtherSignals        string                `json:"other_signals"`
-	ResourceLimits      string                `json:"resource_limits"`
-	FindingState        string                `json:"finding_state"`
-	Findings            []operationalFinding  `json:"findings"`
-	FindingCoverage     []operationalCoverage `json:"finding_coverage"`
-	ProcessorBottleneck string                `json:"processor_bottleneck"`
-	MemoryPressure      string                `json:"memory_pressure"`
+	Groups             []overviewGroup  `json:"groups"`
+	PipelineIdentity   string           `json:"pipeline_identity"`
+	ProcessorOperation string           `json:"processor_operation"`
+	StageLatency       string           `json:"stage_latency"`
+	OtherSignals       string           `json:"other_signals"`
+	ResourceLimits     string           `json:"resource_limits"`
+	MeasurementGaps    []measurementGap `json:"measurement_gaps"`
+}
+
+type measurementGap struct {
+	Measurement string `json:"measurement"`
+	State       string `json:"state"`
+	Next        string `json:"next"`
+	title       string
 }
 
 type overviewGroup struct {
@@ -78,22 +80,24 @@ type overviewQueue struct {
 func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
 	r := InspectOverview{Inspect: NewInspect(result, cadence, claim)}
 	groups := metrics.ObserveOverview(result, cadence)
-	evidence := metrics.ObserveFindingEvidence(result, cadence)
-	labels := overviewComponentLabels(groups, evidence)
+	labels := overviewComponentLabels(groups)
 	o := operationalOverview{
-		Groups:              make([]overviewGroup, 0, len(groups)),
-		PipelineIdentity:    "unverified",
-		ProcessorOperation:  "unknown",
-		StageLatency:        "not_measured",
-		OtherSignals:        "unknown",
-		ResourceLimits:      "unknown",
-		FindingState:        "insufficient_evidence",
-		ProcessorBottleneck: "unknown",
-		MemoryPressure:      "unknown",
-	}
-	o.Findings, o.FindingCoverage = projectOperationalChecks(rules.EvaluateOperational(evidence), labels, showComponentNames)
-	if len(o.Findings) > 0 {
-		o.FindingState = "issue_observed"
+		Groups:             make([]overviewGroup, 0, len(groups)),
+		PipelineIdentity:   "unverified",
+		ProcessorOperation: "unknown",
+		StageLatency:       "not_measured",
+		OtherSignals:       "unknown",
+		ResourceLimits:     "unknown",
+		MeasurementGaps: []measurementGap{
+			{
+				Measurement: "request_batch_and_wire_size", State: "not_measured", title: "Request, batch, and wire size",
+				Next: "Verify a size histogram or counter at the specific request, queue, batch, or wire boundary; HTTP body size is not log payload size.",
+			},
+			{
+				Measurement: "processing_duration", State: "not_measured", title: "Processing duration",
+				Next: "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing.",
+			},
+		},
 	}
 	for _, group := range groups {
 		g := overviewGroup{Kind: group.Kind, Signal: group.Signal, Scope: "instance", Gaps: group.Gaps,
@@ -142,32 +146,26 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 	return r
 }
 
-func overviewComponentLabels(batches ...[]metrics.OverviewGroup) map[metrics.OverviewComponent]string {
-	labels := make(map[metrics.OverviewComponent]string)
-	counts := make(map[string]int)
-	// Keep M4.1 ordinals for existing observations. Append components first
-	// observed through finding evidence; never use these labels as join keys.
-	for _, groups := range batches {
-		byRole := make(map[string][]metrics.OverviewComponent)
-		seen := make(map[metrics.OverviewComponent]bool)
-		for _, group := range groups {
-			if group.Signal == "" {
-				continue
-			}
-			for _, s := range group.Series {
-				id := s.Identity.Component()
-				if labels[id] == "" && !seen[id] {
-					seen[id] = true
-					byRole[group.Role] = append(byRole[group.Role], id)
-				}
+func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.OverviewComponent]string {
+	byRole := make(map[string][]metrics.OverviewComponent)
+	seen := make(map[metrics.OverviewComponent]bool)
+	for _, group := range groups {
+		if group.Signal == "" {
+			continue
+		}
+		for _, s := range group.Series {
+			id := s.Identity.Component()
+			if !seen[id] {
+				seen[id] = true
+				byRole[group.Role] = append(byRole[group.Role], id)
 			}
 		}
-		for role, ids := range byRole {
-			slices.SortFunc(ids, metrics.OverviewComponent.Compare)
-			for _, id := range ids {
-				counts[role]++
-				labels[id] = fmt.Sprintf("%s#%d", role, counts[role])
-			}
+	}
+	labels := make(map[metrics.OverviewComponent]string)
+	for role, ids := range byRole {
+		slices.SortFunc(ids, metrics.OverviewComponent.Compare)
+		for i, id := range ids {
+			labels[id] = fmt.Sprintf("%s#%d", role, i+1)
 		}
 	}
 	return labels
@@ -208,7 +206,9 @@ func (r InspectOverview) Text() []byte {
 	var out bytes.Buffer
 	out.Write(r.Inspect.Text())
 	fmt.Fprintln(&out, "\nOperational overview — sampled evidence, not a health assessment")
+	var unverifiedContinuity bool
 	for _, g := range r.OperationalOverview.Groups {
+		unverifiedContinuity = unverifiedContinuity || slices.Contains(g.Gaps, "source_continuity_unverified")
 		title, _ := overviewDescription(g.Kind)
 		scope := "instance scope; component unlocalized"
 		if g.Scope == "component" {
@@ -252,9 +252,14 @@ func (r InspectOverview) Text() []byte {
 			}
 		}
 	}
+	if unverifiedContinuity {
+		fmt.Fprintln(&out, "Without usable instance metadata, intervals assume one unchanged source at the sampled endpoint. For source continuity, sample a single Collector directly rather than a load-balanced endpoint.")
+	}
 	fmt.Fprintln(&out, "Unknown: processor operation, other signals, and resource limits/headroom.")
 	fmt.Fprintln(&out, "Direct stage latency not measured. Pipeline identity unverified; receiver/exporter rates are independent.")
-	r.OperationalOverview.writeFindings(&out)
+	for _, gap := range r.OperationalOverview.MeasurementGaps {
+		fmt.Fprintf(&out, "  %s: %s. %s\n", gap.title, strings.ReplaceAll(gap.State, "_", " "), gap.Next)
+	}
 	return out.Bytes()
 }
 

@@ -148,9 +148,9 @@ func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueF
 	t.lastIndex, t.lastSlot, t.lastCapture = index, f.Slot, f.CapturedAt
 	t.Valid++
 	t.Latest = &QueueObservation{At: at, Size: p.Size, Capacity: p.Capacity}
-	growQueueWindow(&t.validRun, at, p.Size, p.Capacity)
-	if atQueuePressure(p.Size, p.Capacity) {
-		growQueueWindow(&t.highRun, at, p.Size, p.Capacity)
+	growQueueWindow(&t.validRun, at, p)
+	if p.Size/p.Capacity >= float64(QueuePressurePercent)/100 {
+		growQueueWindow(&t.highRun, at, p)
 	} else {
 		t.highRun = QueueWindow{}
 	}
@@ -171,20 +171,16 @@ func (t *queueTrack) observe(index int, interval time.Duration, f metrics.QueueF
 	}
 }
 
-func atQueuePressure(size, capacity float64) bool {
-	return size/capacity >= float64(QueuePressurePercent)/100
-}
-
 func qualifies(w QueueWindow) bool {
 	return w.Observations >= 2 && w.Through.Sub(w.From) >= QueuePressureWindow
 }
 
-func growQueueWindow(w *QueueWindow, at time.Time, size, capacity float64) {
+func growQueueWindow(w *QueueWindow, at time.Time, p metrics.QueuePoint) {
 	if w.Observations == 0 {
-		*w = QueueWindow{From: at, Capacity: capacity, MinSize: size, MaxSize: size}
+		*w = QueueWindow{From: at, Capacity: p.Capacity, MinSize: p.Size, MaxSize: p.Size}
 	}
 	w.Through = at
 	w.Observations++
-	w.MinSize = min(w.MinSize, size)
-	w.MaxSize = max(w.MaxSize, size)
+	w.MinSize = min(w.MinSize, p.Size)
+	w.MaxSize = max(w.MaxSize, p.Size)
 }
