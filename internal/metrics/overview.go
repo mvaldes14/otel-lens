@@ -30,10 +30,17 @@ const (
 	ProcessHeap            OverviewKind = "process_heap_alloc"
 	ProcessAllocRate       OverviewKind = "process_heap_allocation_rate"
 	ProcessUptime          OverviewKind = "process_uptime"
+
+	ExporterMetricsInFlight OverviewKind = "exporter_in_flight_metrics"
+	ExporterTracesInFlight  OverviewKind = "exporter_in_flight_traces"
 )
 
 func (k OverviewKind) IsQueue() bool {
 	return k == ExporterQueue || k == ExporterMetricsQueue || k == ExporterTracesQueue
+}
+
+func (k OverviewKind) IsInFlight() bool {
+	return k == ExporterInFlight || k == ExporterMetricsInFlight || k == ExporterTracesInFlight
 }
 
 // OverviewIdentity is an opaque, comparable series key scoped to this endpoint.
@@ -251,6 +258,8 @@ var overviewProfiles = [...]overviewProfile{
 	{ProcessAllocRate, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_total_alloc", "otelcol_process_runtime_total_alloc_total", "otelcol_process_runtime_total_alloc_bytes", "otelcol_process_runtime_total_alloc_bytes_total"},
 		"Cumulative bytes allocated for heap objects (see 'go doc runtime.MemStats.TotalAlloc') [Alpha]", dto.MetricType_COUNTER}},
 	{ProcessUptime, "instance", "", overviewUptime},
+	inFlightOverview(ExporterMetricsInFlight, "metrics"),
+	inFlightOverview(ExporterTracesInFlight, "traces"),
 }
 
 var overviewUptime = overviewFamily{
@@ -410,14 +419,18 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 			valid = valid && instanceLabels(m)
 		} else {
 			dataType := labelValue(m, "data_type")
-			if p.inFlight() && dataType != p.signal {
+			if p.kind.IsInFlight() && dataType != p.signal {
 				if !queueSignal(dataType) {
 					gaps["unsupported_or_unattributed_series"] = true
 				}
-				continue // only logs in-flight requests are fixture-backed
+				continue
 			}
 			component = labelValue(m, p.role)
 			valid = valid && validOverviewComponent(component)
+			if p.kind == ExporterMetricsInFlight || p.kind == ExporterTracesInFlight {
+				// Reject conflicting component roles on the new signal profiles.
+				valid = valid && labelValue(m, "receiver") == "" && labelValue(m, "processor") == ""
+			}
 			for _, label := range []string{"data_type", "otel_signal"} {
 				if value := labelValue(m, label); value != "" && value != p.signal {
 					valid = false
@@ -619,10 +632,8 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 }
 
 func (p overviewProfile) instantOnly() bool {
-	return p.kind == ProcessHeap || p.kind == ProcessUptime || p.inFlight()
+	return p.kind == ProcessHeap || p.kind == ProcessUptime || p.kind.IsInFlight()
 }
-
-func (p overviewProfile) inFlight() bool { return p.names[0] == ExporterInFlightFamily }
 
 func overviewPairGap(prev, current overviewFrame, cadence time.Duration) string {
 	switch {

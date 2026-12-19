@@ -132,13 +132,20 @@ func writeTerminalExporters(out io.Writer, groups map[metrics.OverviewKind]overv
 	for _, note := range estimated {
 		fmt.Fprintln(out, note)
 	}
-	flight := groups[metrics.ExporterInFlight]
-	fmt.Fprintln(out, "  In flight (separate logs gauge; includes retry backoff):")
-	if len(flight.Series) == 0 {
-		fmt.Fprintf(out, "    %s\n", unavailable)
+	fmt.Fprintln(out, "  In flight (separate gauge; includes retry backoff):")
+	var missing []string
+	for _, kind := range []metrics.OverviewKind{metrics.ExporterInFlight, metrics.ExporterMetricsInFlight, metrics.ExporterTracesInFlight} {
+		g := groups[kind]
+		if len(g.Series) == 0 {
+			missing = append(missing, g.Signal)
+			continue
+		}
+		for _, s := range g.Series {
+			fmt.Fprintf(out, "    %s %s [%s]: %s\n", s.Component, s.Label, g.Signal, terminalInstant(s, g.Unit))
+		}
 	}
-	for _, s := range flight.Series {
-		fmt.Fprintf(out, "    %s %s: %s\n", s.Component, s.Label, terminalInstant(s, flight.Unit))
+	if len(missing) > 0 {
+		fmt.Fprintf(out, "    %s: %s\n", strings.Join(missing, ", "), unavailable)
 	}
 }
 
@@ -259,7 +266,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 	names := make(map[string]string)
 	for _, g := range r.OperationalOverview.Groups {
 		title, _ := overviewDescription(g.Kind)
-		if g.Kind.IsQueue() {
+		if g.Kind.IsQueue() || g.Kind.IsInFlight() {
 			title += " (" + g.Signal + ")"
 		}
 		var groupGaps []string

@@ -1,0 +1,4 @@
+# HELP otelcol_exporter_in_flight_requests Number of export requests currently in-flight (including retry backoff). [Development]
+# TYPE otelcol_exporter_in_flight_requests gauge
+otelcol_exporter_in_flight_requests{data_type="metrics",exporter="otlphttp/fixture"} 0
+otelcol_exporter_in_flight_requests{data_type="traces",exporter="otlphttp/fixture"} 0

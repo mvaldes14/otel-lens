@@ -21,8 +21,9 @@ EXPORTERS
   —                     metrics   —            —             —               —
   —                     traces    —            —             —               —
   ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
-  In flight (separate logs gauge; includes retry backoff):
-    exporter#1 series#1: 1 request
+  In flight (separate gauge; includes retry backoff):
+    exporter#1 series#1 [logs]: 1 request
+    metrics, traces: —
 
 THROUGHPUT
   Signal             Accepted/s   Sent/s
@@ -42,6 +43,6 @@ COVERAGE
   Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
   Source: observed target info (0.166.0); release claim absent.
   Rules: RUN001 finding · RUN002 finding · RUN003 finding · RUN004 finding.
-  No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces).
+  No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
   — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
   Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

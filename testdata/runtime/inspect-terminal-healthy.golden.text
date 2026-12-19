@@ -7,8 +7,8 @@ EXPORTERS
   —                     metrics   —          —             —               —
   —                     traces    —          —             —               —
   ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
-  In flight (separate logs gauge; includes retry backoff):
-    —
+  In flight (separate gauge; includes retry backoff):
+    logs, metrics, traces: —
 
 THROUGHPUT
   Signal             Accepted/s   Sent/s
@@ -29,6 +29,6 @@ COVERAGE
   Source: observed target info (0.144.0); release claim absent.
   Rules: RUN001 pass · RUN002 unknown · RUN003 pass · RUN004 pass.
   RUN002: missing counter family.
-  No compatible series: Exporter in-flight requests (includes retry backoff); Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces).
+  No compatible series: Exporter in-flight requests (logs); Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
   — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
   Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.
