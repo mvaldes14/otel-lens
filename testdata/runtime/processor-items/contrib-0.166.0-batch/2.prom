@@ -1,0 +1,30 @@
+# HELP otelcol_processor_batch_batch_send_size Number of units in the batch [Development]
+# TYPE otelcol_processor_batch_batch_send_size histogram
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="10"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="25"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="50"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="75"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="100"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="250"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="500"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="750"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="1000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="2000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="3000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="4000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="5000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="6000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="7000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="8000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="9000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="10000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="20000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="30000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="50000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="100000"} 6
+otelcol_processor_batch_batch_send_size_bucket{processor="batch/fixture",le="+Inf"} 6
+otelcol_processor_batch_batch_send_size_sum{processor="batch/fixture"} 27
+otelcol_processor_batch_batch_send_size_count{processor="batch/fixture"} 6
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.166.0"} 1

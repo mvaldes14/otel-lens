@@ -17,6 +17,10 @@ THROUGHPUT
   Traces (spans)     —            —
   Rates use independent scrape intervals; accepted and sent are not paired.
 
+PROCESSORS (helper item rates)
+  Incoming and outgoing: — (no compatible helper series).
+  Incoming and outgoing intervals are independent. Unlisted processors are unmeasured.
+
 PROCESS (instance scope)
   CPU                       28 mCPU latest
     Average                 28 mCPU · 5s to 2026-01-01T00:00:05.001Z
@@ -39,4 +43,4 @@ COVERAGE
   RUN003 [traces]: unknown (missing counter family).
   No compatible series: Exporter in-flight requests (logs); Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
   — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
-  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.
+  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

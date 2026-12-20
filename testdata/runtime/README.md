@@ -113,13 +113,34 @@ DO-977's live inventory reported five of these keys and withheld two; the fixtur
 
 Report tests reuse the DO-978 excerpts with controlled CPU/RSS values and capture times, including an unequal scrape interval and an RSS peak before the last sample. The [budget JSON](inspect-process-budgets.golden.json) and [terminal](inspect-process-budgets.golden.text) goldens show separate elapsed-time-weighted CPU average, sampled CPU interval peak, RSS net change and sampled RSS peak, with arithmetic only against the applicable user-supplied process budget. Other tests exercise competing identities, incomplete and stale observations, reset/skip recovery, exact byte bounds, observed zero, redaction, and CLI validation. No process budget is supplied or inferred by any capture. The Python verifier still checks the original pinned fixture evidence, not budget projections.
 
+### Processor helper item rates (DO-983)
+
+The [processor-item excerpts and manifests](processor-items/) promote the logs-only DO-972 probe into regression coverage and verify metrics and traces separately. The tracked captures were collected on 2026-12-20 on both Linux amd64 Collector digests in the table above. Each validated config used the loopback OTLP/HTTP receiver, debug exporter, and detailed telemetry. The **helper** config uses `resource/fixture` for all three signals; the **batch-only** control substitutes `batch/fixture` for all three. Each Collector ran with `--network none` and the same digest-pinned Python worker as `capture.sh` shared its loopback namespace. No ports were published and no live endpoints were contacted. Each capture phase sent one request per signal with multiple items (one metric with several data points, not several metric names), so requests, batches, and items are distinguishable. Manifests record image, CLI version, UTC and elapsed capture times, and items sent in successful local requests. Excerpts preserve HELP, TYPE, complete labels, and actual values; only the generated `service_instance_id` is replaced with `fixture-instance`.
+
+| Helper signal (`otel_signal`) | Counted by helper | Actual values for each direction, both builds |
+|---|---|---|
+| `logs` | Log records (`LogRecordCount`) | 2 → 6 |
+| `metrics` | Data points (`DataPointCount`) | 3 → 9 |
+| `traces` | Spans (`SpanCount`) | 4 → 12 |
+
+Both declare `counter`. `0.144.0` exposes `otelcol_processor_incoming_items_total` / `otelcol_processor_outgoing_items_total` with `otel_scope_*` labels; `0.166.0` omits the `_total` suffix and scope labels in these captures. HELP is exactly “Number of items passed to the processor. [Alpha]” / “Number of items emitted from the processor. [Alpha]”. Upstream [0.144.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/processor/processorhelper/metadata.yaml) and [0.166.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/metadata.yaml) specify monotonic integer sums in `{items}` / `{item}`; neither Prometheus capture encodes a unit suffix. The [helper observer](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/obsreport.go) sets the processor ID and `otel.signal` (Prometheus `otel_signal`) without a pipeline label. The [logs](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/logs.go), [metrics](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/metrics.go), and [traces](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/traces.go) helpers count input around the processing callback and record output before invoking the next consumer. Callback error/skip paths can record zero output; the counters themselves do not identify such paths or their causes. Neither input nor output implies downstream success.
+
+In both batch-only controls, the batch-send-size histogram count went 3 → 6 and its sum 9 → 27, while both processor-helper counters were completely absent. The histogram only corroborates active processing in this control; it is not a substitute for either directional rate. An endpoint without the helper counters cannot identify which processors are non-emitting from their absence. Logs, metrics, and traces are verified; profiles and other signals aren't mapped. No release/distribution eligibility gate applies. The Go tests exercise these real excerpts and synthetic zero, reset, alias/label changes, ambiguity, and scrape/source gaps. The baseline Python verifier still checks the earlier runtime captures, not processor rates.
+
+To replay with the three pinned images already cached locally:
+
+```sh
+output=$(mktemp -d)
+bash testdata/runtime/processor-items/capture.sh "$output/processor-items"
+```
+
 ### Live compatibility checks and remaining gaps
 
 A read-only five-workload check on 2026-12-19 (two Contrib, three SigNoz) produced accepted/sent log rates and logs queue readings on all five using both naming variants. CPU and RSS were reported on four. These observations are not blanket distribution support or a health test. Existing fixture snapshots were not changed.
 
-| Family observed in the live check | Why the overview does not report it |
+| Family observed in the live check | Overview projection or remaining limit |
 |---|---|
-| `otelcol_processor_incoming_items[_total]` / `otelcol_processor_outgoing_items[_total]` | Component and signal labels observed on all five, but no processor-flow projection. These are item counts, not time, bytes, or a drop calculation. |
+| `otelcol_processor_incoming_items[_total]` / `otelcol_processor_outgoing_items[_total]` | Component and signal labels observed on all five; now projected using the isolated helper evidence above, not rerun live. These are item counts, not time, bytes, or a drop calculation. |
 | `otelcol_processor_batch_batch_send_size` | Histogram observed on all five with processor identity but without an explicit signal label. Batch item counts are not per-log bytes. |
 | `otelcol_receiver_accepted_metric_points[_total]`, `otelcol_receiver_accepted_spans[_total]`, `otelcol_exporter_sent_metric_points[_total]`, `otelcol_exporter_sent_spans[_total]` | Observed in the earlier live inventory; now mapped in the overview using the supplemental isolated evidence above. The new report projection was not yet rerun on live endpoints. |
 | `otelcol_process_cpu_seconds` and `otelcol_process_memory_rss` on the SigNoz node agent | Present in live inventory but rejected by the original scalar matcher. DO-978 adds the verified resource-label mapping above; it was not rerun on live endpoints. |

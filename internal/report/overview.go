@@ -36,6 +36,7 @@ type operationalOverview struct {
 	ResourceLimits     string                  `json:"resource_limits"`
 	ProcessBudgets     *overviewProcessBudgets `json:"process_budgets,omitempty"`
 	MeasurementGaps    []measurementGap        `json:"measurement_gaps"`
+	ProcessorItemRates []overviewGroup         `json:"processor_item_rates"`
 }
 
 type measurementGap struct {
@@ -231,6 +232,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		}
 		o.Groups = append(o.Groups, g)
 	}
+	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), showComponentNames)
 	r.OperationalOverview = o
 	return r
 }
