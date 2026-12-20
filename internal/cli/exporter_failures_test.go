@@ -77,7 +77,7 @@ func TestInspectNonLogFailureGates(t *testing.T) {
 				}
 			}
 			if tc.format == "text" {
-				for _, expected := range []string{id + "  Exporter", "[" + tc.signal + "] (exporter scope; rule-local exporter#1 series#1)",
+				for _, expected := range []string{"(" + id + ")", "[" + tc.signal + "]: exporter#1 series#1 (rule-local)",
 					strings.ReplaceAll(unit, "_", " ") + " " + verb} {
 					if !strings.Contains(stdout.String(), expected) {
 						t.Fatalf("missing %q: %s", expected, &stdout)

@@ -7,6 +7,10 @@ Prometheus text 0.0.4 snapshots from two upstream contrib releases on Linux amd6
 | contrib `0.144.0` | `sha256:ab6a64aa05a6730ee9198ababe0bed0222b07afe3f5d77e58ad3ab4af6d13569` | [manifest](snapshots/contrib-0.144.0/manifest.json) |
 | contrib `0.166.0` | `sha256:3a457b435f530121ad979771bc23d11f7ddd2cc7be219d27db0e6c3751750118` | [manifest](snapshots/contrib-0.166.0/manifest.json) |
 
+## Inspect terminal projection (DO-989)
+
+The [default no-findings](inspect-terminal-healthy.golden.text), [partial finding](inspect-terminal-partial.golden.text), and [grouped findings](operational-overview.golden.text) text fixtures use the same pinned snapshots (synthetic gap and counter changes for the partial case). The [80-column verbose](inspect-terminal-healthy-verbose-80.golden.text) and [120-column verbose](inspect-terminal-partial-verbose-120.golden.text) examples show exact measurement windows and scoped coverage detail. Report tests also exercise 42-column and redirected layouts, with separate coverage for observed zero rates, below-threshold growth, and long opt-in names. Existing JSON fixtures are unchanged.
+
 ## Reproduce
 
 Requires Docker with Linux amd64 image execution and Python 3 for the fixture verifier. From the repository root:

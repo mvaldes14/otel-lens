@@ -1,74 +1,81 @@
 OTEL LENS / INSPECT    5s observed · 2 usable samples
 4 findings require attention
 
+FINDINGS
+  Sustained queue pressure [logs]: exporter#1 series#1 (RUN001)
+    100% occupied (4/4 queue units) at 2 observations over 5s (threshold ≥80%
+      for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next check: See exporter investigation 1 below.
+  Exporter enqueue failures [logs]: exporter series#1 (rule-local) (RUN002)
+    92 log records failed to enqueue; 2026-01-01T00:00:00.001Z to
+      2026-01-01T00:00:05.001Z.
+    Next check: See exporter investigation 1 below.
+  Exporter send failures [logs]: exporter series#1 (rule-local) (RUN003)
+    7 log records in failed send attempts; 2026-01-01T00:00:00.001Z to
+      2026-01-01T00:00:05.001Z.
+    Next check: See exporter investigation 1 below.
+  Receiver refusals [logs]: receiver series#1 (rule-local) (RUN004)
+    92 log records refused; 2026-01-01T00:00:00.001Z to
+      2026-01-01T00:00:05.001Z.
+    Next: Check receiver errors and downstream pipeline backpressure before
+      changing receiver limits.
+
+MEASURED OBSERVATIONS
+
 EXPORTER INVESTIGATIONS
-  exporter#1 series#1 [logs] (exporter scope); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    RUN001 sustained queue pressure: 4 / 4 queue units at 2 observations.
-    RUN002: 92 log records failed to enqueue.
-    RUN003: 7 log records in failed send attempts.
-    Next: Check exporter throughput and downstream responsiveness; review exporter logs for enqueue errors and failed send attempts.
+  Exporter investigation 1: exporter#1 series#1 [logs] (exporter scope);
+    2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Sustained queue pressure (RUN001): 4 / 4 queue units at 2 observations.
+    92 log records failed to enqueue (RUN002).
+    7 log records in failed send attempts (RUN003).
+    Next: Check exporter throughput and downstream responsiveness; review
+      exporter logs for enqueue errors and failed send attempts.
   Matched observations do not establish cause or final delivery.
 
-FINDINGS
-  RUN001  exporter#1 series#1 [logs]: sustained queue pressure
-    100% occupied at 2 observations over 5s (threshold ≥80% for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-  RUN002  Exporter enqueue failures (exporter scope; rule-local series#1)
-    92 log records failed to enqueue; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-  RUN003  Exporter send failures (exporter scope; rule-local series#1)
-    7 log records in failed send attempts; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-  RUN004  Receiver refusals (receiver scope; rule-local series#1)
-    92 log records refused; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check receiver errors and downstream pipeline backpressure before changing receiver limits.
-
 CO-TEMPORAL QUEUE CONTEXT (same observed Collector; timing only)
-  Receiver refusals during queue pressure [logs]; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+  Receiver refusals during queue pressure [logs]; 2026-01-01T00:00:00.001Z to
+    2026-01-01T00:00:05.001Z.
     RUN004 (receiver scope; rule-local series#1): 92 log records refused.
-    exporter#1 series#1 (exporter scope): 100% occupied at 2 observations; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check receiver errors and exporter downstream responsiveness separately.
-  Timing does not establish a receiver-to-exporter path, component memory use, cause, or loss.
+    exporter#1 series#1 (exporter scope): 100% occupied at 2 observations;
+      2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check receiver errors and exporter downstream responsiveness
+      separately.
+  Timing does not establish a receiver-to-exporter path, component memory use,
+    cause, or loss.
 
-EXPORTERS
-  Component / series    Signal    Queue        Net units/s   Enqueue fail¹   Send fail¹
-  exporter#1 series#1   logs      100% (4/4)   0             92              7
-  —                     metrics   —            —             —               —
-  —                     traces    —            —             —               —
-  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
-  In flight (separate gauge; includes retry backoff):
-    exporter#1 series#1 [logs]: 1 request
-    metrics, traces: —
+Exporter queues
+  exporter#1 series#1 [logs]: 100% (4/4); net 0 queue units/s
+    Log records in same interval: 92 enqueue failed; 7 in failed sends
+  Queue units do not identify the configured sizer.
 
-THROUGHPUT
-  Signal             Accepted/s   Sent/s
-  Logs (records)     1.4          0
-  Metrics (points)   —            —
-  Traces (spans)     —            —
-  Rates use independent scrape intervals; accepted and sent are not paired.
+In-flight requests
+  exporter#1 series#1 [logs]: 1 request
+  Separate gauge; includes retry backoff.
 
-PROCESSORS (helper item rates)
-  Incoming and outgoing: — (no compatible helper series).
-  Incoming and outgoing intervals are independent. Unlisted processors are unmeasured.
+Throughput
+  logs accepted (receiver#1 series#1): 1.4 log records/s · over 5s
+  logs sent (exporter#1 series#1): 0 log records/s · over 5s
+  Rates are independent; accepted and sent are not paired.
 
-PROCESS (instance scope)
-  CPU                       12 mCPU latest
-    Average                 12 mCPU · 5s to 2026-01-01T00:00:05.001Z
-    Sampled interval peak   12 mCPU · 5s to 2026-01-01T00:00:05.001Z
-  RSS                       232.3 MiB
-    Change                  +28 KiB · 5s to 2026-01-01T00:00:05.001Z
-    Sampled peak            232.3 MiB · 5s to 2026-01-01T00:00:05.001Z
-  Go heap                   49.08 MiB
-  Uptime                    14.39 s
-  Heap allocation           1.015 MiB/s
+Process (instance scope)
+  CPU: 12 mCPU latest; 12 mCPU average; 12 mCPU sampled interval peak
+  RSS: 232.3 MiB; +28 KiB net change over 5s; 232.3 MiB sampled peak
+  Go heap: 49.08 MiB
+  Heap allocation: 1.015 MiB/s · over 5s
+  Uptime: 14.39 s
 
-COVERAGE
-  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-  Source: observed target info (0.166.0); release claim absent.
-  Rules: RUN001 finding · RUN002 finding · RUN003 finding · RUN004 finding.
-  RUN002 [metrics]: unknown (missing counter family).
-  RUN003 [metrics]: unknown (missing counter family).
-  RUN002 [traces]: unknown (missing counter family).
-  RUN003 [traces]: unknown (missing counter family).
-  RUN004 [metrics]: unknown (missing counter family).
-  RUN004 [traces]: unknown (missing counter family).
-  No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
-  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
-  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.
+COVERAGE LIMITATIONS
+  Queue pressure check unknown (no queue target identified): metrics, traces.
+  Counter checks unknown (missing counter family): exporter enqueue failures
+    (metrics, traces); exporter send failures (metrics, traces); receiver
+    refusals (metrics, traces).
+  Throughput unknown (missing metric family): accepted (metrics, traces); sent
+    (metrics, traces).
+  Exporter queues unknown (no compatible series): metrics, traces.
+  In-flight requests unknown (no compatible series): metrics, traces.
+  Processor helper rates unknown (missing metric family): incoming (logs,
+    metrics, traces); outgoing (logs, metrics, traces).
+  — means unavailable, not zero. Enforced resource limits are unknown.
+  Pipeline identity unverified.
+  Direct stage latency and request/batch/wire size not measured.
+  Use --verbose for exact windows and per-series coverage.

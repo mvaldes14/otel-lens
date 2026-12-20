@@ -81,9 +81,9 @@ func TestInspectProcessBudgetWindowsAndGoldens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := r.Text()
-	start := bytes.Index(text, []byte("PROCESS (instance scope)"))
-	end := bytes.Index(text, []byte("\nCOVERAGE"))
+	text := r.TerminalText(80, true)
+	start := bytes.Index(text, []byte("Process (instance scope)"))
+	end := bytes.Index(text, []byte("\nCOVERAGE LIMITATIONS"))
 	if start < 0 || end <= start {
 		t.Fatalf("missing terminal sections: %s", text)
 	}
@@ -257,7 +257,7 @@ func TestInspectRSSBudgetWithOneZeroSample(t *testing.T) {
 		rss.RSSGrowth != nil || peak.Budget == nil || peak.Budget.UsedPercent == nil || *peak.Budget.UsedPercent != 0 || peak.Budget.Headroom != "1024" {
 		t.Fatalf("one observed zero is a point sample, not a trend: %+v", rss)
 	}
-	if text := strings.Join(strings.Fields(string(r.Text())), " "); !strings.Contains(text, "Sampled peak 0 B · at 2026-01-01T00:00:00Z 0% of budget · +1 KiB headroom") {
+	if text := terminalWords(r.TerminalText(80, true)); !strings.Contains(text, "Sampled peak: 0 B · at 2026-01-01T00:00:00Z 0% of budget · +1 KiB headroom") {
 		t.Fatalf("terminal did not distinguish zero observation from unavailable trend: %s", text)
 	}
 }

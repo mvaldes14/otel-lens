@@ -54,7 +54,7 @@ func TestInspectOverviewProjectsNonLogInFlightWithoutJoiningSeries(t *testing.T)
 	named := NewInspectOverview(result, cadence, "", true)
 	text := string(redacted.Text())
 	for _, line := range []string{
-		"In flight (separate gauge; includes retry backoff):",
+		"Separate gauge; includes retry backoff.",
 		"exporter#1 series#1 [logs]: 1 request",
 		"exporter#2 series#1 [metrics]: 1 request",
 		"exporter#2 series#2 [metrics]: 0 requests",
