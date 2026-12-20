@@ -2,11 +2,13 @@ package report
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mvaldes14/otel-lens/internal/metrics"
 	dto "github.com/prometheus/client_model/go"
@@ -38,18 +40,26 @@ func TestInspectTerminalHealthyAndPartialGoldens(t *testing.T) {
 			if scenario == "partial" && (!r.MeetsThreshold("warning") || !strings.Contains(string(text), "1 finding requires attention")) {
 				t.Fatal("partial report hid a real finding")
 			}
-			path := filepath.Join("..", "..", "testdata", "runtime", "inspect-terminal-"+scenario+".golden.text")
-			if *updateOverview {
-				if err := os.WriteFile(path, text, 0644); err != nil {
-					t.Fatal(err)
+			assertInspectTextGolden(t, "inspect-terminal-"+scenario, text)
+			if scenario == "healthy" {
+				assertInspectTextGolden(t, "inspect-terminal-healthy-verbose-80", r.TerminalText(80, true))
+			} else {
+				assertInspectTextGolden(t, "inspect-terminal-partial-verbose-120", r.TerminalText(120, true))
+			}
+			if !bytes.Equal(text, r.TerminalText(80, false)) {
+				t.Fatal("piped fallback differs from 80-column default")
+			}
+			for _, width := range []int{42, 80, 120} {
+				compact, verbose := r.TerminalText(width, false), r.TerminalText(width, true)
+				assertInspectWidth(t, compact, width)
+				assertInspectWidth(t, verbose, width)
+				if bytes.Count(compact, []byte("\n")) >= bytes.Count(verbose, []byte("\n")) {
+					t.Errorf("compact view has at least as many lines as verbose at %d columns", width)
 				}
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(text, want) {
-				t.Errorf("terminal output differs from %s:\n%s", path, text)
+				if bytes.Contains(compact, []byte("CHECK COVERAGE DETAILS")) ||
+					!strings.Contains(terminalWords(verbose), "Observed: "+terminalWindow(r.Window)) {
+					t.Errorf("wrong detail mode at %d columns", width)
+				}
 			}
 		})
 	}
@@ -76,8 +86,8 @@ func TestInspectTerminalLinksQueueFindingByEvidenceNotOrdinal(t *testing.T) {
 	}
 	r := NewInspectOverview(result, 5*time.Second, "", false)
 	text := string(r.Text())
-	if !strings.Contains(text, "RUN001  exporter#2 series#1 [logs]: sustained queue pressure") ||
-		!strings.Contains(text, "RUN001  exporter#1 series#1 [metrics]: sustained queue pressure") ||
+	if !strings.Contains(text, "Sustained queue pressure [logs]: exporter#2 series#1 (RUN001)") ||
+		!strings.Contains(text, "Sustained queue pressure [metrics]: exporter#1 series#1 (RUN001)") ||
 		len(r.Exporters) != 1 || r.Exporters[0].Label != "exporter#1" {
 		t.Fatalf("queue finding used the wrong ordinal:\n%s", text)
 	}
@@ -95,14 +105,108 @@ func TestInspectTerminalDoesNotAggregateThroughput(t *testing.T) {
 		extra.Label = append(extra.Label, &dto.LabelPair{Name: proto.String("route"), Value: proto.String("private")})
 		extra.Counter.Value = proto.Float64(float64(10 * i))
 		f.Metric = append(f.Metric, extra)
+		if i == 1 {
+			late := proto.CloneOf(extra)
+			setInvestigationLabel(late, "route", "unmeasured-private")
+			f.Metric = append(f.Metric, late)
+		}
 	}
-	text := string(NewInspectOverview(result, 5*time.Second, "", false).Text())
-	for _, want := range []string{"2 series", ": 0 log records/s", ": 2 log records/s", "accepted and sent are not paired"} {
+	r := NewInspectOverview(result, 5*time.Second, "", false)
+	if text := terminalWords(r.Text()); !strings.Contains(text, "2 measured series (1 with zero rate)") ||
+		!strings.Contains(text, "Throughput partial (insufficient interval): sent (logs)") || strings.Contains(text, "private") {
+		t.Fatalf("compact rendering lost multi-series evidence or leaked labels:\n%s", text)
+	}
+	text := string(r.TerminalText(80, true))
+	for _, want := range []string{": 0 log records/s", ": 2 log records/s", "exporter#1 series#2: unknown", "accepted and sent are not paired"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q from terminal throughput:\n%s", want, text)
 		}
 	}
 	if strings.Contains(text, "private") {
 		t.Fatal("throughput table exposed a private label")
+	}
+}
+
+func terminalWords(text []byte) string { return strings.Join(strings.Fields(string(text)), " ") }
+
+func TestInspectTerminalNoFindingStillMeasuresGrowthAndZero(t *testing.T) {
+	result := overviewFixturePair(t, "0.166.0", "healthy")
+	result.Samples[1].Families[metrics.QueueSizeFamily].Metric[0].Gauge.Value = proto.Float64(1)
+	r := NewInspectOverview(result, 5*time.Second, "", false)
+	for _, verbose := range []bool{false, true} {
+		text := terminalWords(r.TerminalText(80, verbose))
+		for _, want := range []string{"No findings in sampled evidence; this is not a health assessment.",
+			"25% (1/4)", "+0.2 queue units/s", "0 requests", "sampled", "Counter checks unknown (missing counter family)"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("verbose=%t: missing %q in %s", verbose, want, text)
+			}
+		}
+		if r.MeetsThreshold("warning") || strings.Contains(text, "finding requires attention") {
+			t.Fatal("below-threshold growth was promoted to a finding")
+		}
+	}
+}
+
+func TestInspectTerminalLongOptInNamesFitWithoutLeakingPrivateLabels(t *testing.T) {
+	result := overviewFixtureResult(t)
+	longID := "otlphttp/" + strings.Repeat("Safe_", 23) + "abcd" // max allowed 128 bytes
+	invalidID := "otlphttp/" + strings.Repeat("redacted", 15) + "."
+	const secretRoute = "PRIVATE_ROUTE"
+	for _, s := range result.Samples {
+		for _, name := range []string{metrics.QueueSizeFamily, metrics.QueueCapacityFamily} {
+			f := s.Families[name]
+			setInvestigationLabel(f.Metric[0], "exporter", longID)
+			f.Metric[0].Label = append(f.Metric[0].Label, &dto.LabelPair{Name: proto.String("route"), Value: proto.String(secretRoute)})
+			f.Metric = append(f.Metric, proto.CloneOf(f.Metric[0]))
+			setInvestigationLabel(f.Metric[1], "exporter", invalidID)
+		}
+	}
+	for _, named := range []bool{false, true} {
+		r := NewInspectOverview(result, 5*time.Second, "", named)
+		for _, width := range []int{0, 42, 80, 120} {
+			for _, verbose := range []bool{false, true} {
+				t.Run(fmt.Sprintf("named=%t/width=%d/verbose=%t", named, width, verbose), func(t *testing.T) {
+					text := r.TerminalText(width, verbose)
+					if width == 0 {
+						assertInspectWidth(t, text, 80)
+					} else {
+						assertInspectWidth(t, text, width)
+					}
+					unwrapped := strings.Join(strings.Fields(string(text)), "")
+					if strings.Contains(unwrapped, longID) != named || strings.Contains(unwrapped, invalidID) || strings.Contains(unwrapped, secretRoute) {
+						t.Fatalf("name wrapping or redaction failed:\n%s", text)
+					}
+				})
+			}
+		}
+	}
+}
+
+func assertInspectWidth(t *testing.T, text []byte, width int) {
+	t.Helper()
+	if bytes.ContainsAny(text, "\x1b\t\r") || !utf8.Valid(text) {
+		t.Fatalf("expected UTF-8 plain text at width %d: %q", width, text)
+	}
+	for _, line := range bytes.Split(text, []byte("\n")) {
+		if n := utf8.RuneCount(line); n > width {
+			t.Errorf("line has %d columns, want at most %d: %q", n, width, line)
+		}
+	}
+}
+
+func assertInspectTextGolden(t *testing.T, name string, text []byte) {
+	t.Helper()
+	path := filepath.Join("..", "..", "testdata", "runtime", name+".golden.text")
+	if *updateOverview {
+		if err := os.WriteFile(path, text, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(text, want) {
+		t.Errorf("terminal output differs from %s:\n%s", path, text)
 	}
 }

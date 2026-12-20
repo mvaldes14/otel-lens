@@ -66,7 +66,7 @@ func TestQueueContextMultipleIndependentComponents(t *testing.T) {
 			}
 			text := string(r.Text())
 			for _, want := range []string{"Next: Check receiver errors and downstream pipeline backpressure", "Next: Check whether RSS keeps rising", terminalWindow(p)} {
-				if !strings.Contains(text, want) {
+				if !strings.Contains(terminalWords([]byte(text)), want) {
 					t.Errorf("missing %q in text:\n%s", want, text)
 				}
 			}

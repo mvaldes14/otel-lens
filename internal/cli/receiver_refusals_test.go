@@ -92,11 +92,11 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 				t.Fatalf("receiver ID visibility not controlled by text opt-in: %s", &stdout)
 			}
 			if tc.format == "text" {
-				want := "RUN004  Receiver refusals [" + tc.signal + "] (receiver scope; rule-local receiver#1 series#1"
+				want := "Receiver refusals [" + tc.signal + "]: receiver#1 series#1"
 				if tc.signal == "logs" {
-					want = `RUN004  Receiver refusals (receiver scope; rule-local series#1 ("filelog/fixture"))`
+					want = `Receiver refusals [logs]: receiver series#1 ("filelog/fixture")`
 				}
-				if !strings.Contains(stdout.String(), want) {
+				if text := strings.Join(strings.Fields(stdout.String()), " "); !strings.Contains(text, want) || !strings.Contains(text, "(rule-local) (RUN004)") {
 					t.Fatalf("missing receiver-local finding: %s", &stdout)
 				}
 				return

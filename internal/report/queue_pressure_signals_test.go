@@ -117,15 +117,17 @@ func TestInspectNonLogQueuePressure(t *testing.T) {
 						t.Fatal("incorrect severity gate for signal evidence")
 					}
 					text := string(r.Text())
-					if !strings.Contains(text, "Rules: RUN001 [logs] unknown · RUN001 ["+signal+"] "+string(tc.want)) {
+					detail := string(r.TerminalText(80, true))
+					if !strings.Contains(detail, "Queue pressure [logs] (RUN001): unknown") ||
+						!strings.Contains(detail, "Queue pressure ["+signal+"] (RUN001): "+string(tc.want)) {
 						t.Fatalf("coverage did not distinguish logs and %s:\n%s", signal, text)
 					}
 					if strings.Contains(text, "\nFINDINGS\n") != finding {
 						t.Fatalf("incorrect findings section:\n%s", text)
 					}
 					if finding {
-						for _, want := range []string{"RUN001  exporter#1 series#1 [" + signal + "]: sustained queue pressure", "80% occupied (3.2/4 queue_units)", "over 5s (threshold ≥80% for ≥5s)", "Next: " + queueRecommendation} {
-							if !strings.Contains(text, want) {
+						for _, want := range []string{"Sustained queue pressure [" + signal + "]: exporter#1 series#1 (RUN001)", "80% occupied (3.2/4 queue units)", "over 5s (threshold ≥80% for ≥5s)", "Next: " + queueRecommendation} {
+							if !strings.Contains(terminalWords([]byte(text)), want) {
 								t.Errorf("finding missing %q:\n%s", want, text)
 							}
 						}

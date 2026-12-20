@@ -158,9 +158,9 @@ func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
 		}
 	}
 	terminal := strings.Join(strings.Fields(string(text)), " ")
-	if !strings.Contains(terminal, "PROCESS (instance scope) CPU 8 mCPU latest") ||
-		!strings.Contains(terminal, "Change +5.395 MiB · 5s to 2026-01-01T00:00:05Z") ||
-		!strings.Contains(terminal, "Sampled peak 163.6 MiB · 5s to 2026-01-01T00:00:05Z") {
+	if !strings.Contains(terminal, "Process (instance scope) CPU: 8 mCPU latest") ||
+		!strings.Contains(terminal, "+5.395 MiB net change over 5s") ||
+		!strings.Contains(terminal, "163.6 MiB sampled peak") {
 		t.Errorf("expected instance CPU and RSS in terminal output:\n%s", text)
 	}
 	var decoded struct {
@@ -220,8 +220,9 @@ func TestInspectOverviewProjectsAllSignals(t *testing.T) {
 		lines[strings.Join(strings.Fields(line), " ")] = true
 	}
 	for _, want := range []string{
-		"Metrics (points) 1.2 1.2", "Traces (spans) 1.2 1.2",
-		"exporter#1 series#1 metrics 0% (0/4) 0 — —", "exporter#1 series#1 traces 0% (0/4) 0 — —",
+		"metrics accepted (receiver#1 series#1): 1.2 metric points/s · over 5s", "metrics sent (exporter#1 series#1): 1.2 metric points/s · over 5s",
+		"traces accepted (receiver#1 series#1): 1.2 spans/s · over 5s", "traces sent (exporter#1 series#1): 1.2 spans/s · over 5s",
+		"exporter#1 series#1 [metrics]: 0% (0/4); net 0 queue units/s", "exporter#1 series#1 [traces]: 0% (0/4); net 0 queue units/s",
 	} {
 		if !lines[want] {
 			t.Errorf("missing %q from overview text:\n%s", want, r.Text())

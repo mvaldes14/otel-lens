@@ -2,56 +2,51 @@ OTEL LENS / INSPECT    5s observed · 2 usable samples
 1 finding requires attention
 
 FINDINGS
-  RUN001  exporter#1 series#1 [logs]: sustained queue pressure
-    100% occupied at 2 observations over 5s (threshold ≥80% for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check downstream exporter responsiveness and throughput before changing queue settings.
+  Sustained queue pressure [logs]: exporter#1 series#1 (RUN001)
+    100% occupied (4/4 queue units) at 2 observations over 5s (threshold ≥80%
+      for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check downstream exporter responsiveness and throughput before
+      changing queue settings.
 
-EXPORTERS
-  Component / series    Signal    Queue         Net units/s   Enqueue fail¹   Send fail¹
-  exporter#1 series#1   logs      100% (4/4)*   0             0               —
-  —                     metrics   —             —             —               —
-  —                     traces    —             —             —               —
-  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
-  In flight (separate gauge; includes retry backoff):
-    exporter#1 series#1 [logs]: 1 request*
-    metrics, traces: —
+MEASURED OBSERVATIONS
 
-THROUGHPUT
-  Signal             Accepted/s   Sent/s
-  Logs (records)     1.4*         0*
-  Metrics (points)   —            —
-  Traces (spans)     —            —
-  Rates use independent scrape intervals; accepted and sent are not paired.
+Exporter queues
+  exporter#1 series#1 [logs]: 100% (4/4)*; net 0 queue units/s*
+    Log records in same interval: 0 enqueue failed; — in failed sends
+  Queue units do not identify the configured sizer.
 
-PROCESSORS (helper item rates)
-  Incoming and outgoing: — (no compatible helper series).
-  Incoming and outgoing intervals are independent. Unlisted processors are unmeasured.
+In-flight requests
+  exporter#1 series#1 [logs]: 1 request*
+  Separate gauge; includes retry backoff.
 
-PROCESS (instance scope)
-  CPU                       12 mCPU* latest
-    Average                 12 mCPU* · 5s to 2026-01-01T00:00:05.001Z
-    Sampled interval peak   12 mCPU* · 5s to 2026-01-01T00:00:05.001Z
-  RSS                       232.3 MiB*
-    Change                  +28 KiB* · 5s to 2026-01-01T00:00:05.001Z
-    Sampled peak            232.3 MiB* · 5s to 2026-01-01T00:00:05.001Z
-  Go heap                   49.08 MiB*
-  Uptime                    14.39 s*
-  Heap allocation           1.015 MiB/s*
+Throughput
+  logs accepted (receiver#1 series#1): 1.4 log records/s* · over 5s
+  logs sent (exporter#1 series#1): 0 log records/s* · over 5s
+  Rates are independent; accepted and sent are not paired.
 
-COVERAGE
-  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-  Source: observed target info (0.166.0); release claim absent.
-  Scrape gaps: malformed metrics: 1.
-  Rules: RUN001 finding · RUN002 pass · RUN003 unknown · RUN004 unknown.
-  RUN003: missing counter family.
-  RUN004: missing counter family.
-  RUN002 [metrics]: unknown (missing counter family).
-  RUN003 [metrics]: unknown (missing counter family).
-  RUN002 [traces]: unknown (missing counter family).
-  RUN003 [traces]: unknown (missing counter family).
-  RUN004 [metrics]: unknown (missing counter family).
-  RUN004 [traces]: unknown (missing counter family).
-  No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
+Process (instance scope)
+  CPU: 12 mCPU* latest; 12 mCPU* average; 12 mCPU* sampled interval peak
+  RSS: 232.3 MiB*; +28 KiB* net change over 5s; 232.3 MiB* sampled peak
+  Go heap: 49.08 MiB*
+  Heap allocation: 1.015 MiB/s* · over 5s
+  Uptime: 14.39 s*
+
+  Zero counter change (some series): exporter enqueue failures (logs).
+
+COVERAGE LIMITATIONS
+  Partial collection; scrape gaps: malformed metrics: 1.
+  Queue pressure check unknown (no queue target identified): metrics, traces.
+  Counter checks unknown (missing counter family): exporter send failures (logs,
+    metrics, traces); receiver refusals (logs, metrics, traces); exporter
+    enqueue failures (metrics, traces).
+  Throughput unknown (missing metric family): accepted (metrics, traces); sent
+    (metrics, traces).
+  Exporter queues unknown (no compatible series): metrics, traces.
+  In-flight requests unknown (no compatible series): metrics, traces.
+  Processor helper rates unknown (missing metric family): incoming (logs,
+    metrics, traces); outgoing (logs, metrics, traces).
   * Older evidence; newer compatible measurements were unavailable.
-  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
-  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.
+  — means unavailable, not zero. Enforced resource limits are unknown.
+  Pipeline identity unverified.
+  Direct stage latency and request/batch/wire size not measured.
+  Use --verbose for exact windows and per-series coverage.

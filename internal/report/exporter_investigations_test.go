@@ -30,12 +30,15 @@ func TestExporterInvestigationPinnedLogs(t *testing.T) {
 			}
 			text := string(r.Text())
 			for _, want := range []string{"4 findings require attention", "EXPORTER INVESTIGATIONS", "[logs] (exporter scope)",
-				"92 log records failed to enqueue", "7 log records in failed send attempts", "RUN004  Receiver refusals", "do not establish cause or final delivery"} {
+				"92 log records failed to enqueue", "7 log records in failed send attempts", "Receiver refusals [logs]: receiver series#1 (rule-local) (RUN004)", "do not establish cause or final delivery"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("missing %q in terminal output:\n%s", want, text)
 				}
 			}
 			findings, _, _ := strings.Cut(text, "\nCO-TEMPORAL QUEUE CONTEXT")
+			if strings.Count(findings, "Next check: See exporter investigation 1 below.") != 3 {
+				t.Errorf("aggregated findings did not point to their shared next check: %s", findings)
+			}
 			if strings.Count(findings, "Next:") != 2 {
 				t.Errorf("want one group recommendation and independent RUN004 recommendation:\n%s", text)
 			}
@@ -108,7 +111,7 @@ func TestExporterInvestigationGrowthOrPressureNotFlatOrDraining(t *testing.T) {
 			}
 			if !tc.growth {
 				assertNoInvestigation(t, r)
-				if !bytes.Contains(r.Text(), []byte(r.CounterRules[1].Recommendation)) {
+				if !strings.Contains(terminalWords(r.Text()), r.CounterRules[1].Recommendation) {
 					t.Fatal("unmatched recommendation got consolidated")
 				}
 				return
@@ -268,7 +271,7 @@ func TestExporterInvestigationKeepsAdjacentDeltasWithinPressure(t *testing.T) {
 	assertInvestigationCounter(t, g.Failures[0], "RUN002", "log_records", result, 5, 5)
 	// An independently measured zero for one pair is not a missing sample.
 	assertInvestigationCounter(t, g.Failures[1], "RUN003", "log_records", result, 0, 0)
-	if r.CounterRules[0].Series[0].Evidence.Delta != 157 || !bytes.Contains(r.Text(), []byte(r.CounterRules[0].Recommendation)) {
+	if r.CounterRules[0].Series[0].Evidence.Delta != 157 || !strings.Contains(terminalWords(r.Text()), r.CounterRules[0].Recommendation) {
 		t.Fatal("a larger independent delta outside the group was lost")
 	}
 }
@@ -302,7 +305,7 @@ func TestExporterInvestigationLeavesAmbiguousSendIndependent(t *testing.T) {
 	r := NewInspectOverview(result, failureCadence, "", false)
 	g := oneInvestigation(t, r)
 	if len(g.Failures) != 1 || g.Failures[0].Rule != "RUN002" || len(r.CounterRules[1].Series) != 2 ||
-		!bytes.Contains(r.Text(), []byte(r.CounterRules[1].Recommendation)) {
+		!strings.Contains(terminalWords(r.Text()), r.CounterRules[1].Recommendation) {
 		t.Fatalf("ambiguous sends were combined or no longer reported independently: %+v", g)
 	}
 }
@@ -373,7 +376,7 @@ func TestExporterInvestigationRecoversInsidePressureAfterBreak(t *testing.T) {
 				t.Fatalf("expected independently qualified suffix, not bridged/missing evidence: %+v", g)
 			}
 			assertInvestigationCounter(t, g.Failures[0], "RUN002", "log_records", metrics.Result{Samples: result.Samples[2:]}, 5, 5)
-			if !r.Exporters[0].Window.From.Equal(result.Samples[0].CapturedAt) || !bytes.Contains(r.Text(), []byte(queueRecommendation)) {
+			if !r.Exporters[0].Window.From.Equal(result.Samples[0].CapturedAt) || !strings.Contains(terminalWords(r.Text()), queueRecommendation) {
 				t.Fatal("original independent pressure window or recommendation was lost")
 			}
 		})

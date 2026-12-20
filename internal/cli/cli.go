@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/mvaldes14/otel-lens/internal/metrics"
 	"github.com/mvaldes14/otel-lens/internal/report"
 	"github.com/mvaldes14/otel-lens/internal/rules"
+	"golang.org/x/term"
 )
 
 const (
@@ -46,9 +48,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	failOn := flags.String("fail-on", "", "optional finding severity gate: info, warning, or critical")
 	var configPath, endpoint, collectorVersion *string
 	var duration, interval, timeout *time.Duration
-	var showComponentNames bool
+	var showComponentNames, verbose bool
 	var budgets report.ProcessBudgets
 	if command == "inspect" {
+		flags.BoolVar(&verbose, "verbose", false, "show exact windows, coverage gaps, and per-series detail in text only")
 		flags.BoolVar(&showComponentNames, "show-component-names", false, "show validated component IDs in text only; review before sharing")
 		registerProcessBudgetFlags(flags, &budgets)
 	} else {
@@ -73,10 +76,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, "invalid arguments (use --help)")
 	}
 	if *format == "json" {
-		var namesFlagSet bool
-		flags.Visit(func(f *flag.Flag) { namesFlagSet = namesFlagSet || f.Name == "show-component-names" })
-		if namesFlagSet {
-			return fail(stderr, "--show-component-names requires text format")
+		var textOnlyFlag string
+		flags.Visit(func(f *flag.Flag) {
+			if textOnlyFlag == "" && (f.Name == "show-component-names" || f.Name == "verbose") {
+				textOnlyFlag = f.Name
+			}
+		})
+		if textOnlyFlag != "" {
+			return fail(stderr, "--"+textOnlyFlag+" requires text format")
 		}
 	}
 	if configPath != nil && strings.TrimSpace(*configPath) == "" {
@@ -98,7 +105,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return audit(*configPath, *format, *failOn, stdout, stderr)
 	case "inspect":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
-		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, showComponentNames, budgets, stdout, stderr)
+		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, showComponentNames, verbose, budgets, stdout, stderr)
 	case "diagnose":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
 		return diagnose(*configPath, *endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
@@ -107,7 +114,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, showComponentNames bool, budgets report.ProcessBudgets, stdout, stderr io.Writer) int {
+func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, showComponentNames, verbose bool, budgets report.ProcessBudgets, stdout, stderr io.Writer) int {
 	result, err := metrics.Collect(context.Background(), endpoint, opts)
 	if err != nil {
 		switch err {
@@ -125,7 +132,7 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 			return fail(stderr, "cannot render inspect report")
 		}
 	} else {
-		data = r.Text()
+		data = r.TerminalText(inspectTerminalWidth(stdout), verbose)
 	}
 	if n, err := stdout.Write(data); err != nil || n != len(data) {
 		return fail(stderr, "cannot write inspect report")
@@ -134,6 +141,16 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 		return exitFinding
 	}
 	return exitOK
+}
+
+// Files redirected to pipes or regular files fall back to the report's fixed width.
+func inspectTerminalWidth(out io.Writer) int {
+	if f, ok := out.(*os.File); ok {
+		if width, _, err := term.GetSize(int(f.Fd())); err == nil {
+			return width
+		}
+	}
+	return 0
 }
 
 func diagnose(path, endpoint, claim string, opts metrics.Options, format, threshold string, stdout, stderr io.Writer) int {

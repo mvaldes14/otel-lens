@@ -130,13 +130,13 @@ func TestInspectPinnedExporterFailures(t *testing.T) {
 						units = "spans"
 					}
 					if phase == "failed" {
-						for _, expected := range []string{"[" + signal + "] (exporter scope; rule-local exporter#1 series#1)",
+						for _, expected := range []string{"[" + signal + "]: exporter#1 series#1 (rule-local)",
 							"92 " + units + " failed to enqueue", "7 " + units + " in failed send attempts"} {
 							if !strings.Contains(text, expected) {
 								t.Fatalf("missing %q:\n%s", expected, text)
 							}
 						}
-					} else if release == "0.144.0" && !strings.Contains(text, "observed zero change in "+units) {
+					} else if release == "0.144.0" && !strings.Contains(string(r.TerminalText(80, true)), "observed zero change in "+units) {
 						t.Fatal("terminal coverage did not distinguish observed zero from missing evidence")
 					}
 				})
