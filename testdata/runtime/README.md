@@ -120,6 +120,25 @@ for signal in metrics traces; do
 done
 ```
 
+### Standalone logs receiver refusals (DO-990)
+
+The [filelog excerpts, exact config, and manifests](receiver-refusals/logs/) were captured on 2026-12-20 on both Linux amd64 Collector images pinned above and the worker `docker.io/library/python@sha256:8f4d8ec8d5b2dfa4e337d6d8daf296a1f71203635ba2a1986873e3f617ec8391`. Both Collectors validate the tracked config and run with `--network none`; the worker shares only that loopback namespace. No ports are published. The worker appends synthetic lines to one temporary file at about 20 records/s after the idle scrapes. The same retry-disabled exporter uses a four-request queue and one consumer. The local sink accepts traffic in the second phase and delays each response by 750 ms and returns HTTP 400 in the third. Harness sink counts are HTTP requests, not log records. Saved excerpts retain only the refusal family and `target_info`, with real HELP, TYPE, complete labels, and observed values; only the generated instance ID is replaced by `fixture-instance`.
+
+| Release | Prometheus family | Idle | Accepting | Slow, rejecting sink |
+|---|---|---|---|---|
+| `0.144.0` | `otelcol_receiver_refused_log_records_total` | absent | `0 → 0` | `28 → 114` (+86) |
+| `0.166.0` | `otelcol_receiver_refused_log_records` | absent | `0 → 0` | `28 → 116` (+88) |
+
+Both declare `counter` with HELP `Number of log records that could not be pushed into the pipeline. [Alpha]`. Upstream [0.144.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/receiver/receiverhelper/metadata.yaml) and [0.166.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/metadata.yaml) define a monotonic integer sum in `{records}` / `{record}`. The Stanza adapter ([0.144.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.144.0/pkg/stanza/adapter/factory.go), [0.166.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/pkg/stanza/adapter/factory.go)) passes its configured component ID to the [receiver helper](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/obsreport.go) without setting a transport. It passes `LogRecordCount()` and the downstream consume result to `EndLogsOp` ([0.144.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.144.0/pkg/stanza/adapter/receiver.go), [0.166.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/pkg/stanza/adapter/receiver.go)). Both releases expose `receiver="filelog/fixture",transport=""`; only 0.144.0 adds `otel_scope_*`. An explicitly empty transport is a valid helper attribute, not the same as a missing one. The legacy OTLP/HTTP gate rejects both actual profiles; standalone `inspect` uses the shared helper identity instead. The shipped logs `counter_rules` shape and series-local labels remain unchanged, as do `diagnose`/MIX001 admission and the legacy OTLP/HTTP regression fixtures.
+
+DO-977 exposed family names and label keys, not the failed live label values. These isolated observations verify one formerly rejected identity, not what ran on any live workload or why it was rejected. Separate series are never summed, and refusal evidence does not establish pipeline identity, downstream cause, or final loss.
+
+```sh
+output=$(mktemp -d)
+bash testdata/runtime/capture.sh "$output/logs" logs receiver-refusals
+python3 testdata/runtime/verify.py --profile receiver-refusals --signal logs "$output/logs"
+```
+
 ### Metrics and traces in-flight requests (DO-982)
 
 The [backoff](in-flight/contrib-0.166.0-backoff.prom) and [settled](in-flight/contrib-0.166.0-settled.prom) excerpts contain only the gauge HELP/TYPE and the two synthetic series from a separate 2026-12-19 probe. It used both Linux amd64 Collector digests above and the same pinned Python image as `capture.sh`. The Collector ran with `--network none`; the worker shared its loopback namespace, with no published ports or live endpoints. The probe used `collector.yaml` with `metrics/fixture` and `traces/fixture` instead of `logs/fixture`, and `retry_on_failure` enabled with 8s initial/max intervals, randomization factor 0, and a 20s maximum elapsed time. The worker sent one OTLP/HTTP JSON gauge data point and one span. The sink replied immediately with HTTP 503 to each signal's first request and 200 to its retry. A scrape after both 503 responses and before either retry showed **1 request per signal** on 0.166.0. A scrape after both retries succeeded showed **0 per signal**. The 0.144.0 probe exposed both queue pairs (1/4 during backoff, 0/4 after retry) but no in-flight family in either scrape. No source, endpoint or payload labels were retained in the new excerpts.

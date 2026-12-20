@@ -1,0 +1,6 @@
+# HELP otelcol_receiver_refused_log_records Number of log records that could not be pushed into the pipeline. [Alpha]
+# TYPE otelcol_receiver_refused_log_records counter
+otelcol_receiver_refused_log_records{receiver="filelog/fixture",transport=""} 0
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.166.0"} 1

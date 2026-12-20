@@ -37,10 +37,10 @@ def payload(signal):
 
 
 def excerpt(data, signal, profile):
-    if signal == "logs":
-        return data
     if profile == "receiver-refusals":
         metric = r"receiver_refused_(?:log_records|metric_points|spans)"
+    elif signal == "logs":
+        return data
     else:
         item = "metric_points" if signal == "metrics" else "spans"
         metric = rf"exporter_(?:enqueue|send)_failed_{item}"
@@ -94,6 +94,14 @@ def feed(signal, stop, count, interval=REQUEST_INTERVAL):
         except (OSError, http.client.HTTPException):
             count("receiver_request_error")
         stop.wait(interval)
+
+
+def feed_file(stop, count):
+    with open("/synthetic.log", "a", encoding="utf-8", buffering=1) as log:
+        while not stop.is_set():
+            log.write("synthetic fixture\n")
+            count("file_log_records_appended")
+            stop.wait(REQUEST_INTERVAL)
 
 
 def capture(release, image, platform, out, signal, profile):
@@ -156,7 +164,10 @@ def capture(release, image, platform, out, signal, profile):
             for scenario in phases:
                 before = collections.Counter(totals())
                 if scenario == "healthy":
-                    sender = threading.Thread(target=feed, args=(signal, stop, count), daemon=True)
+                    if signal == "logs" and profile == "receiver-refusals":
+                        sender = threading.Thread(target=feed_file, args=(stop, count), daemon=True)
+                    else:
+                        sender = threading.Thread(target=feed, args=(signal, stop, count), daemon=True)
                     sender.start()
                 elif scenario == "failed":
                     fail.set()

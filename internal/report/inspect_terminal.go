@@ -98,11 +98,11 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 }
 
 func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget) string {
-	if rule.Signal == "" {
-		return target.Label
+	label := target.Label
+	if target.Component != "" {
+		label = target.Component + " " + label
 	}
-	label := target.Component + " " + target.Label
-	if name := rule.componentNames[target.Component]; name != "" {
+	if name := rule.receiverNames[target.Label]; name != "" {
 		label += fmt.Sprintf(" (%q)", name)
 	}
 	return label
