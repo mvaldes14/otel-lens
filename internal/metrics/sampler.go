@@ -70,6 +70,18 @@ type Result struct {
 // Collect samples one endpoint. Partial success retains observations and
 // diagnostics; caller cancellation returns its sentinel error with any data.
 func Collect(ctx context.Context, endpoint string, opts Options) (Result, error) {
+	return collect(ctx, endpoint, opts, parse)
+}
+
+// CollectInspect uses the same scrape bounds and scheduler, preserving classic
+// histogram constituents needed by standalone inspect before they can be folded.
+func CollectInspect(ctx context.Context, endpoint string, opts Options) (Result, error) {
+	return collect(ctx, endpoint, opts, parseInspect)
+}
+
+type scrapeParser func([]byte) (map[string]*dto.MetricFamily, Status)
+
+func collect(ctx context.Context, endpoint string, opts Options, parser scrapeParser) (Result, error) {
 	if opts.Duration < time.Second || opts.Duration > 2*time.Minute ||
 		opts.Interval < time.Second || opts.Interval > 30*time.Second ||
 		opts.Timeout < time.Second || opts.Timeout > 30*time.Second {
@@ -87,7 +99,7 @@ func Collect(ctx context.Context, endpoint string, opts Options) (Result, error)
 	}
 	defer transport.CloseIdleConnections()
 	return schedule(ctx, opts, func(attempt context.Context) (Sample, Status) {
-		return scrape(attempt, transport, u.String())
+		return scrape(attempt, transport, u.String(), parser)
 	})
 }
 
@@ -134,7 +146,7 @@ func schedule(ctx context.Context, opts Options, run func(context.Context) (Samp
 	return result, nil
 }
 
-func scrape(ctx context.Context, transport http.RoundTripper, endpoint string) (Sample, Status) {
+func scrape(ctx context.Context, transport http.RoundTripper, endpoint string, parser scrapeParser) (Sample, Status) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return Sample{}, StatusTransport
@@ -166,7 +178,7 @@ func scrape(ctx context.Context, transport http.RoundTripper, endpoint string) (
 	if len(body) > MaxResponseBytes {
 		return Sample{}, StatusOversize
 	}
-	families, status := parse(body)
+	families, status := parser(body)
 	if err := ctx.Err(); err != nil {
 		return Sample{}, requestStatus(ctx, err)
 	}

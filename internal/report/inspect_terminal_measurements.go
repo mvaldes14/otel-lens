@@ -33,6 +33,12 @@ func measurementScope(g overviewGroup) (scope, label string) {
 		return processorScope, g.Signal + " incoming"
 	case metrics.ProcessorOutgoing:
 		return processorScope, g.Signal + " outgoing"
+	case metrics.BatchTimeoutTrigger:
+		return batchScope, "Timeout-path sends"
+	case metrics.BatchSizeTrigger:
+		return batchScope, "Size-path sends"
+	case metrics.BatchMetadataCardinality:
+		return batchScope, "Metadata cardinality"
 	case metrics.ProcessCPU:
 		return processScope, "CPU"
 	case metrics.ProcessRSS:
@@ -50,9 +56,9 @@ func measurementScope(g overviewGroup) (scope, label string) {
 }
 
 func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) bool {
-	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates)
+	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates, r.OperationalOverview.BatchObservations)
 	hasObservation := r.QueueContext != nil || len(r.ExporterInvestigations) != 0
-	for _, scope := range []string{queueScope, inFlightScope, throughputScope, processorScope, processScope} {
+	for _, scope := range []string{queueScope, inFlightScope, throughputScope, processorScope, batchScope, processScope} {
 		opened := false
 		for _, g := range groups {
 			section, label := measurementScope(g)
@@ -77,6 +83,8 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 					case inFlightScope:
 						fmt.Fprintf(out, "  %s [%s]: %s%s\n", terminalSeriesLabel(s), g.Signal,
 							formatOverviewValue(s.Instant.Value, g.Unit)+staleMark(s), terminalAt(s.Instant.At, verbose))
+					case batchScope:
+						writeTerminalBatch(out, label, s, verbose)
 					case processScope:
 						name := label
 						if len(g.Series) > 1 || verbose {
@@ -97,7 +105,12 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 				fmt.Fprintln(out, "  Rates are independent; accepted and sent are not paired.")
 			case processorScope:
 				fmt.Fprintln(out, "  Directions are independent. Unlisted processors are unmeasured.")
+			case batchScope:
+				writeTerminalBatchGuide(out)
 			}
+		}
+		if scope == processorScope {
+			hasObservation = writeTerminalProcessorDuration(out, r.OperationalOverview.ProcessorDuration, verbose) || hasObservation
 		}
 	}
 	if !verbose && r.writeTerminalZeroCounters(out) {
@@ -115,7 +128,7 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 }
 
 func observedTerminalSeries(s overviewSeries) bool {
-	return s.Queue != nil || s.Instant != nil || s.Rate != nil
+	return s.Queue != nil || s.Instant != nil || s.Rate != nil || s.Delta != nil
 }
 
 func writeTerminalQueue(out io.Writer, g overviewGroup, s overviewSeries, verbose bool) {

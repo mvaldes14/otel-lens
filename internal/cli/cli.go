@@ -124,7 +124,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, showComponentNames, verbose bool, budgets report.ProcessBudgets, stdout, stderr io.Writer) int {
-	result, err := metrics.Collect(context.Background(), endpoint, opts)
+	result, err := metrics.CollectInspect(context.Background(), endpoint, opts)
 	if err != nil {
 		switch err {
 		case metrics.ErrOptions, metrics.ErrEndpoint, metrics.ErrNoSamples:

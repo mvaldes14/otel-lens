@@ -106,7 +106,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer, verbose bool) {
 		}
 	}
 	var stale, unverified bool
-	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates)
+	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates, r.OperationalOverview.BatchObservations)
 	for _, g := range groups {
 		scope, label := measurementScope(g)
 		target := coverageTarget{strings.TrimSpace(strings.TrimPrefix(label, g.Signal)), g.Signal}
@@ -139,6 +139,8 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer, verbose bool) {
 			}
 		}
 	}
+	durationNext, durationStale, durationUnverified := processorDurationLimits(r.OperationalOverview.ProcessorDuration, add)
+	stale, unverified = stale || durationStale, unverified || durationUnverified
 	for _, key := range order {
 		fmt.Fprintf(out, "  %s %s (%s): %s.\n", key.scope, key.state, humanCodes([]string{key.reason}), formatCoverageTargets(limits[key]))
 	}
@@ -150,9 +152,13 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer, verbose bool) {
 	}
 	fmt.Fprintln(out, "  — means unavailable, not zero. Enforced resource limits are unknown.")
 	fmt.Fprintln(out, "  Pipeline identity unverified.")
-	fmt.Fprintln(out, "  Direct stage latency and request/batch/wire size not measured.")
+	fmt.Fprintln(out, "  Other stage latency and request/batch/wire size not measured.")
+	if durationNext {
+		fmt.Fprintln(out, "  "+processorDurationNext)
+	}
 	if verbose {
 		r.writeTerminalCoverageDetail(out, checks, groups)
+		writeTerminalProcessorDurationCoverageDetail(out, r.OperationalOverview.ProcessorDuration)
 	} else {
 		fmt.Fprintln(out, "  Use --verbose for exact windows and per-series coverage.")
 	}

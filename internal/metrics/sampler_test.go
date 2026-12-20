@@ -51,7 +51,7 @@ func TestScrapeHTTP(t *testing.T) {
 				fmt.Fprint(w, tc.body)
 			}))
 			defer server.Close()
-			sample, status := scrape(t.Context(), server.Client().Transport, server.URL+"?private=secret")
+			sample, status := scrape(t.Context(), server.Client().Transport, server.URL+"?private=secret", parse)
 			if status != tc.want || (status != "" && sample.Families != nil) {
 				t.Fatalf("got %q, want %q", status, tc.want)
 			}
@@ -71,7 +71,7 @@ func TestCollectTransport(t *testing.T) {
 		fmt.Fprint(w, exposition)
 	}))
 	defer tls.Close()
-	if _, status := scrape(t.Context(), tls.Client().Transport, tls.URL); status != "" {
+	if _, status := scrape(t.Context(), tls.Client().Transport, tls.URL, parse); status != "" {
 		t.Fatalf("trusted TLS: %s", status)
 	}
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +133,7 @@ func TestScrapeTimeoutAndCancellationDuringBody(t *testing.T) {
 					}
 				}()
 			}
-			if _, got := scrape(ctx, server.Client().Transport, server.URL); got != want {
+			if _, got := scrape(ctx, server.Client().Transport, server.URL, parse); got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
