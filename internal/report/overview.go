@@ -27,6 +27,8 @@ type InspectOverview struct {
 }
 
 type operationalOverview struct {
+	BatchObservations []overviewGroup `json:"batch_observations,omitempty"`
+
 	Groups             []overviewGroup         `json:"groups"`
 	PipelineIdentity   string                  `json:"pipeline_identity"`
 	ProcessorOperation string                  `json:"processor_operation"`
@@ -36,7 +38,6 @@ type operationalOverview struct {
 	ProcessBudgets     *overviewProcessBudgets `json:"process_budgets,omitempty"`
 	MeasurementGaps    []measurementGap        `json:"measurement_gaps"`
 	ProcessorItemRates []overviewGroup         `json:"processor_item_rates"`
-	BatchObservations  []overviewGroup         `json:"batch_observations,omitempty"`
 }
 
 type measurementGap struct {
@@ -146,6 +147,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		PipelineIdentity:   "unverified",
 		ProcessorOperation: "unknown",
 		StageLatency:       "not_measured",
+		BatchObservations:  projectBatchObservations(metrics.ObserveBatch(result, cadence, runtime.queues), r.componentNames),
 		OtherSignals:       "unknown",
 		ResourceLimits:     "unknown",
 		ProcessBudgets:     projectProcessBudgets(budgets),
@@ -252,7 +254,6 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		o.Groups = append(o.Groups, g)
 	}
 	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), r.componentNames)
-	o.BatchObservations = projectBatchObservations(metrics.ObserveBatch(result, cadence, runtime.queues), r.componentNames)
 	r.OperationalOverview = o
 	r.QueueContext = projectQueueContext(runtime.queues.CollectorWindows(cadence), groups, labels, pressure,
 		slices.Concat(r.CounterRules, r.ReceiverRefusalRules), r.componentNames)
