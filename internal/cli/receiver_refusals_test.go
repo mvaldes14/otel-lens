@@ -26,6 +26,12 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 		{"metrics", "healthy", "warning", "json", "pass", false, false, 0},
 		{"traces", "idle", "warning", "json", "unknown", false, false, 0},
 		{"traces", "failed", "warning", "json", "unknown", false, true, 0},
+		{"logs", "failed", "warning", "json", "finding", false, false, 1},
+		{"logs", "failed", "critical", "json", "finding", false, false, 0},
+		{"logs", "failed", "warning", "text", "finding", true, false, 1},
+		{"logs", "failed", "warning", "json", "unknown", false, true, 0},
+		{"logs", "healthy", "warning", "json", "pass", false, false, 0},
+		{"logs", "idle", "warning", "json", "unknown", false, false, 0},
 	} {
 		name := strings.Join([]string{tc.signal, tc.phase, tc.gate, tc.format}, "/")
 		if tc.gap {
@@ -33,7 +39,10 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			const receiverID = "custom_ingest/PrivateReceiver"
+			receiverID := "custom_ingest/PrivateReceiver"
+			if tc.signal == "logs" {
+				receiverID = "filelog/fixture"
+			}
 			var scrapes []string
 			for _, n := range []string{"1", "2"} {
 				path := filepath.Join("..", "..", "testdata", "runtime", "receiver-refusals", tc.signal, "contrib-0.166.0", tc.phase+"-"+n+".prom")
@@ -41,7 +50,10 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				scrape := strings.NewReplacer(`receiver="otlp"`, `receiver="`+receiverID+`"`, `transport="http"`, `transport="private-transport"`).Replace(string(b))
+				scrape := string(b)
+				if tc.signal != "logs" {
+					scrape = strings.NewReplacer(`receiver="otlp"`, `receiver="`+receiverID+`"`, `transport="http"`, `transport="private-transport"`).Replace(scrape)
+				}
 				scrapes = append(scrapes, scrape)
 			}
 			if tc.gap {
@@ -80,18 +92,24 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 				t.Fatalf("receiver ID visibility not controlled by text opt-in: %s", &stdout)
 			}
 			if tc.format == "text" {
-				if !strings.Contains(stdout.String(), "RUN004  Receiver refusals ["+tc.signal+"] (receiver scope; rule-local receiver#1 series#1") {
+				want := "RUN004  Receiver refusals [" + tc.signal + "] (receiver scope; rule-local receiver#1 series#1"
+				if tc.signal == "logs" {
+					want = `RUN004  Receiver refusals (receiver scope; rule-local series#1 ("filelog/fixture"))`
+				}
+				if !strings.Contains(stdout.String(), want) {
 					t.Fatalf("missing receiver-local finding: %s", &stdout)
 				}
 				return
 			}
+			type counterRule struct {
+				ID, Signal, Outcome, Scope string
+				Series                     []struct {
+					Evidence *struct{ Delta float64 }
+				}
+			}
 			var r struct {
-				Refusals []struct {
-					ID, Signal, Outcome, Scope string
-					Series                     []struct {
-						Evidence *struct{ Delta float64 }
-					}
-				} `json:"receiver_refusal_rules"`
+				Refusals []counterRule `json:"receiver_refusal_rules"`
+				Logs     []counterRule `json:"counter_rules"`
 			}
 			if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
 				t.Fatal(err)
@@ -99,16 +117,23 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 			if len(r.Refusals) != 2 {
 				t.Fatalf("unexpected receiver report: %s", &stdout)
 			}
-			for _, rule := range r.Refusals {
-				if rule.Signal != tc.signal {
+			rules, signal := r.Refusals, tc.signal
+			if tc.signal == "logs" {
+				rules, signal = r.Logs, ""
+			}
+			for _, rule := range rules {
+				if rule.ID != "RUN004" || rule.Signal != signal {
 					continue
 				}
-				if rule.ID != "RUN004" || rule.Scope != "receiver" || rule.Outcome != tc.outcome {
+				if rule.Scope != "receiver" || rule.Outcome != tc.outcome {
 					t.Fatalf("unexpected receiver rule: %+v", rule)
 				}
 				hasEvidence := len(rule.Series) == 1 && rule.Series[0].Evidence != nil
 				if hasEvidence != (tc.outcome != "unknown") || hasEvidence && (rule.Series[0].Evidence.Delta > 0) != (tc.outcome == "finding") {
 					t.Fatalf("unexpected receiver evidence: %s", &stdout)
+				}
+				if tc.signal == "logs" && tc.outcome == "finding" && rule.Series[0].Evidence.Delta != 88 {
+					t.Fatal("logs finding does not match captured filelog delta")
 				}
 				if tc.gap && !strings.Contains(stdout.String(), "discontinuous_counter_samples") {
 					t.Fatal("failed scrape did not break counter interval")

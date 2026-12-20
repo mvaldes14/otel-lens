@@ -70,7 +70,7 @@ def receiver_refusals(text, signal, suffix):
                 continue
             assert len(rows) == 3
             assert f"# HELP {alias} Number of {unit} that could not be pushed into the pipeline. [Alpha]" in rows
-            labels = ('receiver="otlp"', 'transport="http"')
+            labels = ('receiver="filelog/fixture"', 'transport=""') if signal == "logs" else ('receiver="otlp"', 'transport="http"')
             if suffix:
                 labels += ('otel_scope_name="go.opentelemetry.io/collector/receiver/receiverhelper"',
                            'otel_scope_schema_url=""', 'otel_scope_version=""')
@@ -102,6 +102,8 @@ def verify(root, release, suffix, digest, signal, profile):
         else:
             sink_event = "sink_accepted" if scenario == "healthy" else "sink_rejected"
             assert entry["harness_counts"].get(sink_event, 0) > 0
+            if refusals and signal == "logs":
+                assert entry["harness_counts"].get("file_log_records_appended", 0) > 0
         assert len(entry["samples"]) == 2
         results[scenario] = []
         for i, sample in enumerate(entry["samples"], 1):
@@ -155,14 +157,12 @@ if __name__ == "__main__":
     parser.add_argument("--profile", choices=("exporter-failures", "receiver-refusals"))
     args = parser.parse_args()
     base = pathlib.Path(__file__).parent
-    if args.profile == "receiver-refusals" and args.signal not in ("metrics", "traces"):
-        parser.error("receiver-refusals requires --signal metrics or traces")
     if args.profile or args.signal or args.directory:
         checks = ((args.profile or "exporter-failures", args.signal or "logs"),)
     else:
         checks = (("exporter-failures", "logs"), ("exporter-failures", "metrics"), ("exporter-failures", "traces"),
-                  ("receiver-refusals", "metrics"), ("receiver-refusals", "traces"))
+                  ("receiver-refusals", "logs"), ("receiver-refusals", "metrics"), ("receiver-refusals", "traces"))
     for profile, signal in checks:
-        root = args.directory or (base / "snapshots" if signal == "logs" else base / profile / signal)
+        root = args.directory or (base / "snapshots" if (profile, signal) == ("exporter-failures", "logs") else base / profile / signal)
         for release, suffix, digest in RELEASES:
             verify(root, release, suffix, digest, signal, profile)

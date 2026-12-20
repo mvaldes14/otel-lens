@@ -116,8 +116,15 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 }
 
 func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool, budgets ProcessBudgets) InspectOverview {
-	runtime := evaluateRuntime(result, cadence, claim)
+	runtime := evaluateRuntimeWithCounters(result, cadence, claim, metrics.NormalizeInspectCountersWithQueues)
 	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[queueFindingKey]overviewSeries)}
+	if showComponentNames {
+		for i := range r.CounterRules {
+			if r.CounterRules[i].ID == "RUN004" {
+				r.CounterRules[i].addReceiverNames()
+			}
+		}
+	}
 	pressure := map[string]rules.QueuePressureReport{"logs": runtime.pressure}
 	for _, check := range rules.EvaluateNonLogQueuePressure(runtime.queues, cadence) {
 		pressure[check.Signal] = check.QueuePressureReport
@@ -138,12 +145,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		check := rules.EvaluateCounterChange(data, cadence)
 		rule := projectCounterRule(check, data.Signal, data.Unit)
 		if showComponentNames {
-			rule.componentNames = make(map[string]string)
-			for _, target := range rule.Series {
-				if id := target.ReceiverID(); target.Component != "" && validOverviewName(id) {
-					rule.componentNames[target.Component] = id
-				}
-			}
+			rule.addReceiverNames()
 		}
 		r.ReceiverRefusalRules = append(r.ReceiverRefusalRules, rule)
 	}

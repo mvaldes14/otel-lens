@@ -13,8 +13,8 @@ esac
 
 profile=${3:-exporter-failures}
 case "$profile:$signal" in
-  exporter-failures:*|receiver-refusals:metrics|receiver-refusals:traces) ;;
-  *) printf 'Expected exporter-failures or receiver-refusals (metrics or traces only)\n' >&2; exit 2 ;;
+  exporter-failures:*|receiver-refusals:*) ;;
+  *) printf 'Expected exporter-failures or receiver-refusals\n' >&2; exit 2 ;;
 esac
 
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -26,19 +26,30 @@ worker=docker.io/library/python@sha256:8f4d8ec8d5b2dfa4e337d6d8daf296a1f71203635
 restricted=(--platform "$platform" --read-only --cap-drop ALL --security-opt no-new-privileges)
 cid=''
 config=$here/collector.yaml
+input=''
+collector_mounts=()
+worker_mounts=()
 stop_collector() {
   if [[ -n "$cid" ]]; then docker rm -f "$cid" >/dev/null 2>&1 || true; fi
   cid=''
 }
 cleanup() {
   stop_collector
-  if [[ "$config" != "$here/collector.yaml" ]]; then rm -f -- "$config"; fi
+  if [[ "$config" == "$out/.collector.yaml" ]]; then rm -f -- "$config"; fi
+  if [[ -n "$input" ]]; then rm -f -- "$input"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [[ "$signal" != logs ]]; then
+if [[ "$profile:$signal" == receiver-refusals:logs ]]; then
+  config=$here/receiver-refusals/logs/collector.yaml
+  input=$out/.synthetic.log
+  touch -- "$input"
+  chmod 0644 "$input"
+  collector_mounts=(--mount "type=bind,src=$input,dst=/synthetic.log,readonly")
+  worker_mounts=(--mount "type=bind,src=$input,dst=/synthetic.log")
+elif [[ "$signal" != logs ]]; then
   config=$out/.collector.yaml
   sed "s|    logs/fixture:|    $signal/fixture:|" "$here/collector.yaml" > "$config"
 fi
@@ -52,14 +63,15 @@ capture() {
   version=$(docker run --rm --network none "${restricted[@]}" --user 65532:65532 "$image" --version)
   printf '%s\n' "$version"
   [[ "$version" == "otelcol-contrib version $release" ]]
+  if [[ -n "$input" ]]; then : > "$input"; fi
   docker run --rm --network none "${restricted[@]}" --user 65532:65532 \
-    --mount "type=bind,src=$config,dst=/fixture.yaml,readonly" \
+    "${collector_mounts[@]}" --mount "type=bind,src=$config,dst=/fixture.yaml,readonly" \
     "$image" validate --config=file:/fixture.yaml
   cid=$(docker run -d --network none "${restricted[@]}" --user 65532:65532 \
-    --mount "type=bind,src=$config,dst=/fixture.yaml,readonly" \
+    "${collector_mounts[@]}" --mount "type=bind,src=$config,dst=/fixture.yaml,readonly" \
     "$image" --config=file:/fixture.yaml)
   if ! docker run --rm --network "container:$cid" "${restricted[@]}" --user "$(id -u):$(id -g)" \
-    --mount "type=bind,src=$here/capture.py,dst=/capture.py,readonly" \
+    "${worker_mounts[@]}" --mount "type=bind,src=$here/capture.py,dst=/capture.py,readonly" \
     --mount "type=bind,src=$target,dst=/out" \
     "$worker" python /capture.py "$release" "$image" "$platform" /out "$signal" "$profile"; then
     docker logs --tail 25 "$cid" >&2 || true

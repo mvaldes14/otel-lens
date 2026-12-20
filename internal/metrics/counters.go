@@ -21,7 +21,7 @@ type counterProfile struct {
 	kind   CounterKind
 	name   string
 	help   string
-	signal string // empty for the legacy logs projection
+	signal string // empty for legacy logs label admission
 	unit   string
 }
 
@@ -83,9 +83,22 @@ func NormalizeCounters(samples []Sample, claim string) []CounterData {
 	return normalizeCounterFrames(overviewFrames(samples), gap, counterProfiles[:])
 }
 
-// NormalizeCountersWithQueues reuses the queue sample continuity and source policy.
+// NormalizeCountersWithQueues preserves the legacy logs admission used by
+// diagnose while reusing the queue sample continuity and source policy.
 func NormalizeCountersWithQueues(queues QueueData) []CounterData {
 	return normalizeCounterFrames(queues.frames, queues.Gap, counterProfiles[:])
+}
+
+// NormalizeInspectCountersWithQueues admits logs receiver refusals by the same
+// helper identity as metrics and traces. Other logs counters are unchanged.
+func NormalizeInspectCountersWithQueues(queues QueueData) []CounterData {
+	profiles := counterProfiles
+	for i := range profiles {
+		if profiles[i].kind == ReceiverRefusals {
+			profiles[i].signal = "logs"
+		}
+	}
+	return normalizeCounterFrames(queues.frames, queues.Gap, profiles[:])
 }
 
 // NormalizeNonLogExporterFailures reuses the sampled frames without extending
@@ -104,6 +117,10 @@ func normalizeCounterFrames(samples []overviewFrame, gap string, profiles []coun
 	out := make([]CounterData, 0, len(profiles))
 	for _, p := range profiles {
 		data := CounterData{Kind: p.kind, Signal: p.signal, Unit: p.unit, Gap: gap}
+		if data.Signal == "logs" {
+			// Keep shipped logs target outcomes and JSON in counter_rules.
+			data.Signal = ""
+		}
 		if gap != "" {
 			out = append(out, data)
 			continue
@@ -128,7 +145,7 @@ func normalizeCounterFrames(samples []overviewFrame, gap string, profiles []coun
 					frame.Gaps = []string{"incompatible_counter_type_or_unit"}
 				} else {
 					frame.Spelling = spelling
-					readCounterSeries(f.Metric, p, &frame)
+					readCounterSeries(f.Metric, p, sample.instance, &frame)
 				}
 			}
 			data.Frames = append(data.Frames, frame)
@@ -143,13 +160,17 @@ func matchesCounterHelp(help string, p counterProfile) bool {
 	return help == p.help+stability || (p.kind == SendFailures && help == p.help+detailedSendFailureHelp+stability)
 }
 
-func readCounterSeries(rows []*dto.Metric, p counterProfile, f *CounterFrame) {
+func readCounterSeries(rows []*dto.Metric, p counterProfile, source string, f *CounterFrame) {
 	f.Series = make(map[string]float64)
 	f.ExporterIDs = make(map[string]string)
 	f.Labels = make(map[string]map[string]string)
 	f.uniqueExporters = make(map[string]bool)
 	seen := make(map[string]bool)
-	var invalidLabels, invalidSample, duplicates, unattributed bool
+	var invalidLabels, invalidSample, duplicates, unattributed, conflictingSource bool
+	// Only the new standalone logs profile adds per-row source checks.
+	checkSource := p.kind == ReceiverRefusals && p.signal == "logs"
+	var explicitSource string
+	var competingSources bool
 	for _, m := range rows {
 		id, ok := labelIdentity(m.GetLabel())
 		exporter := labelValue(m, "exporter")
@@ -176,9 +197,30 @@ func readCounterSeries(rows []*dto.Metric, p counterProfile, f *CounterFrame) {
 			invalidSample = true
 			continue
 		}
+		labels := labelMap(m)
+		if checkSource {
+			if instance, present := labels["service_instance_id"]; present {
+				if strings.TrimSpace(instance) == "" || (source != "" && instance != source) {
+					conflictingSource = true
+					continue
+				}
+				competingSources = competingSources || (explicitSource != "" && explicitSource != instance)
+				explicitSource = instance
+			}
+		}
 		f.Series[id] = c.GetValue()
 		f.ExporterIDs[id] = exporter
-		f.Labels[id] = labelMap(m)
+		f.Labels[id] = labels
+	}
+	if competingSources {
+		// Without a compatible singleton source, competing emitter IDs
+		// cannot establish receiver continuity on this endpoint.
+		clear(f.Series)
+		clear(f.Labels)
+		clear(f.ExporterIDs)
+	}
+	if conflictingSource || competingSources {
+		f.Gaps = append(f.Gaps, "conflicting_source_identity")
 	}
 	if unattributed {
 		f.uniqueExporters = nil

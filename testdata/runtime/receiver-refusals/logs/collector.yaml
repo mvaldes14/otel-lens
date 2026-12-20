@@ -1,0 +1,35 @@
+# Synthetic filelog fixture. No ports leave the network-disabled namespace.
+receivers:
+  filelog/fixture:
+    include: [/synthetic.log]
+    start_at: end
+    poll_interval: 50ms
+    retry_on_failure:
+      enabled: false
+exporters:
+  otlphttp/fixture:
+    endpoint: http://127.0.0.1:14318
+    timeout: 2s
+    sending_queue:
+      enabled: true
+      sizer: requests
+      queue_size: 4
+      num_consumers: 1
+    retry_on_failure:
+      enabled: false
+service:
+  telemetry:
+    logs:
+      level: error
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+  pipelines:
+    logs/fixture:
+      receivers: [filelog/fixture]
+      exporters: [otlphttp/fixture]

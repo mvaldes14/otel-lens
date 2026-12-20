@@ -72,7 +72,7 @@ type inspectCounterRule struct {
 	Gaps           []string              `json:"gaps"`
 	Series         []rules.CounterTarget `json:"series"`
 
-	componentNames map[string]string // rule-local labels; populated only on text opt-in
+	receiverNames map[string]string // keyed by rule-local series label; text opt-in only
 }
 
 type runtimeChecks struct {
@@ -82,9 +82,13 @@ type runtimeChecks struct {
 }
 
 func evaluateRuntime(result metrics.Result, interval time.Duration, claim string) runtimeChecks {
+	return evaluateRuntimeWithCounters(result, interval, claim, metrics.NormalizeCountersWithQueues)
+}
+
+func evaluateRuntimeWithCounters(result metrics.Result, interval time.Duration, claim string, normalize func(metrics.QueueData) []metrics.CounterData) runtimeChecks {
 	r := runtimeChecks{queues: metrics.NormalizeQueues(result.Samples, claim)}
 	r.pressure = rules.EvaluateQueuePressure(r.queues, interval)
-	for _, counter := range metrics.NormalizeCountersWithQueues(r.queues) {
+	for _, counter := range normalize(r.queues) {
 		r.counters = append(r.counters, rules.EvaluateCounterChange(counter, interval))
 	}
 	return r
@@ -116,6 +120,17 @@ func projectInspect(result metrics.Result, runtime runtimeChecks) Inspect {
 		r.CounterRules = append(r.CounterRules, projectCounterRule(check, "", "log_records"))
 	}
 	return r
+}
+
+// addReceiverNames preserves each rule's JSON labels and allows validated
+// receiver IDs only in standalone text when requested.
+func (r *inspectCounterRule) addReceiverNames() {
+	r.receiverNames = make(map[string]string)
+	for _, target := range r.Series {
+		if id := target.ReceiverID(); validOverviewName(id) {
+			r.receiverNames[target.Label] = id
+		}
+	}
 }
 
 func projectCounterRule(check rules.CounterReport, signal, unit string) inspectCounterRule {
