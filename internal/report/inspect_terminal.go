@@ -54,29 +54,11 @@ type terminalFinding struct {
 }
 
 func (r InspectOverview) terminalFindings() []terminalFinding {
-	var findings []terminalFinding
-	for _, e := range r.Exporters {
-		if e.Outcome != rules.Finding || e.Window == nil {
-			continue
-		}
-		target := "Exporter queue (RUN001 target " + strings.TrimPrefix(e.Label, "exporter#") + ")"
-		if s, ok := r.queueFindingSeries[e.Label]; ok {
-			target = s.Component + " " + s.Label
-		}
-		w := e.Window
-		occupancy := terminalPercent(100 * (w.MinSize / w.Capacity))
-		if w.MinSize != w.MaxSize {
-			occupancy += "–" + terminalPercent(100*(w.MaxSize/w.Capacity))
-		}
-		findings = append(findings, terminalFinding{
-			rule: string(r.Rule.ID), title: target + " [logs]: sustained queue pressure",
-			evidence: fmt.Sprintf("%s occupied at %d observations over %s (threshold ≥%d%% for ≥%ds); %s.", occupancy,
-				w.Observations, terminalSpan(inspectWindow{w.From, w.Through}), r.Rule.ThresholdPct, r.Rule.MinSeconds,
-				terminalWindow(inspectWindow{w.From, w.Through})),
-			next: r.Rule.Recommendation,
-		})
+	findings := r.appendQueueFindings(nil, r.Rule, r.Exporters)
+	for _, check := range r.QueuePressureBySignal {
+		findings = r.appendQueueFindings(findings, check.Rule, check.Exporters)
 	}
-	for _, rule := range r.CounterRules {
+	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules) {
 		for _, s := range rule.Series {
 			if s.Outcome != rules.Finding || s.Evidence == nil {
 				continue
@@ -88,13 +70,52 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			case "RUN003":
 				verb = "in failed send attempts"
 			}
+			title, target := rule.Title, s.Label
+			if rule.Signal != "" {
+				title += " [" + rule.Signal + "]"
+				target = s.Component + " " + target
+			}
 			d := s.Evidence
 			findings = append(findings, terminalFinding{
-				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", rule.Title, rule.Scope, s.Label),
-				evidence: fmt.Sprintf("%s log records %s; %s.", terminalNumber(d.Delta), verb, terminalWindow(inspectWindow{d.From, d.Through})),
-				next:     rule.Recommendation,
+				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", title, rule.Scope, target),
+				evidence: fmt.Sprintf("%s %s %s; %s.", terminalNumber(d.Delta), strings.ReplaceAll(rule.Units, "_", " "), verb,
+					terminalWindow(inspectWindow{d.From, d.Through})),
+				next: rule.Recommendation,
 			})
 		}
+	}
+	return findings
+}
+
+func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule inspectRule, exporters []inspectExporter) []terminalFinding {
+	for _, e := range exporters {
+		if e.Outcome != rules.Finding || e.Window == nil {
+			continue
+		}
+		target := "Exporter queue (RUN001 target " + strings.TrimPrefix(e.Label, "exporter#") + ")"
+		if s, ok := r.queueFindingSeries[queueFindingKey{e.Signal, e.Label}]; ok {
+			target = s.Component + " " + s.Label
+		}
+		w := e.Window
+		occupancy := terminalPercent(100 * (w.MinSize / w.Capacity))
+		if w.MinSize != w.MaxSize {
+			occupancy += "–" + terminalPercent(100*(w.MaxSize/w.Capacity))
+		}
+		occupancy += " occupied"
+		if e.Signal != "logs" {
+			sizes := terminalNumber(w.MinSize)
+			if w.MinSize != w.MaxSize {
+				sizes += "–" + terminalNumber(w.MaxSize)
+			}
+			occupancy += fmt.Sprintf(" (%s/%s %s)", sizes, terminalNumber(w.Capacity), rule.Units)
+		}
+		window := inspectWindow{w.From, w.Through}
+		findings = append(findings, terminalFinding{
+			rule: string(rule.ID), title: target + " [" + e.Signal + "]: sustained queue pressure",
+			evidence: fmt.Sprintf("%s at %d observations over %s (threshold ≥%d%% for ≥%ds); %s.", occupancy,
+				w.Observations, terminalSpan(window), rule.ThresholdPct, rule.MinSeconds, terminalWindow(window)),
+			next: rule.Recommendation,
+		})
 	}
 	return findings
 }
@@ -245,19 +266,49 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		}
 		fmt.Fprintf(out, "  Scrape gaps: %s.\n", strings.Join(gaps, ", "))
 	}
-	fmt.Fprintf(out, "  Rules: %s %s", r.Rule.ID, r.Rule.Outcome)
+	logsRule := string(r.Rule.ID)
+	if len(r.QueuePressureBySignal) != 0 {
+		logsRule += " [logs]"
+	}
+	fmt.Fprintf(out, "  Rules: %s %s", logsRule, r.Rule.Outcome)
+	for _, check := range r.QueuePressureBySignal {
+		fmt.Fprintf(out, " · %s [%s] %s", check.Rule.ID, check.Signal, check.Rule.Outcome)
+	}
 	for _, rule := range r.CounterRules {
 		fmt.Fprintf(out, " · %s %s", rule.ID, rule.Outcome)
 	}
 	fmt.Fprintln(out, ".")
-	writeRuleGaps(out, string(r.Rule.ID), r.Coverage.Gaps)
+	writeRuleGaps(out, logsRule, r.Coverage.Gaps)
 	for _, e := range r.Exporters {
-		writeRuleGaps(out, fmt.Sprintf("%s target %s", r.Rule.ID, strings.TrimPrefix(e.Label, "exporter#")), e.Gaps)
+		writeRuleGaps(out, logsRule+" target "+strings.TrimPrefix(e.Label, "exporter#"), e.Gaps)
+	}
+	for _, check := range r.QueuePressureBySignal {
+		name := fmt.Sprintf("%s [%s]", check.Rule.ID, check.Signal)
+		writeRuleGaps(out, name, check.Gaps)
+		for _, e := range check.Exporters {
+			writeRuleGaps(out, name+" target "+strings.TrimPrefix(e.Label, "exporter#"), e.Gaps)
+		}
 	}
 	for _, rule := range r.CounterRules {
 		writeRuleGaps(out, string(rule.ID), rule.Gaps)
 		for _, s := range rule.Series {
 			writeRuleGaps(out, fmt.Sprintf("%s %s", rule.ID, s.Label), s.Gaps)
+		}
+	}
+	for _, rule := range r.ExporterFailureRules {
+		label := fmt.Sprintf("%s [%s]", rule.ID, rule.Signal)
+		fmt.Fprintf(out, "  %s: %s", label, rule.Outcome)
+		if len(rule.Gaps) > 0 {
+			fmt.Fprintf(out, " (%s)", humanCodes(rule.Gaps))
+		}
+		fmt.Fprintln(out, ".")
+		for _, s := range rule.Series {
+			target := fmt.Sprintf("%s %s %s", label, s.Component, s.Label)
+			if d := s.Evidence; d != nil && d.Delta == 0 {
+				fmt.Fprintf(out, "  %s: observed zero change in %s; %s.\n", target, humanCodes([]string{rule.Units}),
+					terminalWindow(inspectWindow{d.From, d.Through}))
+			}
+			writeRuleGaps(out, target, s.Gaps)
 		}
 	}
 

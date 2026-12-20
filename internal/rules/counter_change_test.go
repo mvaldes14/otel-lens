@@ -8,6 +8,30 @@ import (
 	"github.com/mvaldes14/otel-lens/internal/metrics"
 )
 
+func TestNonLogCounterKeepsZeroWithoutPassingInterruptedSeries(t *testing.T) {
+	const cadence = time.Second
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	data := metrics.CounterData{Kind: metrics.EnqueueFailures, Signal: "metrics"}
+	for i, v := range []float64{9, 9, 2} {
+		at := start.Add(time.Duration(i) * cadence)
+		data.Frames = append(data.Frames, metrics.CounterFrame{Slot: at, CapturedAt: at, Series: map[string]float64{"series": v}})
+	}
+	r := EvaluateCounterChange(data, cadence)
+	if r.Outcome != Unknown || len(r.Targets) != 1 {
+		t.Fatalf("zero interval masked a later reset: %+v", r)
+	}
+	s := r.Targets[0]
+	if s.Outcome != Unknown || !slices.Contains(s.Gaps, "counter_reset") || s.Evidence == nil || s.Evidence.Delta != 0 {
+		t.Fatalf("want reset gap and retained observed zero: %+v", s)
+	}
+	at := start.Add(3 * cadence)
+	data.Frames = append(data.Frames, metrics.CounterFrame{Slot: at, CapturedAt: at, Series: map[string]float64{"series": 5}})
+	r = EvaluateCounterChange(data, cadence)
+	if r.Outcome != Finding || r.Targets[0].Evidence == nil || r.Targets[0].Evidence.Delta != 3 {
+		t.Fatalf("positive interval after reset no longer independently qualifies: %+v", r)
+	}
+}
+
 func TestCounterIntervals(t *testing.T) {
 	const cadence = time.Second
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

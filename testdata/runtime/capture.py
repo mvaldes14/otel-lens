@@ -17,7 +17,34 @@ REQUEST_INTERVAL = 0.05
 PRIVATE_LABEL = re.compile(r'([,{](?:service_instance_id|host_id|host_name|k8s_pod_uid|k8s_pod_name)=)"(?:[^"\\]|\\.)*"')
 
 
-def capture(release, image, platform, out):
+def payload(signal):
+    now = str(time.time_ns())
+    if signal == "metrics":
+        return {"resourceMetrics": [{"scopeMetrics": [{"metrics": [{
+            "name": "fixture_gauge", "gauge": {"dataPoints": [{"timeUnixNano": now, "asInt": "1"}]},
+        }]}]}]}
+    if signal == "traces":
+        return {"resourceSpans": [{"scopeSpans": [{"spans": [{
+            "traceId": "0102030405060708090a0b0c0d0e0f10", "spanId": "0102030405060708",
+            "name": "fixture_span", "startTimeUnixNano": now, "endTimeUnixNano": now,
+        }]}]}]}
+    return {"resourceLogs": [{
+        "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "fixture"}}]},
+        "scopeLogs": [{"scope": {"name": "fixture"}, "logRecords": [{
+            "timeUnixNano": now, "body": {"stringValue": "synthetic fixture"},
+        }]}],
+    }]}
+
+
+def excerpt(data, signal):
+    if signal == "logs":
+        return data
+    item = "metric_points" if signal == "metrics" else "spans"
+    families = re.compile(rf"(?:# (?:HELP|TYPE) )?(?:target_info|otelcol_exporter_(?:enqueue|send)_failed_{item}(?:_total)?)(?=[ {{])")
+    return "".join(line for line in data.splitlines(keepends=True) if families.match(line))
+
+
+def capture(release, image, platform, out, signal):
     stop = threading.Event()
     fail = threading.Event()
     traffic = collections.Counter()
@@ -34,7 +61,7 @@ def capture(release, image, platform, out):
     class Sink(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             length = int(self.headers.get("Content-Length", "0"))
-            if self.path != "/v1/logs" or not 0 < length <= 64 * 1024:
+            if self.path != f"/v1/{signal}" or not 0 < length <= 64 * 1024:
                 self.send_error(400)
                 return
             self.rfile.read(length)
@@ -58,16 +85,11 @@ def capture(release, image, platform, out):
 
     def feed():
         while not stop.is_set():
-            payload = json.dumps({"resourceLogs": [{
-                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "fixture"}}]},
-                "scopeLogs": [{"scope": {"name": "fixture"}, "logRecords": [{
-                    "timeUnixNano": str(time.time_ns()), "body": {"stringValue": "synthetic fixture"},
-                }]}],
-            }]}).encode()
+            body = json.dumps(payload(signal)).encode()
             try:
                 conn = http.client.HTTPConnection("127.0.0.1", 4318, timeout=2)
                 try:
-                    conn.request("POST", "/v1/logs", payload, {"Content-Type": "application/json"})
+                    conn.request("POST", f"/v1/{signal}", body, {"Content-Type": "application/json"})
                     res = conn.getresponse()
                     count("otlp_http_200" if res.status == 200 else "otlp_http_non_200")
                 finally:
@@ -120,7 +142,7 @@ def capture(release, image, platform, out):
                         time.sleep(SCRAPE_INTERVAL)
                     data = scrape()
                     file = f"{scenario}-{i}.prom"
-                    (out / file).write_text(data, encoding="utf-8")
+                    (out / file).write_text(excerpt(data, signal), encoding="utf-8")
                     samples.append({
                         "file": file,
                         "captured_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds"),
@@ -128,15 +150,15 @@ def capture(release, image, platform, out):
                     })
                 scenarios[scenario] = {"samples": samples, "harness_counts": dict(collections.Counter(totals()) - before)}
             if scenarios["healthy"]["harness_counts"].get("sink_accepted", 0) == 0:
-                raise RuntimeError("healthy sink did not receive synthetic logs")
+                raise RuntimeError(f"healthy sink did not receive synthetic {signal}")
             if scenarios["failed"]["harness_counts"].get("sink_rejected", 0) == 0:
-                raise RuntimeError("controlled failure did not reject synthetic logs")
+                raise RuntimeError(f"controlled failure did not reject synthetic {signal}")
             manifest = {
                 "distribution": "opentelemetry-collector-contrib",
                 "release": release,
                 "image": image,
                 "platform": platform,
-                "signal": "logs",
+                "signal": signal,
                 "exposition": "Prometheus text 0.0.4",
                 "scenarios": scenarios,
             }
@@ -150,5 +172,5 @@ def capture(release, image, platform, out):
 
 
 if __name__ == "__main__":
-    release, image, platform, out = sys.argv[1:]
-    capture(release, image, platform, pathlib.Path(out))
+    release, image, platform, out, signal = sys.argv[1:]
+    capture(release, image, platform, pathlib.Path(out), signal)

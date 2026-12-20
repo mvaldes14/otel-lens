@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,28 @@ type QueueFrame struct {
 	CaptureGap       string
 	SourceBreak      string // breaks continuity before this sample
 	groupGaps        map[string][]string
+	observedSignals  map[string]bool
+}
+
+// ObservedSignal reports whether the queue input could be attributed to this
+// signal at all, even if no compatible pair could be formed.
+func (d QueueData) ObservedSignal(signal string) bool {
+	return slices.ContainsFunc(d.Frames, func(f QueueFrame) bool { return f.observedSignals[signal] })
+}
+
+// PressureGap reports missing or unattributed evidence for a signal in this
+// frame. Gaps on fully identified series are kept on their own QueuePoint.
+func (f QueueFrame) PressureGap(signal string) string {
+	if signal == "logs" {
+		return f.Gap
+	}
+	if slices.Contains(f.groupGaps[signal], "unsupported_or_unattributed_series") {
+		return "unattributed_queue_series"
+	}
+	if !f.observedSignals[signal] {
+		return "missing_queue_pair"
+	}
+	return ""
 }
 
 type QueuePoint struct {
@@ -146,8 +169,11 @@ func readQueues(families map[string]*dto.MetricFamily) QueueFrame {
 	ambiguous := make(map[string]bool)
 	size, sizeGap := readQueueGauge(families, queueSizeProfile, ambiguous)
 	capacity, capacityGap := readQueueGauge(families, queueCapacityProfile, ambiguous)
-	frame := QueueFrame{Queues: make(map[string]QueuePoint), groupGaps: make(map[string][]string)}
+	frame := QueueFrame{Queues: make(map[string]QueuePoint), groupGaps: make(map[string][]string), observedSignals: make(map[string]bool)}
 	for _, signal := range []string{"logs", "metrics", "traces"} {
+		if ambiguous[signal] {
+			frame.observedSignals[signal] = true
+		}
 		for _, gap := range []string{sizeGap, capacityGap} {
 			if gap != "" {
 				frame.groupGaps[signal] = append(frame.groupGaps[signal], gap)
@@ -163,7 +189,6 @@ func readQueues(families map[string]*dto.MetricFamily) QueueFrame {
 	for id := range capacity {
 		frame.Queues[id] = QueuePoint{}
 	}
-	logs := false
 	for id := range frame.Queues {
 		s, sOK := size[id]
 		c, cOK := capacity[id]
@@ -172,7 +197,7 @@ func readQueues(families map[string]*dto.MetricFamily) QueueFrame {
 			identity = c
 		}
 		p := QueuePoint{ExporterID: identity.exporterID, Signal: identity.signal, Labels: identity.labels}
-		logs = logs || p.Signal == "logs"
+		frame.observedSignals[p.Signal] = true
 		switch {
 		case ambiguous[""] || ambiguous[p.Signal]:
 			p.Gap = "ambiguous_queue_pair"
@@ -192,7 +217,7 @@ func readQueues(families map[string]*dto.MetricFamily) QueueFrame {
 	switch {
 	case ambiguous[""] || ambiguous["logs"]:
 		frame.Gap = "unattributed_queue_series"
-	case !logs:
+	case !frame.observedSignals["logs"]:
 		frame.Gap = "missing_queue_pair"
 	}
 	return frame

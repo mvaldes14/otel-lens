@@ -37,6 +37,10 @@ COVERAGE
   Rules: RUN001 finding · RUN002 pass · RUN003 unknown · RUN004 unknown.
   RUN003: missing counter family.
   RUN004: missing counter family.
+  RUN002 [metrics]: unknown (missing counter family).
+  RUN003 [metrics]: unknown (missing counter family).
+  RUN002 [traces]: unknown (missing counter family).
+  RUN003 [traces]: unknown (missing counter family).
   No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
   * Older evidence; newer compatible measurements were unavailable.
   — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.

@@ -69,10 +69,12 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 		return decoded
 	}
 	fields := decode(data)
-	overview, ok := fields["operational_overview"]
+	overview, hasOverview := fields["operational_overview"]
+	_, hasExporterFailures := fields["exporter_failure_rules"]
 	delete(fields, "operational_overview")
-	if !ok || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
-		t.Fatal("expected exactly one additive inspect JSON field")
+	delete(fields, "exporter_failure_rules")
+	if !hasOverview || !hasExporterFailures || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+		t.Fatal("expected only additive standalone inspect JSON fields")
 	}
 	var pretty bytes.Buffer
 	if err := json.Indent(&pretty, overview, "", "  "); err != nil {

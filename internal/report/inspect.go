@@ -68,6 +68,7 @@ type inspectCounterRule struct {
 	Metric         string                `json:"metric,omitempty"`
 	Units          string                `json:"units"`
 	Scope          string                `json:"scope"`
+	Signal         string                `json:"signal,omitempty"`
 	Gaps           []string              `json:"gaps"`
 	Series         []rules.CounterTarget `json:"series"`
 }
@@ -92,18 +93,11 @@ func NewInspect(result metrics.Result, interval time.Duration, claim string) Ins
 }
 
 func projectInspect(result metrics.Result, runtime runtimeChecks) Inspect {
-	checks := runtime.pressure
+	check := projectQueuePressure("logs", runtime.pressure)
 	r := Inspect{
 		SchemaVersion: 1, Command: "inspect", Source: runtime.queues.Source,
-		Coverage: inspectCoverage{UsableSamples: len(result.Samples), CollectionGaps: map[metrics.Status]int{}, Gaps: checks.Gaps},
-		Rule: inspectRule{ID: rules.QueuePressureID, Outcome: checks.Outcome, ThresholdPct: rules.QueuePressurePercent,
-			MinSeconds: int(rules.QueuePressureWindow / time.Second), SizeFamily: metrics.QueueSizeFamily,
-			CapacityFamily: metrics.QueueCapacityFamily, Units: "queue_units"},
-		Exporters: []inspectExporter{},
-	}
-	if r.Rule.Outcome == rules.Finding {
-		r.Rule.Severity = "warning"
-		r.Rule.Recommendation = queueRecommendation
+		Coverage: inspectCoverage{UsableSamples: len(result.Samples), CollectionGaps: map[metrics.Status]int{}, Gaps: check.Gaps},
+		Rule:     check.Rule, Exporters: check.Exporters,
 	}
 	if len(result.Samples) > 0 {
 		r.Window = inspectWindow{result.Samples[0].CapturedAt.UTC(), result.Samples[len(result.Samples)-1].CapturedAt.UTC()}
@@ -111,26 +105,54 @@ func projectInspect(result metrics.Result, runtime runtimeChecks) Inspect {
 	for _, d := range result.Diagnostics {
 		r.Coverage.CollectionGaps[d.Status]++
 	}
-	for _, t := range checks.Targets {
-		if t.Outcome == rules.Unknown {
+	for _, e := range r.Exporters {
+		if e.Outcome == rules.Unknown {
 			r.Coverage.UnknownTargets++
 		}
-		r.Exporters = append(r.Exporters, inspectExporter{t.Exporter, "logs", "exporter", t.Outcome, t.Valid, t.Latest, t.Window, t.Gaps})
 	}
 	for _, check := range runtime.counters {
-		counter := inspectCounterRule{ID: check.ID, Title: check.Title, Outcome: check.Outcome, Metric: check.Family,
-			Units: "log_records", Scope: check.Scope, Gaps: check.Gaps, Series: check.Targets}
-		if check.Outcome == rules.Finding {
-			counter.Severity = "warning"
-			counter.Recommendation = check.Recommendation
-		}
-		r.CounterRules = append(r.CounterRules, counter)
+		r.CounterRules = append(r.CounterRules, projectCounterRule(check, "", "log_records"))
+	}
+	return r
+}
+
+func projectCounterRule(check rules.CounterReport, signal, unit string) inspectCounterRule {
+	r := inspectCounterRule{ID: check.ID, Title: check.Title, Outcome: check.Outcome, Metric: check.Family,
+		Units: unit, Scope: check.Scope, Signal: signal, Gaps: check.Gaps, Series: check.Targets}
+	if check.Outcome == rules.Finding {
+		r.Severity = "warning"
+		r.Recommendation = check.Recommendation
+	}
+	return r
+}
+
+type inspectSignalQueuePressure struct {
+	Signal    string            `json:"signal"`
+	Rule      inspectRule       `json:"rule"`
+	Gaps      []string          `json:"gaps"`
+	Exporters []inspectExporter `json:"exporters"`
+}
+
+func projectQueuePressure(signal string, check rules.QueuePressureReport) inspectSignalQueuePressure {
+	r := inspectSignalQueuePressure{
+		Signal: signal, Gaps: check.Gaps,
+		Rule: inspectRule{ID: rules.QueuePressureID, Outcome: check.Outcome, ThresholdPct: rules.QueuePressurePercent,
+			MinSeconds: int(rules.QueuePressureWindow / time.Second), SizeFamily: metrics.QueueSizeFamily,
+			CapacityFamily: metrics.QueueCapacityFamily, Units: "queue_units"},
+		Exporters: make([]inspectExporter, 0, len(check.Targets)),
+	}
+	if r.Rule.Outcome == rules.Finding {
+		r.Rule.Severity = "warning"
+		r.Rule.Recommendation = queueRecommendation
+	}
+	for _, t := range check.Targets {
+		r.Exporters = append(r.Exporters, inspectExporter{t.Exporter, signal, "exporter", t.Outcome, t.Valid, t.Latest, t.Window, t.Gaps})
 	}
 	return r
 }
 
 func (r Inspect) MeetsThreshold(threshold string) bool {
-	if threshold != "info" && threshold != "warning" {
+	if !matchesWarningThreshold(threshold) {
 		return false
 	}
 	if r.Rule.Outcome == rules.Finding {
@@ -142,6 +164,10 @@ func (r Inspect) MeetsThreshold(threshold string) bool {
 		}
 	}
 	return false
+}
+
+func matchesWarningThreshold(threshold string) bool {
+	return threshold == "info" || threshold == "warning"
 }
 
 func (r Inspect) JSON() ([]byte, error) {
