@@ -44,7 +44,7 @@ func (r InspectOverview) Text() []byte {
 	}
 	writeTerminalExporters(&out, groups)
 	writeTerminalThroughput(&out, groups)
-	writeTerminalProcess(&out, groups)
+	writeTerminalProcess(&out, groups, r.OperationalOverview.ProcessBudgets)
 	r.writeTerminalCoverage(&out)
 	return out.Bytes()
 }
@@ -216,7 +216,7 @@ func terminalRateCell(g overviewGroup) string {
 	return unavailable
 }
 
-func writeTerminalProcess(out io.Writer, groups map[metrics.OverviewKind]overviewGroup) {
+func writeTerminalProcess(out io.Writer, groups map[metrics.OverviewKind]overviewGroup, budgets *overviewProcessBudgets) {
 	fmt.Fprintln(out, "\nPROCESS (instance scope)")
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	for _, field := range []struct {
@@ -234,21 +234,83 @@ func writeTerminalProcess(out io.Writer, groups map[metrics.OverviewKind]overvie
 			value := terminalInstant(s, g.Unit)
 			if s.Rate != nil {
 				value = formatOverviewValue(s.Rate.Value, g.Unit) + staleMark(s)
-			}
-			if s.CPUAverage != nil && s.CPUPeak != nil {
-				value += fmt.Sprintf(" latest · %s avg · %s peak sampled", formatOverviewValue(s.CPUAverage.Value, g.Unit), formatOverviewValue(s.CPUPeak.Value, g.Unit))
-			}
-			if s.RSSGrowth != nil {
-				value += fmt.Sprintf(" · %s change over %s", formatOverviewValue(s.RSSGrowth.Value, g.Unit), terminalSpan(s.RSSGrowth.inspectWindow))
+				if field.kind == metrics.ProcessCPU {
+					value += " latest"
+				}
 			}
 			name := field.name
 			if len(g.Series) > 1 {
 				name += " " + s.Label
 			}
 			fmt.Fprintf(w, "  %s\t%s\n", name, value)
+			mark := staleMark(s)
+			writeTerminalProcessWindow(w, "Average", s.CPUAverage, g.Unit, mark, false)
+			writeTerminalProcessWindow(w, "Sampled interval peak", s.CPUPeak, g.Unit, mark, false)
+			writeTerminalProcessWindow(w, "Change", s.RSSGrowth, g.Unit, mark, true)
+			if s.RSSPeak != nil {
+				writeTerminalProcessWindow(w, "Sampled peak", &s.RSSPeak.overviewInterval, g.Unit, mark, false)
+			}
 		}
 	}
 	_ = w.Flush()
+	if budgets != nil {
+		if budgets.CPUCores > 0 {
+			writeTerminalBudgetInput(out, "CPU", formatOverviewValue(budgets.CPUCores, "cores"), budgets.CPUGap)
+		}
+		if budgets.MemoryBytes > 0 {
+			writeTerminalBudgetInput(out, "RSS", formatOverviewValue(float64(budgets.MemoryBytes), "bytes"), budgets.MemoryGap)
+		}
+	}
+}
+
+func writeTerminalProcessWindow(w io.Writer, name string, observation *overviewInterval, unit, mark string, signed bool) {
+	if observation == nil {
+		return
+	}
+	value := formatOverviewValue(observation.Value, unit)
+	if signed {
+		value = terminalSignedResource(observation.Value, unit)
+	}
+	window := "at " + overviewTime(observation.Through)
+	if !observation.From.Equal(observation.Through) {
+		window = terminalSpan(observation.inspectWindow) + " to " + overviewTime(observation.Through)
+	}
+	fmt.Fprintf(w, "    %s\t%s%s · %s\n", name, value, mark, window)
+	if budget := observation.Budget; budget != nil {
+		percent, headroom := unavailable, unavailable
+		if budget.UsedPercent != nil {
+			percent = terminalPercent(*budget.UsedPercent)
+			if percent == "100%" {
+				if strings.HasPrefix(budget.Headroom.String(), "-") {
+					percent = ">100%"
+				} else if budget.Headroom != "0" {
+					percent = "<100%"
+				}
+			}
+		}
+		if value, err := budget.Headroom.Float64(); err == nil {
+			headroom = terminalSignedResource(value, unit)
+		}
+		fmt.Fprintf(w, "    \t%s of budget · %s headroom\n", percent, headroom)
+	}
+}
+
+func terminalSignedResource(value float64, unit string) string {
+	if value < 0 {
+		return "-" + formatOverviewValue(-value, unit)
+	}
+	if value > 0 {
+		return "+" + formatOverviewValue(value, unit)
+	}
+	return formatOverviewValue(0, unit)
+}
+
+func writeTerminalBudgetInput(out io.Writer, name, value, gap string) {
+	fmt.Fprintf(out, "  %s process budget (user-supplied): %s", name, value)
+	if gap != "" {
+		fmt.Fprintf(out, "; comparison unavailable (%s)", humanCodes([]string{gap}))
+	}
+	fmt.Fprintln(out)
 }
 
 func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
@@ -367,7 +429,11 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 	if unverified {
 		fmt.Fprintln(out, "  Source continuity unverified. Sample a single Collector directly to avoid mixing sources.")
 	}
-	fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.")
+	if r.OperationalOverview.ProcessBudgets == nil {
+		fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.")
+	} else {
+		fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and enforced resource limits are unknown.")
+	}
 	fmt.Fprintln(out, "  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
 	if len(names) > 0 {
 		fmt.Fprintln(out, "  Component names (opt-in; review before sharing):")
@@ -401,7 +467,7 @@ func humanCodes(codes []string) string {
 }
 
 func staleMark(s overviewSeries) string {
-	if slices.Contains(s.Gaps, "newer_evidence_unavailable") {
+	if s.stale() {
 		return "*"
 	}
 	return ""

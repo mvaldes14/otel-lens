@@ -47,8 +47,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	var configPath, endpoint, collectorVersion *string
 	var duration, interval, timeout *time.Duration
 	var showComponentNames bool
+	var budgets report.ProcessBudgets
 	if command == "inspect" {
 		flags.BoolVar(&showComponentNames, "show-component-names", false, "show validated component IDs in text only; review before sharing")
+		registerProcessBudgetFlags(flags, &budgets)
 	} else {
 		configPath = flags.String("config", "", "local Collector YAML file")
 	}
@@ -96,7 +98,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return audit(*configPath, *format, *failOn, stdout, stderr)
 	case "inspect":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
-		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, showComponentNames, stdout, stderr)
+		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, showComponentNames, budgets, stdout, stderr)
 	case "diagnose":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
 		return diagnose(*configPath, *endpoint, *collectorVersion, opts, *format, *failOn, stdout, stderr)
@@ -105,7 +107,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, showComponentNames bool, stdout, stderr io.Writer) int {
+func inspect(endpoint, claim string, opts metrics.Options, format, threshold string, showComponentNames bool, budgets report.ProcessBudgets, stdout, stderr io.Writer) int {
 	result, err := metrics.Collect(context.Background(), endpoint, opts)
 	if err != nil {
 		switch err {
@@ -115,7 +117,7 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 			return fail(stderr, "cannot collect metrics")
 		}
 	}
-	r := report.NewInspectOverview(result, opts.Interval, claim, showComponentNames)
+	r := report.NewInspectOverviewWithBudgets(result, opts.Interval, claim, showComponentNames, budgets)
 	var data []byte
 	if format == "json" {
 		data, err = r.JSON()

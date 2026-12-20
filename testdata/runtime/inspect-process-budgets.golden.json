@@ -1,0 +1,84 @@
+{
+  "process_budgets": {
+    "scope": "process",
+    "provenance": "user_supplied",
+    "cpu_cores": 1,
+    "memory_bytes": 2048
+  },
+  "process_groups": [
+    {
+      "kind": "process_cpu",
+      "scope": "instance",
+      "unit": "cores",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_cpu_seconds"
+          ],
+          "state": "observed",
+          "rate": {
+            "from": "2026-01-01T00:00:05Z",
+            "through": "2026-01-01T00:00:11Z",
+            "value": 0.16666666666666666
+          },
+          "average": {
+            "from": "2026-01-01T00:00:00Z",
+            "through": "2026-01-01T00:00:11Z",
+            "value": 1,
+            "budget_comparison": {
+              "used_percent": 100,
+              "headroom": 0
+            }
+          },
+          "peak_sampled": {
+            "from": "2026-01-01T00:00:00Z",
+            "through": "2026-01-01T00:00:05Z",
+            "value": 2,
+            "budget_comparison": {
+              "used_percent": 200,
+              "headroom": -1
+            }
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    },
+    {
+      "kind": "process_rss",
+      "scope": "instance",
+      "unit": "bytes",
+      "series": [
+        {
+          "series": "series#1",
+          "metrics": [
+            "otelcol_process_memory_rss"
+          ],
+          "state": "observed",
+          "instant": {
+            "at": "2026-01-01T00:00:11Z",
+            "value": 1536
+          },
+          "growth": {
+            "from": "2026-01-01T00:00:00Z",
+            "through": "2026-01-01T00:00:11Z",
+            "value": 1024
+          },
+          "rss_peak_sampled": {
+            "from": "2026-01-01T00:00:00Z",
+            "through": "2026-01-01T00:00:11Z",
+            "value": 4096,
+            "budget_comparison": {
+              "used_percent": 200,
+              "headroom": -2048
+            },
+            "at": "2026-01-01T00:00:05Z"
+          },
+          "gaps": []
+        }
+      ],
+      "gaps": []
+    }
+  ]
+}

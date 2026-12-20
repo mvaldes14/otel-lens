@@ -6,6 +6,27 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
+// RSSPeak returns the largest sampled point within the same contiguous run
+// as RSSGrowth, or the latest point alone if there is no valid interval.
+// It is not a maximum between scrapes or a process high-water mark.
+func (s OverviewSeries) RSSPeak() (window *OverviewWindow, at *OverviewPoint) {
+	if s.Latest == nil {
+		return nil, nil
+	}
+	windows := s.latestContinuousWindows()
+	if len(windows) == 0 || !windows[len(windows)-1].Through.At.Equal(s.Latest.At) {
+		return &OverviewWindow{From: *s.Latest, Through: *s.Latest, Value: s.Latest.Value}, s.Latest
+	}
+	first := windows[0].From
+	peak := first
+	for _, w := range windows {
+		if w.Through.Value > peak.Value {
+			peak = w.Through
+		}
+	}
+	return &OverviewWindow{From: first, Through: *s.Latest, Value: peak.Value}, &peak
+}
+
 func (p overviewProfile) measuresProcessResources() bool {
 	return p.kind == ProcessCPU || p.kind == ProcessRSS
 }

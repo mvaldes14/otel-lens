@@ -106,7 +106,8 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	}
 }
 
-func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
+func overviewProcessFixturePair(t *testing.T) metrics.Result {
+	t.Helper()
 	var result metrics.Result
 	for i, capture := range []string{"signoz-0.144.5-1.prom", "signoz-0.144.5-2.prom"} {
 		file := filepath.Join("..", "..", "testdata", "runtime", "process-identity", capture)
@@ -122,7 +123,11 @@ func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
 		at := time.Date(2026, 1, 1, 0, 0, 5*i, 0, time.UTC)
 		result.Samples = append(result.Samples, metrics.Sample{Slot: at, CapturedAt: at, Families: families})
 	}
-	r := NewInspectOverview(result, 5*time.Second, "9.9.9", true)
+	return result
+}
+
+func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
+	r := NewInspectOverview(overviewProcessFixturePair(t), 5*time.Second, "9.9.9", true)
 	data, err := r.JSON()
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +144,9 @@ func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
 		}
 	}
 	terminal := strings.Join(strings.Fields(string(text)), " ")
-	if !strings.Contains(terminal, "PROCESS (instance scope) CPU 8 mCPU latest") || !strings.Contains(terminal, "RSS 163.6 MiB · 5.395 MiB change over 5s") {
+	if !strings.Contains(terminal, "PROCESS (instance scope) CPU 8 mCPU latest") ||
+		!strings.Contains(terminal, "Change +5.395 MiB · 5s to 2026-01-01T00:00:05Z") ||
+		!strings.Contains(terminal, "Sampled peak 163.6 MiB · 5s to 2026-01-01T00:00:05Z") {
 		t.Errorf("expected instance CPU and RSS in terminal output:\n%s", text)
 	}
 	var decoded struct {
