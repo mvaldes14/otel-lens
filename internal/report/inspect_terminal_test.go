@@ -58,8 +58,8 @@ func TestInspectTerminalHealthyAndPartialGoldens(t *testing.T) {
 func TestInspectTerminalLinksQueueFindingByEvidenceNotOrdinal(t *testing.T) {
 	result := overviewFixtureResult(t)
 	for _, sample := range result.Samples {
-		// A metrics exporter comes before the logs exporter in the overview
-		// inventory, but does not participate in the logs-only RUN001 rule.
+		// A metrics exporter comes before the logs exporter in the overview.
+		// Both have RUN001 target exporter#1 in their own signal.
 		for _, family := range []string{metrics.QueueSizeFamily, metrics.QueueCapacityFamily} {
 			f := sample.Families[family]
 			row := proto.CloneOf(f.Metric[0])
@@ -76,7 +76,9 @@ func TestInspectTerminalLinksQueueFindingByEvidenceNotOrdinal(t *testing.T) {
 	}
 	r := NewInspectOverview(result, 5*time.Second, "", false)
 	text := string(r.Text())
-	if !strings.Contains(text, "RUN001  exporter#2 series#1 [logs]: sustained queue pressure") || len(r.Exporters) != 1 || r.Exporters[0].Label != "exporter#1" {
+	if !strings.Contains(text, "RUN001  exporter#2 series#1 [logs]: sustained queue pressure") ||
+		!strings.Contains(text, "RUN001  exporter#1 series#1 [metrics]: sustained queue pressure") ||
+		len(r.Exporters) != 1 || r.Exporters[0].Label != "exporter#1" {
 		t.Fatalf("queue finding used the wrong ordinal:\n%s", text)
 	}
 	if strings.Contains(text, "aaa/private") {

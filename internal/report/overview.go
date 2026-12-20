@@ -13,12 +13,17 @@ import (
 )
 
 // InspectOverview is the standalone inspect projection. Diagnose deliberately
-// embeds the original Inspect report, without this additive field or names.
+// embeds the original Inspect report, without the overview or non-log checks.
 type InspectOverview struct {
 	Inspect
-	OperationalOverview operationalOverview `json:"operational_overview"`
+	OperationalOverview   operationalOverview          `json:"operational_overview"`
+	QueuePressureBySignal []inspectSignalQueuePressure `json:"queue_pressure_by_signal,omitempty"`
 
-	queueFindingSeries map[string]overviewSeries // text-only links, keyed by RUN001 target
+	queueFindingSeries map[queueFindingKey]overviewSeries // text-only links
+}
+
+type queueFindingKey struct {
+	signal, target string
 }
 
 type operationalOverview struct {
@@ -91,7 +96,12 @@ type queueFailures struct {
 
 func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
 	runtime := evaluateRuntime(result, cadence, claim)
-	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[string]overviewSeries)}
+	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[queueFindingKey]overviewSeries)}
+	pressure := map[string]rules.QueuePressureReport{"logs": runtime.pressure}
+	for _, check := range rules.EvaluateNonLogQueuePressure(runtime.queues, cadence) {
+		pressure[check.Signal] = check.QueuePressureReport
+		r.QueuePressureBySignal = append(r.QueuePressureBySignal, projectQueuePressure(check.Signal, check.QueuePressureReport))
+	}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
 	o := operationalOverview{
@@ -183,10 +193,10 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 			if s.Rate != nil || s.Instant != nil || s.Queue != nil {
 				s.State = "observed"
 			}
-			if group.Kind == metrics.ExporterQueue {
-				for _, target := range runtime.pressure.Targets {
+			if group.Kind.IsQueue() {
+				for _, target := range pressure[group.Signal].Targets {
 					if target.MatchesFindingSeries(series) {
-						r.queueFindingSeries[target.Exporter] = s
+						r.queueFindingSeries[queueFindingKey{group.Signal, target.Exporter}] = s
 					}
 				}
 			}
@@ -267,6 +277,15 @@ func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
 	default:
 		return "Unknown observation", "unknown"
 	}
+}
+
+func (r InspectOverview) MeetsThreshold(threshold string) bool {
+	if r.Inspect.MeetsThreshold(threshold) {
+		return true
+	}
+	return matchesWarningThreshold(threshold) && slices.ContainsFunc(r.QueuePressureBySignal, func(check inspectSignalQueuePressure) bool {
+		return check.Rule.Outcome == rules.Finding
+	})
 }
 
 func (r InspectOverview) JSON() ([]byte, error) {

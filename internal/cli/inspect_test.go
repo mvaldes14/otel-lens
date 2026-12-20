@@ -62,6 +62,67 @@ func TestInspectHTTPExitsAndRedaction(t *testing.T) {
 	}
 }
 
+func TestInspectNonLogQueuePressureGate(t *testing.T) {
+	fixture, err := os.ReadFile("../../testdata/runtime/signals/contrib-0.166.0.prom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, signal := range []string{"metrics", "traces"} {
+		for _, tc := range []struct {
+			name, gate, duration, size, outcome string
+			code                                int
+		}{
+			{"warning gate", "warning", "7s", "4", "finding", 1},
+			{"info gate", "info", "7s", "4", "finding", 1},
+			{"critical gate", "critical", "7s", "4", "finding", 0},
+			{"no gate", "", "7s", "4", "finding", 0},
+			{"observed zero", "warning", "7s", "0", "pass", 0},
+			{"one scrape", "warning", "1s", "4", "unknown", 0},
+		} {
+			t.Run(signal+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				var rows []string
+				for _, line := range strings.Split(string(fixture), "\n") {
+					if strings.HasPrefix(line, "# HELP otelcol_exporter_queue_") || strings.HasPrefix(line, "# TYPE otelcol_exporter_queue_") {
+						rows = append(rows, line)
+					} else if strings.HasPrefix(line, "otelcol_exporter_queue_") && strings.Contains(line, `data_type="`+signal+`"`) {
+						line = strings.ReplaceAll(line, "otlphttp/fixture", "otlphttp/exporter-private")
+						if strings.HasPrefix(line, "otelcol_exporter_queue_size{") {
+							line = strings.TrimSuffix(line, " 0") + " " + tc.size
+						}
+						rows = append(rows, line)
+					}
+				}
+				body := []byte(strings.Join(rows, "\n") + "\n")
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+					w.Write(body)
+				}))
+				defer srv.Close()
+				var stdout, stderr bytes.Buffer
+				code := Run([]string{"inspect", "--endpoint", srv.URL + "/private-path?q=private-token",
+					"--duration", tc.duration, "--interval=6s", "--timeout=1s", "--format=json", "--fail-on=" + tc.gate}, &stdout, &stderr)
+				if code != tc.code || stderr.Len() != 0 || strings.Contains(stdout.String(), "private") {
+					t.Fatalf("exit %d, want %d; stdout=%s stderr=%s", code, tc.code, &stdout, &stderr)
+				}
+				var result struct {
+					Rule    struct{ Outcome string }
+					Signals []struct {
+						Signal string
+						Rule   struct{ ID, Outcome string }
+					} `json:"queue_pressure_by_signal"`
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.Rule.Outcome != "unknown" || len(result.Signals) != 1 || result.Signals[0].Signal != signal || result.Signals[0].Rule.ID != "RUN001" || result.Signals[0].Rule.Outcome != tc.outcome {
+					t.Fatalf("incorrect scope or outcome: %s", &stdout)
+				}
+			})
+		}
+	}
+}
+
 func TestInspectMeasuresAlternateAliasesWithoutRuntimeProfile(t *testing.T) {
 	t.Parallel()
 	var bodies []string

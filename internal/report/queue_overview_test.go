@@ -151,32 +151,6 @@ func TestQueueFailureEvidenceUsesLatestDeltaNotRuleMaximum(t *testing.T) {
 	}
 }
 
-func TestNonLogQueueIsMeasuredWithoutChangingRUN001Scope(t *testing.T) {
-	result := overviewFixtureResult(t)
-	for _, sample := range result.Samples {
-		for _, name := range []string{metrics.QueueSizeFamily, metrics.QueueCapacityFamily} {
-			for _, label := range sample.Families[name].Metric[0].Label {
-				if label.GetName() == "data_type" {
-					label.Value = proto.String("metrics")
-				}
-			}
-		}
-	}
-	r := NewInspectOverview(result, 5*time.Second, "", false)
-	if r.Rule.Outcome != rules.Unknown || len(r.Exporters) != 0 {
-		t.Fatal("RUN001 logs scope expanded to metrics")
-	}
-	for _, g := range r.OperationalOverview.Groups {
-		if g.Kind == metrics.ExporterMetricsQueue && len(g.Series) == 1 {
-			q := g.Series[0].Queue
-			if q != nil && q.NetRate != nil && q.OccupancyPercent == 100 && q.Failures == nil {
-				return
-			}
-		}
-	}
-	t.Fatal("missing metrics queue or incorrectly attributed logs failure counters")
-}
-
 func TestQueueFailureCorrelationRejectsCounterAliasCollision(t *testing.T) {
 	result := overviewFixtureResult(t)
 	third := overviewFixtureResult(t).Samples[1]
