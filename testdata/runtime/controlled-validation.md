@@ -4,6 +4,7 @@
 |---|---|---|
 | DO-994 | Logs: clean load, sustained exporter queue saturation, enqueue and send failures, unreachable destination, HTTP 429 retry/backoff and settled idle control. Existing non-log failure fixtures reverified separately. | [DO-994 terminal and JSON stdout](controlled-exporter-do-994.md) |
 | DO-995 | Instance process measurements: idle, CPU and buffered logs, post-drain, actual Contrib/SigNoz restarts and Contrib scrape gap, plus separate synthetic counter reset. | [DO-995 terminal and JSON stdout](controlled-process-do-995.md) |
+| DO-996 | Intermittent ingestion at two cadences and multi-exporter fan-out: clean idle, sustained shared input, early and late bursts, post-burst recovery, and one healthy plus one rejecting exporter. | [DO-996 terminal and JSON stdout](controlled-fanout-do-996.md) |
 
 ## DO-994 — exporter outage, saturation and throttling
 
@@ -106,3 +107,35 @@ timeout 150s bash testdata/runtime/controlled-process.sh .build/otellens-do-995 
 The checked-in result uses merged `main` before this harness, with clean embedded Git SHA. Record counts, timings and byte readings can vary; process/queue data availability depends on emitted HELP/TYPE, labels and continuity, not digest membership. The harness retains no scrape body or input payload. The output has complete default-redacted CLI stdout and bounded fixture facts only; delete the temporary output directory when done.
 
 Verification passed: bounded harness run (8 windows, 16 complete stdout blocks), independent JSON decoding and fixture-label/endpoint scan of the artifact, `task check`, `go build ./...`, `python3 testdata/runtime/verify.py` (existing logs/metrics/traces snapshots for both versions), `bash -n testdata/runtime/controlled-process.sh`, Python AST parse, and Git whitespace checks. No DO-995 containers remained.
+
+
+## DO-996 — intermittent fan-out and multi-exporter independence
+
+### Fixture and what it establishes
+
+Both exporters received the same receiver input in all cases. Sink A returned HTTP 200; sink B also returned 200 except in the degraded case, where it delayed 750ms and returned HTTP 400. Retry was disabled. A had a four-request queue and B a five-request queue so that a slow B would not hide A's independent measurements. Each case used a fresh Collector and pinned runner. Default terminal and JSON invocations ran concurrently with independent scrapes; the degraded case added one opt-in names invocation. See [complete stdout](controlled-fanout-do-996.md) for exact windows, counts, rates and findings.
+
+| Case | Harness ground truth | What `inspect` showed | Limits |
+|---|---|---|---|
+| [Idle control](controlled-fanout-do-996.md#idle), 3s cadence | No OTLP submissions; both sinks started. | Both exporter queues measured 0/4. Receiver accepted and exporter sent counter series were absent, so their rates were unavailable, not measured zero. No findings. | Confirms absent counters are not coerced into zero. Queues prove no backlog only. |
+| [Sustained fan-out](controlled-fanout-do-996.md#sustained), 3s cadence | Continuous shared input; both sinks returned 200. | One receiver accepted rate and two independently listed exporter sent rates, all positive. Both exporter queues were 0; no findings. The two exporter rates were not summed. | Not a delivery reconciliation or proof that every input reached both sinks. |
+| [Burst, fast](controlled-fanout-do-996.md#burst-fast), 1s cadence; [Burst, slow](controlled-fanout-do-996.md#burst-slow), 3s cadence | Bursts at 1–2s and 5–7s, three log records per request. | Latest accepted and both sent rates were positive because the final interval overlapped the 5–7s burst: about 60 records/s in the ~1s fast interval and 20/s in the 3s slow interval. Both exporter series stayed separate; no findings. | The earlier 1–2s burst was not a separate historical observation in the latest-rate view. Cadence changes the interval average; neither is an instantaneous maximum or full-window integral. |
+| [Recovery, fast](controlled-fanout-do-996.md#recovery-fast), 1s; [Recovery, slow](controlled-fanout-do-996.md#recovery-slow), 3s | Same early burst at 1–2s, no late burst, then idle through 7s. | Both accepted and sent latest-interval rates were observed **0** even though the harness delivered traffic earlier in the window. No findings. | This is a missed-spike limitation of the current latest-interval projection, not evidence that no traffic occurred. The harness counts preserve ground truth. |
+| [Degraded fan-out](controlled-fanout-do-996.md#degraded), 3s cadence; includes opt-in names | Sink B delayed 750ms then returned 400; A returned 200. Receiver had 17 successful and 172 non-200 submissions; B received only 12 requests against A's 188. | A queue **0/4**, B queue **4–5/5** at three observations. A sent rate stayed positive (about 19.7/s), B's latest sent rate was 0. RUN001, enqueue failures and failed sends localized to one exporter series; receiver refusals stayed receiver-scoped. | Does not establish an end-to-end loss count, root cause, or receiver-to-exporter path. Findings remain independent; totals are not summed across A/B. |
+
+The opt-in named text showed `otlphttp/a` and `otlphttp/b` alongside their distinct redacted series; default text and JSON did not expose those IDs, raw labels, endpoints or sink responses. No pipeline ID was emitted. The queue pressure and failure findings did not merge different exporter identities, and the healthy A measurement remained available alongside B's finding.
+
+### Reproduce and verify
+
+From a clean checkout with Go, Python 3, Docker on the local Unix socket, Linux amd64 execution and the exact images in the [artifact header](controlled-fanout-do-996.md) cached:
+
+```sh
+mkdir -p .build
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o .build/otellens-do-996 ./cmd/otellens
+out=$(mktemp -d)
+timeout 150s bash testdata/runtime/fanout/controlled-fanout.sh .build/otellens-do-996 "$out/do-996.md"
+```
+
+The harness uses `--network none` and a worker sharing the Collector's loopback namespace; no published ports, socket mounts, external targets, or raw scrape retention. It requires the clean embedded Git revision and validates all seven cases before writing a new output file. Timings and counts will vary; helper assertions check series independence, zero-vs-absent behavior, cadence coverage, degraded-queue separation and redactions rather than exact traffic counts. Containers and temporary files are removed on exit.
+
+Verification for this run: full harness passed (7 cases, 15 complete stdout blocks), `task check`, `go build ./...`, `python3 testdata/runtime/verify.py`, `bash -n testdata/runtime/fanout/controlled-fanout.sh`, Python syntax check, artifact private-label scan, and Git whitespace checks. No DO-996 containers remained.

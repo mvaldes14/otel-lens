@@ -240,3 +240,25 @@ A read-only five-workload check on 2026-12-19 (two Contrib, three SigNoz) produc
 | `otelcol_process_cpu_seconds` and `otelcol_process_memory_rss` on the SigNoz node agent | Present in live inventory but rejected by the original scalar matcher. DO-978 adds the verified resource-label mapping above; it was not rerun on live endpoints. |
 
 No known direct processor duration or exporter/HTTP byte-size family from the inventory shortlist was found in the supplemental single scrapes. That is not evidence that every such metric is absent, disabled, or zero. No elapsed processing time, log size, or wire bytes were reported.
+
+### Batch size distributions (DO-985)
+
+`batch-sizes/` is a separate capture kit for the batch processor's item and byte distribution histograms. It uses the same synthetic batch topology and digest-pinned Linux amd64 Contrib images as the trigger/cardinality kit. Four snapshots record idle, a size-trigger batch of 3 log records plus an immediate trace send, a timeout-path log batch, and a combined interval. Metric rows carry only the synthetic `processor` identity (plus `otel_scope_*` on 0.144.0); no signal, pipeline, or metadata values are exposed.
+
+Verified families, with matching HELP and histogram type on both pins:
+
+| Family | Boundary and unit |
+|---|---|
+| `otelcol_processor_batch_batch_send_size` | `Number of units in the batch` at the batch processor output boundary. Treat units as items per batch, not records or bytes. |
+| `otelcol_processor_batch_batch_send_size_bytes` | `Number of bytes in batch that was sent. Only available on detailed level.` at the same boundary; not compressed or wire size. |
+
+Both releases use explicit classic buckets with a `+Inf` bucket; no Prometheus unit string is emitted. The 0.144.0 series carries `otel_scope_*`; 0.166.0 does not. Counts and sums are cumulative; valid intervals subtract only identical complete label sets and bounds. A changed bound, reset, malformed/duplicate constituent, gap, or source discontinuity suppresses that interval. The latest interval for `batch/fixture` covers two batches; `batch/immediate` remains a measured zero-batch interval. The byte and item observations do not imply signal or pipeline membership.
+
+Source definitions and bucket boundaries: [0.144.0 metadata](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/processor/batchprocessor/metadata.yaml), [0.166.0 metadata](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/batchprocessor/metadata.yaml), and the corresponding `batch_processor.go` record paths. The `bytes` metric is declared at detailed telemetry, so capture configs explicitly use `metrics.level: detailed`. Pin manifests/digests match `batch-observations/capture.sh`.
+
+Reproduce with no network access beyond the already cached pinned images:
+
+```sh
+bash testdata/runtime/batch-sizes/capture.sh NEW_OUTPUT_DIRECTORY
+python3 testdata/runtime/batch-sizes/verify.py NEW_OUTPUT_DIRECTORY
+```

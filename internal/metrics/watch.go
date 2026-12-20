@@ -39,7 +39,7 @@ func watch(ctx context.Context, endpoint string, opts Options, emit func(Result)
 		transport := &http.Transport{DisableCompression: true, MaxResponseHeaderBytes: 64 << 10}
 		defer transport.CloseIdleConnections()
 		scrapeFn = func(attempt context.Context) (Sample, Status) {
-			return scrape(attempt, transport, u.String(), parseInspect)
+			return scrape(attempt, transport, u.String(), ParseInspect)
 		}
 	}
 

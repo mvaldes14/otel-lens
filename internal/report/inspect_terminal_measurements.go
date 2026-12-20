@@ -113,6 +113,7 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 			hasObservation = writeTerminalProcessorDuration(out, r.OperationalOverview.ProcessorDuration, verbose) || hasObservation
 		}
 	}
+	hasObservation = writeTerminalBatchSizes(out, r.OperationalOverview.BatchSizeDistributions, verbose) || hasObservation
 	if !verbose && r.writeTerminalZeroCounters(out) {
 		hasObservation = true
 	}

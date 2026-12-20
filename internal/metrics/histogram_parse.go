@@ -14,11 +14,20 @@ import (
 // The upstream text parser folds repeated count/sum rows, and drops a bucket
 // without a usable le label. Decode only the opted-in families as scalar rows
 // first, so constituent validation can reject the affected histogram series.
-func parseInspect(body []byte) (map[string]*dto.MetricFamily, Status) {
-	if !bytes.Contains(body, []byte(processorDurationFamily)) || !utf8.Valid(body) {
+func ParseInspect(body []byte) (map[string]*dto.MetricFamily, Status) {
+	if !utf8.Valid(body) {
 		return parse(body)
 	}
-	return parseWithClassicHistograms(body, processorDurationProfile.names)
+	names := append([]string{}, processorDurationProfile.names...)
+	found := bytes.Contains(body, []byte(processorDurationFamily))
+	for _, profile := range batchSizeProfiles {
+		names = append(names, profile.name)
+		found = found || bytes.Contains(body, []byte(profile.name))
+	}
+	if !found {
+		return parse(body)
+	}
+	return parseWithClassicHistograms(body, names)
 }
 
 func parseWithClassicHistograms(body []byte, names []string) (map[string]*dto.MetricFamily, Status) {

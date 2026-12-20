@@ -140,7 +140,8 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer, verbose bool) {
 		}
 	}
 	durationNext, durationStale, durationUnverified := processorDurationLimits(r.OperationalOverview.ProcessorDuration, add)
-	stale, unverified = stale || durationStale, unverified || durationUnverified
+	batchNext, batchStale, batchUnverified := batchSizeLimits(r.OperationalOverview.BatchSizeDistributions, add)
+	stale, unverified = stale || durationStale || batchStale, unverified || durationUnverified || batchUnverified
 	for _, key := range order {
 		fmt.Fprintf(out, "  %s %s (%s): %s.\n", key.scope, key.state, humanCodes([]string{key.reason}), formatCoverageTargets(limits[key]))
 	}
@@ -156,9 +157,13 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer, verbose bool) {
 	if durationNext {
 		fmt.Fprintln(out, "  "+processorDurationNext)
 	}
+	if batchNext {
+		fmt.Fprintln(out, "  "+batchSizeNext)
+	}
 	if verbose {
 		r.writeTerminalCoverageDetail(out, checks, groups)
 		writeTerminalProcessorDurationCoverageDetail(out, r.OperationalOverview.ProcessorDuration)
+		writeTerminalBatchSizeCoverageDetail(out, r.OperationalOverview.BatchSizeDistributions)
 	} else {
 		fmt.Fprintln(out, "  Use --verbose for exact windows and per-series coverage.")
 	}

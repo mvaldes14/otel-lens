@@ -1,0 +1,43 @@
+# Synthetic fan-out fixture. All listeners share a network-disabled namespace.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+exporters:
+  otlphttp/a:
+    endpoint: http://127.0.0.1:14318
+    timeout: 2s
+    sending_queue:
+      enabled: true
+      sizer: requests
+      queue_size: 4
+      num_consumers: 1
+    retry_on_failure:
+      enabled: false
+  otlphttp/b:
+    endpoint: http://127.0.0.1:14319
+    timeout: 2s
+    sending_queue:
+      enabled: true
+      sizer: requests
+      queue_size: 5
+      num_consumers: 1
+    retry_on_failure:
+      enabled: false
+service:
+  telemetry:
+    logs:
+      level: error
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+  pipelines:
+    logs/fixture:
+      receivers: [otlp]
+      exporters: [otlphttp/a, otlphttp/b]

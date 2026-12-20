@@ -91,7 +91,7 @@ func Collect(ctx context.Context, endpoint string, opts Options) (Result, error)
 // CollectInspect preserves classic histogram constituents and permits the
 // standalone inspect-only longer window, still bounded to MaxSampleSlots.
 func CollectInspect(ctx context.Context, endpoint string, opts Options) (Result, error) {
-	return collectWithBounds(ctx, endpoint, opts, parseInspect, inspectCollectionBounds)
+	return collectWithBounds(ctx, endpoint, opts, ParseInspect, inspectCollectionBounds)
 }
 
 type scrapeParser func([]byte) (map[string]*dto.MetricFamily, Status)

@@ -39,7 +39,8 @@ type operationalOverview struct {
 	MeasurementGaps    []measurementGap        `json:"measurement_gaps"`
 	ProcessorItemRates []overviewGroup         `json:"processor_item_rates"`
 
-	ProcessorDuration []processorDurationGroup `json:"processor_duration"`
+	ProcessorDuration      []processorDurationGroup `json:"processor_duration"`
+	BatchSizeDistributions []batchSizeGroup         `json:"batch_size_distributions,omitempty"`
 }
 
 type measurementGap struct {
@@ -145,14 +146,15 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
 	o := operationalOverview{
-		Groups:             make([]overviewGroup, 0, len(groups)),
-		PipelineIdentity:   "unverified",
-		ProcessorOperation: "unknown",
-		StageLatency:       "not_measured",
-		BatchObservations:  projectBatchObservations(metrics.ObserveBatch(result, cadence, runtime.queues), r.componentNames),
-		OtherSignals:       "unknown",
-		ResourceLimits:     "unknown",
-		ProcessBudgets:     projectProcessBudgets(budgets),
+		Groups:                 make([]overviewGroup, 0, len(groups)),
+		PipelineIdentity:       "unverified",
+		ProcessorOperation:     "unknown",
+		StageLatency:           "not_measured",
+		BatchObservations:      projectBatchObservations(metrics.ObserveBatch(result, cadence, runtime.queues), r.componentNames),
+		BatchSizeDistributions: projectBatchSizes(metrics.ObserveBatchSizes(result, cadence, runtime.queues), r.componentNames),
+		OtherSignals:           "unknown",
+		ResourceLimits:         "unknown",
+		ProcessBudgets:         projectProcessBudgets(budgets),
 		MeasurementGaps: []measurementGap{
 			{
 				Measurement: "request_batch_and_wire_size", State: "not_measured",
