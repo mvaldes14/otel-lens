@@ -175,9 +175,10 @@ func TestQueueContextRejectsInvalidEvidence(t *testing.T) {
 			f.Metric = append(f.Metric, proto.CloneOf(f.Metric[0]))
 		}, 1, 0, rules.Finding},
 		{"missing RSS", func(r metrics.Result) { delete(r.Samples[1].Families, processRSS) }, 1, 0, rules.Finding},
-		{"refusal from another source", func(r metrics.Result) {
+		{"refusal host conflicts with target metadata", func(r metrics.Result) {
 			for _, s := range r.Samples {
-				setRefusalLabel(s.Families[contextRefusedLogs].Metric[0], "service_instance_id", "other-private")
+				setRefusalLabel(s.Families["target_info"].Metric[0], "host_name", "target-private")
+				setRefusalLabel(s.Families[contextRefusedLogs].Metric[0], "host_name", "other-private")
 			}
 		}, 0, 1, rules.Finding},
 		{"queue from another source", func(r metrics.Result) {
