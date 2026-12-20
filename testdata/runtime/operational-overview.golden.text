@@ -11,15 +11,15 @@ FINDINGS
     Next: Check the affected exporter queue and downstream responsiveness;
       review the matched failure evidence.
   Exporter enqueue failures [logs]: exporter#1 series#1 (RUN002)
-    92 log records failed to enqueue over 5s.
+    92 log records failed to enqueue over valid intervals.
     Next: Check the affected exporter queue and downstream responsiveness;
       review the matched failure evidence.
   Exporter send failures [logs]: exporter#1 series#1 (RUN003)
-    7 log records in failed send attempts over 5s.
+    7 log records in failed send attempts over valid intervals.
     Next: Check the affected exporter queue and downstream responsiveness;
       review the matched failure evidence.
   Receiver refusals [logs]: receiver series#1 (RUN004)
-    92 log records refused over 5s.
+    92 log records refused over valid intervals.
     Next: Check receiver errors and downstream pipeline backpressure before
       changing receiver limits.
 

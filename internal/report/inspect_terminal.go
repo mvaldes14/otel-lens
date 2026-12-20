@@ -107,11 +107,15 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 				target = rule.Scope + " " + target
 			}
 			window := inspectWindow{d.From, d.Through}
+			summary := fmt.Sprintf("%s %s %s over %s.", terminalNumber(d.Delta), humanCodes([]string{rule.Units}), verb, terminalSpan(window))
+			if total, ok := s.ObservedIncrease(); ok {
+				summary = fmt.Sprintf("%s %s %s over valid intervals.", terminalNumber(total), humanCodes([]string{rule.Units}), verb)
+			}
 			findings = append(findings, terminalFinding{
 				rule: string(rule.ID), title: fmt.Sprintf("%s [%s]: %s (rule-local)", rule.Title, counterSignal(rule), target),
 				evidence: fmt.Sprintf("%s %s %s; %s.", terminalNumber(d.Delta), humanCodes([]string{rule.Units}), verb,
 					terminalWindow(window)),
-				summary: fmt.Sprintf("%s %s %s over %s.", terminalNumber(d.Delta), humanCodes([]string{rule.Units}), verb, terminalSpan(window)),
+				summary: summary,
 				next:    rule.Recommendation, investigation: investigation,
 			})
 		}
