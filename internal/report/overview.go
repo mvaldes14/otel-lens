@@ -180,7 +180,7 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 					}
 				}
 			case metrics.ProcessRSS, metrics.ProcessHeap, metrics.ProcessUptime,
-				metrics.ExporterInFlight:
+				metrics.ExporterInFlight, metrics.ExporterMetricsInFlight, metrics.ExporterTracesInFlight:
 				if p := series.Latest; p != nil {
 					s.Instant = &overviewInstant{At: p.At, Value: p.Value}
 				}
@@ -222,22 +222,34 @@ func projectOverviewWindow(w *metrics.OverviewWindow) *overviewInterval {
 
 func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.OverviewComponent]string {
 	byRole := make(map[string][]metrics.OverviewComponent)
-	seen := make(map[metrics.OverviewComponent]bool)
+	additional := make(map[metrics.OverviewComponent]bool)
 	for _, group := range groups {
 		if group.Signal == "" {
 			continue
 		}
+		newGroup := group.Kind == metrics.ExporterMetricsInFlight || group.Kind == metrics.ExporterTracesInFlight
 		for _, s := range group.Series {
 			id := s.Identity.Component()
-			if !seen[id] {
-				seen[id] = true
-				byRole[group.Role] = append(byRole[group.Role], id)
+			if onlyInNewGroups, seen := additional[id]; seen {
+				additional[id] = onlyInNewGroups && newGroup
+				continue
 			}
+			additional[id] = newGroup
+			byRole[group.Role] = append(byRole[group.Role], id)
 		}
 	}
 	labels := make(map[metrics.OverviewComponent]string)
 	for role, ids := range byRole {
-		slices.SortFunc(ids, metrics.OverviewComponent.Compare)
+		// New in-flight-only exporters must not renumber existing evidence.
+		slices.SortFunc(ids, func(a, b metrics.OverviewComponent) int {
+			if additional[a] != additional[b] {
+				if additional[a] {
+					return 1
+				}
+				return -1
+			}
+			return a.Compare(b)
+		})
 		for i, id := range ids {
 			labels[id] = fmt.Sprintf("%s#%d", role, i+1)
 		}
@@ -259,8 +271,8 @@ func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
 		return "Exporter sent logs", "log_records/s"
 	case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
 		return "Exporter queue", "queue_units"
-	case metrics.ExporterInFlight:
-		return "Exporter in-flight requests (includes retry backoff)", "requests"
+	case metrics.ExporterInFlight, metrics.ExporterMetricsInFlight, metrics.ExporterTracesInFlight:
+		return "Exporter in-flight requests", "requests"
 	case metrics.ReceiverAcceptedPoints:
 		return "Receiver accepted metric points", "metric_points/s"
 	case metrics.ExporterSentPoints:

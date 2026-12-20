@@ -305,6 +305,28 @@
         }
       ],
       "gaps": []
+    },
+    {
+      "kind": "exporter_in_flight_metrics",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "metrics",
+      "unit": "requests",
+      "series": [],
+      "gaps": [
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "exporter_in_flight_traces",
+      "scope": "component",
+      "role": "exporter",
+      "signal": "traces",
+      "unit": "requests",
+      "series": [],
+      "gaps": [
+        "no_compatible_series"
+      ]
     }
   ],
   "pipeline_identity": "unverified",
