@@ -71,6 +71,8 @@ type inspectCounterRule struct {
 	Signal         string                `json:"signal,omitempty"`
 	Gaps           []string              `json:"gaps"`
 	Series         []rules.CounterTarget `json:"series"`
+
+	componentNames map[string]string // rule-local labels; populated only on text opt-in
 }
 
 type runtimeChecks struct {

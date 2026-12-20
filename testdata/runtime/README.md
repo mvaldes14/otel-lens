@@ -93,6 +93,27 @@ Both releases declare `counter`. `0.144.0` emits `_total` and `otel_scope_*` lab
 
 These are independent standalone `inspect` findings. The captures do not validate non-log queue correlation, in-flight requests, receiver refusals, or retry behavior. Logs counters and `diagnose`/MIX001 keep their existing projections.
 
+### Standalone receiver refusals (DO-981)
+
+The [metrics-only](receiver-refusals/metrics/) and [traces-only](receiver-refusals/traces/) excerpts were captured separately from the exporter fixtures, using the same Linux amd64 Collector digests, pinned worker, and network-disabled Collector namespace. No ports were published; the worker shared only the isolated loopback namespace. Each capture has two idle scrapes before any payload, two scrapes with generated OTLP/HTTP traffic and an accepting sink, and two with the bounded queue saturated by the slow, rejecting sink. Each request contains one synthetic metric point or span. Excerpts retain only `target_info` (instance ID replaced by `fixture-instance`) and the receiver refusal families with original HELP, TYPE, and complete series labels. Each manifest records the image, UTC and monotonic capture times, and harness counts.
+
+| Signal | `0.144.0` family | `0.166.0` family | Saved values on both releases |
+|---|---|---|---|
+| Metrics | `otelcol_receiver_refused_metric_points_total` | `otelcol_receiver_refused_metric_points` | Idle absent; accepting `0 → 0`; saturated `33 → 125` |
+| Traces | `otelcol_receiver_refused_spans_total` | `otelcol_receiver_refused_spans` | Idle absent; accepting `0 → 0`; saturated `33 → 125` |
+
+Both releases declare `counter` with HELP `Number of metric points that could not be pushed into the pipeline. [Alpha]` or `Number of spans that could not be pushed into the pipeline. [Alpha]`. The [0.144.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/receiver/receiverhelper/metadata.yaml) and [0.166.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/metadata.yaml) definitions specify monotonic integer sums in `{datapoints}`/`{datapoint}` and `{spans}`/`{span}`; no separate unit or item unit suffix is emitted here. The OTLP [metrics](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/otlpreceiver/internal/metrics/otlp.go) and [traces](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/otlpreceiver/internal/trace/otlp.go) implementations count data points and spans, respectively, and pass the downstream consume result to the receiver helper. The [helper](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/obsreport.go) attaches the configured receiver ID and transport, which may be empty for a receiver using the helper without a transport. The distinction between refused items and other failed receives depends on the helper's [receiver metrics feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/internal/obsreport.go). Neither a failed receive counter nor an HTTP status is a substitute for this family.
+
+The saved receiver is `otlp`, the saved transport `http`, and only 0.144.0 adds `otel_scope_*` labels. The helper instrument and labels, not fixture receiver type or transport, establish eligibility. The family and HELP identify the signal; no explicit signal label is emitted here. Standalone `inspect` keeps complete series separate and uses receiver-scoped ordinals. No exporter or pipeline label is emitted on these counters. Refusal deltas do not establish the cause of a refusal or end-to-end loss.
+
+```sh
+output=$(mktemp -d)
+for signal in metrics traces; do
+  bash testdata/runtime/capture.sh "$output/$signal" "$signal" receiver-refusals
+  python3 testdata/runtime/verify.py --profile receiver-refusals --signal "$signal" "$output/$signal"
+done
+```
+
 ### Metrics and traces in-flight requests (DO-982)
 
 The [backoff](in-flight/contrib-0.166.0-backoff.prom) and [settled](in-flight/contrib-0.166.0-settled.prom) excerpts contain only the gauge HELP/TYPE and the two synthetic series from a separate 2026-12-19 probe. It used both Linux amd64 Collector digests above and the same pinned Python image as `capture.sh`. The Collector ran with `--network none`; the worker shared its loopback namespace, with no published ports or live endpoints. The probe used `collector.yaml` with `metrics/fixture` and `traces/fixture` instead of `logs/fixture`, and `retry_on_failure` enabled with 8s initial/max intervals, randomization factor 0, and a 20s maximum elapsed time. The worker sent one OTLP/HTTP JSON gauge data point and one span. The sink replied immediately with HTTP 503 to each signal's first request and 200 to its retry. A scrape after both 503 responses and before either retry showed **1 request per signal** on 0.166.0. A scrape after both retries succeeded showed **0 per signal**. The 0.144.0 probe exposed both queue pairs (1/4 during backoff, 0/4 after retry) but no in-flight family in either scrape. No source, endpoint or payload labels were retained in the new excerpts.
