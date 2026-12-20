@@ -77,6 +77,10 @@ type OverviewGroup struct {
 	Signal string // logs, metrics, or traces for component evidence; empty for instance evidence
 	Series []OverviewSeries
 	Gaps   []string
+
+	// ProcessSourceAmbiguous blocks binding an operator budget to this
+	// group. It does not change the legacy measurement projection.
+	ProcessSourceAmbiguous bool
 }
 
 type OverviewSeries struct {
@@ -583,6 +587,7 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 	var prev overviewFrame
 	var previous map[OverviewIdentity]overviewReading
 	var previousResource map[string]string
+	var processSource string
 	processRestarts := 0
 	for i, frame := range queues.frames {
 		var current map[OverviewIdentity]overviewReading
@@ -636,8 +641,23 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 				t.compare(p.kind, prev.CapturedAt, frame, prior, reading)
 			}
 		}
-		if frame.gap == "" && frame.instance == "" && currentResource == nil {
-			gaps["source_continuity_unverified"] = true
+		if frame.gap == "" {
+			if frame.instance == "" && currentResource == nil {
+				gaps["source_continuity_unverified"] = true
+			}
+			if p.measuresProcessResources() {
+				instance := frame.instance
+				if currentResource != nil {
+					instance = currentResource["service_instance_id"]
+				}
+				if (frame.Families["target_info"] != nil && strings.TrimSpace(frame.instance) == "") ||
+					(instance != "" && processSource != "" && processSource != instance) {
+					group.ProcessSourceAmbiguous = true
+				}
+				if instance != "" {
+					processSource = instance
+				}
+			}
 		}
 		prev, previous, previousResource = frame, current, currentResource
 	}
@@ -663,6 +683,9 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 		gaps["no_compatible_series"] = true
 	}
 	group.Gaps = overviewGapCodes(gaps)
+	if p.measuresProcessResources() {
+		group.ProcessSourceAmbiguous = group.ProcessSourceAmbiguous || gaps["ambiguous_instance_series"] || gaps["conflicting_instance_identity"]
+	}
 	return group
 }
 

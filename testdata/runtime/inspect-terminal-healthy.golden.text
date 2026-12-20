@@ -18,11 +18,15 @@ THROUGHPUT
   Rates use independent scrape intervals; accepted and sent are not paired.
 
 PROCESS (instance scope)
-  CPU               28 mCPU latest · 28 mCPU avg · 28 mCPU peak sampled
-  RSS               191.9 MiB · 7.777 MiB change over 5s
-  Go heap           36.07 MiB
-  Uptime            7.411 s
-  Heap allocation   12.26 MiB/s
+  CPU                       28 mCPU latest
+    Average                 28 mCPU · 5s to 2026-01-01T00:00:05.001Z
+    Sampled interval peak   28 mCPU · 5s to 2026-01-01T00:00:05.001Z
+  RSS                       191.9 MiB
+    Change                  +7.777 MiB · 5s to 2026-01-01T00:00:05.001Z
+    Sampled peak            191.9 MiB · 5s to 2026-01-01T00:00:05.001Z
+  Go heap                   36.07 MiB
+  Uptime                    7.411 s
+  Heap allocation           12.26 MiB/s
 
 COVERAGE
   Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.

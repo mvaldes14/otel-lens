@@ -48,7 +48,7 @@ The following observed families and the queue gauges above are exercised by `Tes
 | Receiver accepted logs | `receiver_accepted_log_records_total` | `receiver_accepted_log_records` | Log-record `counter`; receiver helper `receiver` and `transport` attributes. Healthy `40 → 139`, failure `145 → 152` on each release. |
 | Exporter sent logs | `exporter_sent_log_records_total` | `exporter_sent_log_records` | Log-record `counter`; exporter helper `exporter` attribute. Healthy `40 → 139`, failure `139 → 139` (observed zero rate). Keep destination labels private and separate across series. |
 | Process CPU | `process_cpu_seconds_total` | `process_cpu_seconds` | `counter`; CPU seconds / elapsed seconds gives cores used, not quota utilization. |
-| Process RSS | `process_memory_rss_bytes` | `process_memory_rss` | `gauge`; resident bytes at capture, with signed net growth across the latest complete contiguous run. No memory budget. |
+| Process RSS | `process_memory_rss_bytes` | `process_memory_rss` | `gauge`; resident bytes at capture, with signed net change and sampled peak across the latest contiguous run. No memory budget in the scrape. |
 | Go heap allocated | `process_runtime_heap_alloc_bytes` | Same | `gauge`; current `runtime.MemStats.HeapAlloc` in bytes. |
 | Go heap allocation rate | `process_runtime_total_alloc_bytes_total` | `process_runtime_total_alloc_bytes` | `counter`; change in `runtime.MemStats.TotalAlloc` divided by elapsed capture time, in bytes/s. No inference about retained memory. |
 | Process uptime | `process_uptime_seconds_total` | `process_uptime` | `counter`; latest elapsed seconds since process start, not a rate. |
@@ -108,6 +108,10 @@ The [two process excerpts](process-identity/) come from an isolated Linux amd64 
 - Standalone `inspect` allows only those verified resource keys plus `service_instance_id`, `service_name`, `service_version`, and the existing recognized instrumentation-scope labels. Resource-labeled series require an explicit, nonblank instance ID; names and node labels alone are insufficient. Included resource dimensions must match compatible singleton `target_info` when present, and independently compatible CPU/RSS resources may not disagree on shared dimensions. Full series labels and family spelling still determine intervals. Compatible resource-labeled uptime is used only as process restart evidence for CPU/RSS; heap and uptime report eligibility is unchanged. No identity values are exposed, and no limits, sums, or resource headroom are inferred.
 
 DO-977's live inventory reported five of these keys and withheld two; the fixture demonstrates the public-source profile without identifying the withheld live keys or asserting matching live values/configuration. Other shapes remain unknown. The original snapshot verifier does not exercise these excerpts; the Go metrics and report regressions do.
+
+### Explicit process budgets (DO-993)
+
+Report tests reuse the DO-978 excerpts with controlled CPU/RSS values and capture times, including an unequal scrape interval and an RSS peak before the last sample. The [budget JSON](inspect-process-budgets.golden.json) and [terminal](inspect-process-budgets.golden.text) goldens show separate elapsed-time-weighted CPU average, sampled CPU interval peak, RSS net change and sampled RSS peak, with arithmetic only against the applicable user-supplied process budget. Other tests exercise competing identities, incomplete and stale observations, reset/skip recovery, exact byte bounds, observed zero, redaction, and CLI validation. No process budget is supplied or inferred by any capture. The Python verifier still checks the original pinned fixture evidence, not budget projections.
 
 ### Live compatibility checks and remaining gaps
 
