@@ -14,8 +14,8 @@ const (
 	QueuePressureWindow     = 5 * time.Second
 )
 
-// QueuePressureReport contains only exporter ordinals and vetted logs evidence.
-// It does not retain raw labels or infer a pipeline from a signal.
+// QueuePressureReport contains evidence for one signal. Only exporter ordinals
+// and vetted observations are projected; raw labels remain internal.
 type QueuePressureReport struct {
 	Outcome Outcome
 	Targets []QueuePressureTarget
@@ -66,7 +66,30 @@ type queueTrack struct {
 	gaps                  map[string]bool
 }
 
+// EvaluateQueuePressure preserves the logs projection used by legacy inspect
+// reports and MIX001.
 func EvaluateQueuePressure(data metrics.QueueData, interval time.Duration) QueuePressureReport {
+	return evaluateQueuePressure(data, interval, "logs")
+}
+
+type SignalQueuePressureReport struct {
+	Signal string
+	QueuePressureReport
+}
+
+// EvaluateNonLogQueuePressure evaluates observed metrics and traces queue
+// inputs independently, with the same policy and series-local windows as logs.
+func EvaluateNonLogQueuePressure(data metrics.QueueData, interval time.Duration) []SignalQueuePressureReport {
+	var reports []SignalQueuePressureReport
+	for _, signal := range []string{"metrics", "traces"} {
+		if data.ObservedSignal(signal) {
+			reports = append(reports, SignalQueuePressureReport{signal, evaluateQueuePressure(data, interval, signal)})
+		}
+	}
+	return reports
+}
+
+func evaluateQueuePressure(data metrics.QueueData, interval time.Duration, signal string) QueuePressureReport {
 	out := QueuePressureReport{Outcome: Unknown, Targets: []QueuePressureTarget{}, Gaps: []string{}}
 	if data.Gap != "" {
 		out.Gaps = append(out.Gaps, data.Gap)
@@ -75,11 +98,11 @@ func EvaluateQueuePressure(data metrics.QueueData, interval time.Duration) Queue
 	tracks := make(map[string]*queueTrack)
 	frameGaps := make(map[string]bool)
 	for i, frame := range data.Frames {
-		if frame.Gap != "" {
-			frameGaps[frame.Gap] = true
+		if gap := frame.PressureGap(signal); gap != "" {
+			frameGaps[gap] = true
 		}
 		for id, p := range frame.Queues {
-			if p.Signal != "" && p.Signal != "logs" {
+			if p.Signal != signal && !(signal == "logs" && p.Signal == "") {
 				continue
 			}
 			track := tracks[id]
