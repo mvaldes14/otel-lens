@@ -148,7 +148,7 @@ func writeTerminalQueue(out io.Writer, g overviewGroup, s overviewSeries, verbos
 }
 
 func writeTerminalRates(out io.Writer, g overviewGroup, label string, verbose bool) {
-	if !verbose && len(g.Series) > 1 {
+	if !verbose && len(g.Series) > 1 && !slices.ContainsFunc(g.Series, func(s overviewSeries) bool { return s.componentName != "" }) {
 		// Counts describe evidence availability, not combined rates. Do not
 		// choose a representative series or combine independent observations.
 		var measured, zero, stale int
@@ -336,7 +336,7 @@ func writeTerminalCheckWindows(out io.Writer, r InspectOverview) {
 	for _, c := range slices.Concat(r.CounterRules, r.ExporterFailureRules, r.ReceiverRefusalRules) {
 		for _, s := range c.Series {
 			if d := s.Evidence; d != nil {
-				fmt.Fprintf(out, "  %s [%s], rule-local %s (%s): %d valid %s\n", c.Title, counterSignal(c), terminalCounterTarget(c, s), c.ID,
+				fmt.Fprintf(out, "  %s [%s], rule-local %s (%s): %d valid %s\n", c.Title, counterSignal(c), terminalCounterTarget(c, s, r.componentNames), c.ID,
 					s.ValidIntervals, plural(s.ValidIntervals, "interval"))
 				change := terminalSigned(d.Delta)
 				if d.Delta == 0 {

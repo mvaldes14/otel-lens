@@ -3,13 +3,13 @@ package report
 import (
 	"bytes"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/mvaldes14/otel-lens/internal/metrics"
 	"github.com/mvaldes14/otel-lens/internal/rules"
 )
 
@@ -56,7 +56,9 @@ func (r InspectOverview) TerminalText(width int, verbose bool) []byte {
 		fmt.Fprintln(&out, "  No separate runtime observations available; see coverage below.")
 	}
 	r.writeTerminalCoverage(&out, verbose)
-	r.writeTerminalNames(&out)
+	if r.componentNames != nil {
+		fmt.Fprintln(&out, "\nComponent names opted in; review before sharing.")
+	}
 	return wrapInspectText(out.String(), width)
 }
 
@@ -84,7 +86,7 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 				verb = "in failed send attempts"
 			}
 			d := s.Evidence
-			target := terminalCounterTarget(rule, *s)
+			target := terminalCounterTarget(rule, *s, r.componentNames)
 			if s.Component == "" {
 				target = rule.Scope + " " + target
 			}
@@ -99,15 +101,15 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 	return findings
 }
 
-func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget) string {
+func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget, names *metrics.ComponentNameEvidence) string {
 	label := target.Label
 	if target.Component != "" {
 		label = target.Component + " " + label
 	}
-	if name := rule.receiverNames[target.Label]; name != "" {
-		label += fmt.Sprintf(" (%q)", name)
+	if target.Evidence == nil {
+		return label
 	}
-	return label
+	return withComponentName(label, validComponentName(target.ComponentID(names, rule.Scope, *target.Evidence)))
 }
 
 func counterSignal(rule inspectCounterRule) string {
@@ -123,7 +125,7 @@ func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule in
 			continue
 		}
 		target := "exporter queue target " + strings.TrimPrefix(e.Label, "exporter#")
-		if s, ok := r.queueFindingSeries[queueFindingKey{e.Signal, e.Label}]; ok {
+		if s, ok := r.queueFindingSeries[e.Window]; ok {
 			target = terminalSeriesLabel(s)
 		}
 		w := e.Window
@@ -144,26 +146,7 @@ func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule in
 	return findings
 }
 
-func terminalSeriesLabel(s overviewSeries) string {
-	return strings.TrimSpace(s.Component + " " + s.Label)
-}
-
-func (r InspectOverview) writeTerminalNames(out *bytes.Buffer) {
-	names := make(map[string]string)
-	for _, g := range slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates) {
-		for _, s := range g.Series {
-			if s.componentName != "" {
-				names[s.Component] = s.componentName
-			}
-		}
-	}
-	if len(names) > 0 {
-		fmt.Fprintln(out, "\nCOMPONENT NAMES (opt-in; review before sharing)")
-		for _, key := range slices.Sorted(maps.Keys(names)) {
-			fmt.Fprintf(out, "  %s: %q\n", key, names[key])
-		}
-	}
-}
+func terminalSeriesLabel(s overviewSeries) string { return s.terminalLabel() }
 
 // The projection emits only single-column runes (ASCII, plus punctuation such
 // as em dash). Keep words whole when possible, including timestamps. Split

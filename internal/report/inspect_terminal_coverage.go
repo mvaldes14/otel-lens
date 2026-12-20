@@ -184,7 +184,7 @@ func (r InspectOverview) writeTerminalCoverageDetail(out io.Writer, counters []i
 	for _, c := range counters {
 		writeTerminalCheck(out, "  ", fmt.Sprintf("%s [%s] (%s)", c.Title, counterSignal(c), c.ID), string(c.Outcome), c.Gaps)
 		for _, s := range c.Series {
-			writeTerminalCheck(out, "    ", terminalCounterTarget(c, s), string(s.Outcome), s.Gaps)
+			writeTerminalCheck(out, "    ", terminalCounterTarget(c, s, r.componentNames), string(s.Outcome), s.Gaps)
 		}
 	}
 	fmt.Fprintln(out, "\nMEASUREMENT COVERAGE DETAILS")

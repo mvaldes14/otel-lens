@@ -93,15 +93,15 @@ MEASUREMENT COVERAGE DETAILS
   Throughput / traces sent: incomplete collection, missing metric family, no compatible series
   Exporter queues / traces: incomplete collection, no compatible series
   Process (instance scope) / CPU: incomplete collection
-    Process (instance scope) / CPU / series#1: observed; newer evidence unavailable
+    Process (instance scope) / CPU /  series#1: observed; newer evidence unavailable
   Process (instance scope) / RSS: incomplete collection
-    Process (instance scope) / RSS / series#1: observed; newer evidence unavailable
+    Process (instance scope) / RSS /  series#1: observed; newer evidence unavailable
   Process (instance scope) / Go heap: incomplete collection
-    Process (instance scope) / Go heap / series#1: observed; newer evidence unavailable
+    Process (instance scope) / Go heap /  series#1: observed; newer evidence unavailable
   Process (instance scope) / Heap allocation: incomplete collection
-    Process (instance scope) / Heap allocation / series#1: observed; newer evidence unavailable
+    Process (instance scope) / Heap allocation /  series#1: observed; newer evidence unavailable
   Process (instance scope) / Uptime: incomplete collection
-    Process (instance scope) / Uptime / series#1: observed; newer evidence unavailable
+    Process (instance scope) / Uptime /  series#1: observed; newer evidence unavailable
   In-flight requests / metrics: incomplete collection, no compatible series
   In-flight requests / traces: incomplete collection, no compatible series
   Processor helper rates / logs incoming: incomplete collection, missing metric family, no compatible series

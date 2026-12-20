@@ -32,12 +32,20 @@ type contextRefusal struct {
 	Series    string   `json:"rule_series"`
 	Unit      string   `json:"unit"`
 	Delta     float64  `json:"delta"`
+
+	componentName string // text opt-in only
 }
 
 type contextQueue struct {
 	Scope       string `json:"scope"`
 	Component   string `json:"component"`
 	QueueSeries string `json:"queue_series"`
+
+	componentName string // text opt-in only
+}
+
+func (q contextQueue) terminalLabel() string {
+	return withComponentName(q.Component+" "+q.QueueSeries, q.componentName)
 }
 
 type contextQueuePressure struct {
@@ -64,7 +72,7 @@ type contextQueueGrowth struct {
 }
 
 func projectQueueContext(windows []metrics.CollectorWindow, groups []metrics.OverviewGroup, labels map[metrics.OverviewComponent]string,
-	pressure map[string]rules.QueuePressureReport, counters []inspectCounterRule) *queueContext {
+	pressure map[string]rules.QueuePressureReport, counters []inspectCounterRule, names *metrics.ComponentNameEvidence) *queueContext {
 	if len(windows) == 0 {
 		return nil
 	}
@@ -72,7 +80,7 @@ func projectQueueContext(windows []metrics.CollectorWindow, groups []metrics.Ove
 	for _, w := range windows {
 		verified[inspectWindow{w.From, w.Through}] = w
 	}
-	refusals := contextualRefusals(counters, verified)
+	refusals := contextualRefusals(counters, verified, names)
 	rss := contextualRSS(groups, verified)
 	if len(refusals)+len(rss) == 0 {
 		return nil
@@ -105,6 +113,7 @@ func projectQueueContext(windows []metrics.CollectorWindow, groups []metrics.Ove
 						for _, pair := range pairs {
 							p := queuePairWindow(pair)
 							if c := receiver[p]; c != nil && !p.From.Before(w.From) && !p.Through.After(w.Through) {
+								q.componentName = validComponentName(queue.ComponentID(names, w.From, w.Through))
 								c.Pressure = append(c.Pressure, contextQueuePressure{q, w})
 							}
 						}
@@ -112,6 +121,7 @@ func projectQueueContext(windows []metrics.CollectorWindow, groups []metrics.Ove
 				}
 			}
 			if growth != nil && slices.ContainsFunc(pairs, func(pair metrics.OverviewWindow) bool { return queuePairWindow(pair) == growth.inspectWindow }) {
+				q.componentName = validComponentName(queue.ComponentID(names, growth.From, growth.Through))
 				growth.Growth = append(growth.Growth, contextQueueGrowth{q, group.Signal, trend.Value})
 			}
 		}
@@ -134,7 +144,7 @@ func projectQueueContext(windows []metrics.CollectorWindow, groups []metrics.Ove
 	return &context
 }
 
-func contextualRefusals(counters []inspectCounterRule, verified map[inspectWindow]metrics.CollectorWindow) map[string]map[inspectWindow]*receiverQueueContext {
+func contextualRefusals(counters []inspectCounterRule, verified map[inspectWindow]metrics.CollectorWindow, names *metrics.ComponentNameEvidence) map[string]map[inspectWindow]*receiverQueueContext {
 	bySignal := make(map[string]map[inspectWindow]*receiverQueueContext)
 	for _, rule := range counters {
 		if rule.Scope != "receiver" {
@@ -160,7 +170,9 @@ func contextualRefusals(counters []inspectCounterRule, verified map[inspectWindo
 					c = &receiverQueueContext{inspectWindow: p, Signal: signal}
 					contexts[p] = c
 				}
-				c.Refusals = append(c.Refusals, contextRefusal{rule.ID, rule.Scope, target.Component, target.Label, rule.Units, d.Delta})
+				c.Refusals = append(c.Refusals, contextRefusal{Rule: rule.ID, Scope: rule.Scope, Component: target.Component,
+					Series: target.Label, Unit: rule.Units, Delta: d.Delta,
+					componentName: validComponentName(target.ComponentID(names, rule.Scope, d))})
 			}
 		}
 	}
@@ -208,8 +220,8 @@ func writeTerminalQueueContext(out io.Writer, context *queueContext) {
 			if w.MinSize != w.MaxSize {
 				occupancy += "–" + terminalPercent(100*(w.MaxSize/w.Capacity))
 			}
-			fmt.Fprintf(out, "    %s %s (exporter scope): %s occupied at %d observations; %s.\n",
-				q.Component, q.QueueSeries, occupancy, w.Observations, terminalWindow(inspectWindow{w.From, w.Through}))
+			fmt.Fprintf(out, "    %s (exporter scope): %s occupied at %d observations; %s.\n",
+				q.terminalLabel(), occupancy, w.Observations, terminalWindow(inspectWindow{w.From, w.Through}))
 		}
 		fmt.Fprintln(out, "    Next: Check receiver errors and exporter downstream responsiveness separately.")
 	}
@@ -217,8 +229,8 @@ func writeTerminalQueueContext(out io.Writer, context *queueContext) {
 		fmt.Fprintf(out, "  Process RSS and queues grew; %s.\n", terminalWindow(c.inspectWindow))
 		fmt.Fprintf(out, "    RSS %s (instance scope): %s.\n", c.RSS.Series, terminalSignedResource(c.RSS.ChangeBytes, "bytes"))
 		for _, q := range c.Growth {
-			fmt.Fprintf(out, "    %s %s [%s] (exporter scope): %s net queue units/s.\n",
-				q.Component, q.QueueSeries, q.Signal, terminalSigned(q.NetRate))
+			fmt.Fprintf(out, "    %s [%s] (exporter scope): %s net queue units/s.\n",
+				q.terminalLabel(), q.Signal, terminalSigned(q.NetRate))
 		}
 		fmt.Fprintln(out, "    Next: Check whether RSS keeps rising across later samples; review queue trends and downstream throughput separately.")
 	}
@@ -226,8 +238,9 @@ func writeTerminalQueueContext(out io.Writer, context *queueContext) {
 }
 
 func contextReceiverLabel(r contextRefusal) string {
-	if r.Component == "" {
-		return r.Series
+	label := r.Series
+	if r.Component != "" {
+		label = r.Component + " " + label
 	}
-	return r.Component + " " + r.Series
+	return withComponentName(label, r.componentName)
 }

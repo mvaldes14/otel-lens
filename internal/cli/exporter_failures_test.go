@@ -17,18 +17,24 @@ func TestInspectNonLogFailureGates(t *testing.T) {
 	for _, tc := range []struct {
 		signal, release, phase, action, format, gate, outcome string
 		exit                                                  int
+		names                                                 bool
 	}{
-		{"metrics", "0.144.0", "failed", "enqueue", "json", "warning", "finding", 1},
-		{"metrics", "0.166.0", "failed", "send", "text", "info", "finding", 1},
-		{"traces", "0.166.0", "failed", "enqueue", "text", "warning", "finding", 1},
-		{"traces", "0.166.0", "failed", "send", "json", "warning", "finding", 1},
-		{"traces", "0.166.0", "failed", "send", "json", "critical", "finding", 0},
-		{"metrics", "0.166.0", "failed", "enqueue", "json", "", "finding", 0},
-		{"metrics", "0.144.0", "healthy", "send", "json", "warning", "pass", 0},
-		{"traces", "0.166.0", "healthy", "send", "json", "warning", "unknown", 0},
-		{"metrics", "0.144.0", "healthy", "enqueue", "json", "warning", "unknown", 0},
+		{"metrics", "0.144.0", "failed", "enqueue", "json", "warning", "finding", 1, false},
+		{"metrics", "0.166.0", "failed", "send", "text", "info", "finding", 1, false},
+		{"metrics", "0.166.0", "failed", "send", "text", "info", "finding", 1, true},
+		{"traces", "0.166.0", "failed", "enqueue", "text", "warning", "finding", 1, false},
+		{"traces", "0.166.0", "failed", "send", "json", "warning", "finding", 1, false},
+		{"traces", "0.166.0", "failed", "send", "json", "critical", "finding", 0, false},
+		{"metrics", "0.166.0", "failed", "enqueue", "json", "", "finding", 0, false},
+		{"metrics", "0.144.0", "healthy", "send", "json", "warning", "pass", 0, false},
+		{"traces", "0.166.0", "healthy", "send", "json", "warning", "unknown", 0, false},
+		{"metrics", "0.144.0", "healthy", "enqueue", "json", "warning", "unknown", 0, false},
 	} {
-		t.Run(strings.Join([]string{tc.signal, tc.phase, tc.action, tc.gate}, "/"), func(t *testing.T) {
+		name := strings.Join([]string{tc.signal, tc.phase, tc.action, tc.gate}, "/")
+		if tc.names {
+			name += "/opt-in"
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			id, verb := "RUN002", "failed to enqueue"
 			if tc.action == "send" {
@@ -67,17 +73,27 @@ func TestInspectNonLogFailureGates(t *testing.T) {
 			if tc.gate != "" {
 				args = append(args, "--fail-on", tc.gate)
 			}
+			if tc.names {
+				args = append(args, "--show-component-names")
+			}
 			var stdout, stderr bytes.Buffer
 			if code := Run(args, &stdout, &stderr); code != tc.exit || stderr.Len() != 0 {
 				t.Fatalf("exit %d, want %d; stderr %q; stdout %s", code, tc.exit, &stderr, &stdout)
 			}
-			for _, private := range []string{"private-token", "fixture-instance", "otlphttp/fixture", "InvalidArgument", "/v1/" + tc.signal, "127.0.0.1", "server_port"} {
+			for _, private := range []string{"private-token", "fixture-instance", "InvalidArgument", "/v1/" + tc.signal, "127.0.0.1", "server_port"} {
 				if strings.Contains(stdout.String(), private) {
 					t.Fatalf("report leaked %q", private)
 				}
 			}
+			if strings.Contains(stdout.String(), "otlphttp/fixture") != tc.names {
+				t.Fatal("unexpected exporter name visibility")
+			}
 			if tc.format == "text" {
-				for _, expected := range []string{"(" + id + ")", "[" + tc.signal + "]: exporter#1 series#1 (rule-local)",
+				target := "exporter#1 series#1"
+				if tc.names {
+					target += ` ("otlphttp/fixture")`
+				}
+				for _, expected := range []string{"(" + id + ")", "[" + tc.signal + "]: " + target,
 					strings.ReplaceAll(unit, "_", " ") + " " + verb} {
 					if !strings.Contains(stdout.String(), expected) {
 						t.Fatalf("missing %q: %s", expected, &stdout)

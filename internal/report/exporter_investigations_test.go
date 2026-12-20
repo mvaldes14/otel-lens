@@ -81,6 +81,17 @@ func TestExporterInvestigationPinnedNonLogShapes(t *testing.T) {
 					t.Fatal("group changed the legacy gate or rule-local component label")
 				}
 				assertInvestigationRedaction(t, r)
+				named := NewInspectOverview(result, failureCadence, "", true)
+				text := string(named.Text())
+				for _, want := range []string{
+					`exporter#2 series#2 ("otlphttp/fixture") [` + tc.signal + `] (exporter scope)`,
+					`Exporter enqueue failures [` + tc.signal + `]: exporter#1 series#1 ("otlphttp/fixture") (rule-local) (RUN002)`,
+					`Exporter send failures [` + tc.signal + `]: exporter#1 series#1 ("otlphttp/fixture") (rule-local) (RUN003)`,
+				} {
+					if !strings.Contains(strings.Join(strings.Fields(text), " "), want) {
+						t.Errorf("missing %q in opted-in text:\n%s", want, text)
+					}
+				}
 			})
 		}
 	}

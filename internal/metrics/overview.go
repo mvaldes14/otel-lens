@@ -549,7 +549,11 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		case v == nil || (p.signal != "" && !isExactCount(*v)):
 			series[id] = overviewReading{gap: "invalid_metric_sample"}
 		default:
-			series[id] = overviewReading{value: *v, processResource: resource}
+			reading := overviewReading{value: *v, processResource: resource}
+			if p.role != "instance" {
+				reading.labels = labelMap(m)
+			}
+			series[id] = reading
 		}
 	}
 	if p.role == "processor" && len(series) == 0 {
@@ -725,6 +729,9 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 			if reading.gap != "" {
 				t.gaps[reading.gap] = true
 				continue
+			}
+			if t.labels == nil {
+				t.labels = reading.labels
 			}
 			t.valid++
 			t.last = frame.Slot
