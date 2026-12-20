@@ -1,0 +1,15 @@
+PROCESS (instance scope)
+  CPU                       166.7 mCPU latest
+    Average                 1 core · 11s to 2026-01-01T00:00:11Z
+                            100% of budget · 0 cores headroom
+    Sampled interval peak   2 cores · 5s to 2026-01-01T00:00:05Z
+                            200% of budget · -1 core headroom
+  RSS                       1.5 KiB
+    Change                  +1 KiB · 11s to 2026-01-01T00:00:11Z
+    Sampled peak            4 KiB · 11s to 2026-01-01T00:00:11Z
+                            200% of budget · -2 KiB headroom
+  Go heap                   —
+  Uptime                    —
+  Heap allocation           —
+  CPU process budget (user-supplied): 1 core
+  RSS process budget (user-supplied): 2 KiB

@@ -48,6 +48,54 @@ def excerpt(data, signal, profile):
     return "".join(line for line in data.splitlines(keepends=True) if families.match(line))
 
 
+def sink_handler(signal, respond):
+    class Sink(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.path != f"/v1/{signal}" or not 0 < length <= 64 * 1024:
+                self.send_error(400)
+                return
+            status, headers = respond(self.rfile.read(length))
+            self.send_response(status)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.send_header("Content-Type", "application/x-protobuf")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    return Sink
+
+
+def slow_reject():
+    # One queue consumer is slowed down, then gets an HTTP status
+    # that OTLP treats as permanent. This exercises backlog and
+    # send failure independently from retry-default changes.
+    time.sleep(0.75)
+    return 400
+
+
+def post(signal):
+    body = json.dumps(payload(signal)).encode()
+    conn = http.client.HTTPConnection("127.0.0.1", 4318, timeout=2)
+    try:
+        conn.request("POST", f"/v1/{signal}", body, {"Content-Type": "application/json"})
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
+def feed(signal, stop, count, interval=REQUEST_INTERVAL):
+    while not stop.is_set():
+        try:
+            count("otlp_http_200" if post(signal) == 200 else "otlp_http_non_200")
+        except (OSError, http.client.HTTPException):
+            count("receiver_request_error")
+        stop.wait(interval)
+
+
 def capture(release, image, platform, out, signal, profile):
     stop = threading.Event()
     fail = threading.Event()
@@ -62,45 +110,14 @@ def capture(release, image, platform, out, signal, profile):
         with lock:
             return dict(traffic)
 
-    class Sink(http.server.BaseHTTPRequestHandler):
-        def do_POST(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            if self.path != f"/v1/{signal}" or not 0 < length <= 64 * 1024:
-                self.send_error(400)
-                return
-            self.rfile.read(length)
-            if fail.is_set():
-                # One queue consumer is slowed down, then gets an HTTP status
-                # that OTLP treats as permanent. This exercises backlog and
-                # send failure independently from retry-default changes.
-                time.sleep(0.75)
-                status = 400
-                count("sink_rejected")
-            else:
-                status = 200
-                count("sink_accepted")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/x-protobuf")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def log_message(self, *args):
-            pass
-
-    def feed():
-        while not stop.is_set():
-            body = json.dumps(payload(signal)).encode()
-            try:
-                conn = http.client.HTTPConnection("127.0.0.1", 4318, timeout=2)
-                try:
-                    conn.request("POST", f"/v1/{signal}", body, {"Content-Type": "application/json"})
-                    res = conn.getresponse()
-                    count("otlp_http_200" if res.status == 200 else "otlp_http_non_200")
-                finally:
-                    conn.close()
-            except (OSError, http.client.HTTPException):
-                count("receiver_request_error")
-            stop.wait(REQUEST_INTERVAL)
+    def respond(_body):
+        if fail.is_set():
+            status = slow_reject()
+            count("sink_rejected")
+        else:
+            status = 200
+            count("sink_accepted")
+        return status, {}
 
     def scrape():
         conn = http.client.HTTPConnection("127.0.0.1", 8888, timeout=3)
@@ -117,7 +134,7 @@ def capture(release, image, platform, out, signal, profile):
         finally:
             conn.close()
 
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 14318), Sink) as sink:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 14318), sink_handler(signal, respond)) as sink:
         worker = threading.Thread(target=sink.serve_forever, daemon=True)
         worker.start()
         sender = None
@@ -139,7 +156,7 @@ def capture(release, image, platform, out, signal, profile):
             for scenario in phases:
                 before = collections.Counter(totals())
                 if scenario == "healthy":
-                    sender = threading.Thread(target=feed, daemon=True)
+                    sender = threading.Thread(target=feed, args=(signal, stop, count), daemon=True)
                     sender.start()
                 elif scenario == "failed":
                     fail.set()

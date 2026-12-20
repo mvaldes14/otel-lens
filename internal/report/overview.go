@@ -29,13 +29,14 @@ type queueFindingKey struct {
 }
 
 type operationalOverview struct {
-	Groups             []overviewGroup  `json:"groups"`
-	PipelineIdentity   string           `json:"pipeline_identity"`
-	ProcessorOperation string           `json:"processor_operation"`
-	StageLatency       string           `json:"stage_latency"`
-	OtherSignals       string           `json:"other_signals"`
-	ResourceLimits     string           `json:"resource_limits"`
-	MeasurementGaps    []measurementGap `json:"measurement_gaps"`
+	Groups             []overviewGroup         `json:"groups"`
+	PipelineIdentity   string                  `json:"pipeline_identity"`
+	ProcessorOperation string                  `json:"processor_operation"`
+	StageLatency       string                  `json:"stage_latency"`
+	OtherSignals       string                  `json:"other_signals"`
+	ResourceLimits     string                  `json:"resource_limits"`
+	ProcessBudgets     *overviewProcessBudgets `json:"process_budgets,omitempty"`
+	MeasurementGaps    []measurementGap        `json:"measurement_gaps"`
 }
 
 type measurementGap struct {
@@ -65,14 +66,25 @@ type overviewSeries struct {
 	CPUAverage *overviewInterval `json:"average,omitempty"`
 	CPUPeak    *overviewInterval `json:"peak_sampled,omitempty"`
 	RSSGrowth  *overviewInterval `json:"growth,omitempty"`
+	RSSPeak    *overviewRSSPeak  `json:"rss_peak_sampled,omitempty"`
 	Gaps       []string          `json:"gaps"`
 
 	componentName string // never serialized; populated only on text opt-in
 }
 
+func (s overviewSeries) stale() bool {
+	return slices.Contains(s.Gaps, "newer_evidence_unavailable")
+}
+
 type overviewInterval struct {
 	inspectWindow
-	Value float64 `json:"value"`
+	Value  float64           `json:"value"`
+	Budget *budgetComparison `json:"budget_comparison,omitempty"`
+}
+
+type overviewRSSPeak struct {
+	overviewInterval
+	At time.Time `json:"at"`
 }
 
 type overviewInstant struct {
@@ -97,6 +109,10 @@ type queueFailures struct {
 }
 
 func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
+	return NewInspectOverviewWithBudgets(result, cadence, claim, showComponentNames, ProcessBudgets{})
+}
+
+func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool, budgets ProcessBudgets) InspectOverview {
 	runtime := evaluateRuntime(result, cadence, claim)
 	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[queueFindingKey]overviewSeries)}
 	pressure := map[string]rules.QueuePressureReport{"logs": runtime.pressure}
@@ -130,6 +146,7 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 		StageLatency:       "not_measured",
 		OtherSignals:       "unknown",
 		ResourceLimits:     "unknown",
+		ProcessBudgets:     projectProcessBudgets(budgets),
 		MeasurementGaps: []measurementGap{
 			{
 				Measurement: "request_batch_and_wire_size", State: "not_measured",
@@ -163,8 +180,7 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 			}
 			var interval *overviewInterval
 			if n := len(series.Windows); n > 0 {
-				w := series.Windows[n-1]
-				interval = &overviewInterval{inspectWindow{w.From.At, w.Through.At}, w.Value}
+				interval = projectOverviewWindow(&series.Windows[n-1])
 			}
 			switch group.Kind {
 			case metrics.ExporterQueue, metrics.ExporterMetricsQueue, metrics.ExporterTracesQueue:
@@ -200,6 +216,9 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 				}
 				if group.Kind == metrics.ProcessRSS {
 					s.RSSGrowth = projectOverviewWindow(series.RSSGrowth())
+					if peak, at := series.RSSPeak(); peak != nil {
+						s.RSSPeak = &overviewRSSPeak{overviewInterval: *projectOverviewWindow(peak), At: at.At}
+					}
 				}
 			case metrics.ProcessCPU:
 				s.Rate = interval
@@ -221,6 +240,9 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 			}
 			g.Series = append(g.Series, s)
 		}
+		if o.ProcessBudgets != nil {
+			o.ProcessBudgets.compare(g, group.ProcessSourceAmbiguous)
+		}
 		o.Groups = append(o.Groups, g)
 	}
 	r.OperationalOverview = o
@@ -231,7 +253,7 @@ func projectOverviewWindow(w *metrics.OverviewWindow) *overviewInterval {
 	if w == nil {
 		return nil
 	}
-	return &overviewInterval{inspectWindow{w.From.At, w.Through.At}, w.Value}
+	return &overviewInterval{inspectWindow: inspectWindow{w.From.At, w.Through.At}, Value: w.Value}
 }
 
 func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.OverviewComponent]string {
@@ -360,6 +382,9 @@ func formatOverviewValue(value float64, unit string) string {
 	case "cores":
 		if value > 0 && value < 1 {
 			return fmt.Sprintf("%.4g mCPU", 1000*value)
+		}
+		if value == 1 {
+			unit = "core"
 		}
 	case "requests":
 		if value == 1 {

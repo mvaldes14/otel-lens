@@ -108,6 +108,78 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	}
 }
 
+func overviewProcessFixturePair(t *testing.T) metrics.Result {
+	t.Helper()
+	var result metrics.Result
+	for i, capture := range []string{"signoz-0.144.5-1.prom", "signoz-0.144.5-2.prom"} {
+		file := filepath.Join("..", "..", "testdata", "runtime", "process-identity", capture)
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := expfmt.NewTextParser(model.LegacyValidation)
+		families, err := p.TextToMetricFamilies(bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2026, 1, 1, 0, 0, 5*i, 0, time.UTC)
+		result.Samples = append(result.Samples, metrics.Sample{Slot: at, CapturedAt: at, Families: families})
+	}
+	return result
+}
+
+func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
+	r := NewInspectOverview(overviewProcessFixturePair(t), 5*time.Second, "9.9.9", true)
+	data, err := r.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := r.Text()
+	for _, body := range [][]byte{data, text} {
+		for _, private := range []string{
+			"fixture-node", "fixture-cluster", "fixture-agent", "fixture-instance", "/signoz-otel-collector",
+			"host_name", "k8s_cluster_name", "k8s_node_name", "signoz_component", "service_instance_id", "service_name", "service_version",
+		} {
+			if bytes.Contains(body, []byte(private)) {
+				t.Errorf("process output leaks %q", private)
+			}
+		}
+	}
+	terminal := strings.Join(strings.Fields(string(text)), " ")
+	if !strings.Contains(terminal, "PROCESS (instance scope) CPU 8 mCPU latest") ||
+		!strings.Contains(terminal, "Change +5.395 MiB · 5s to 2026-01-01T00:00:05Z") ||
+		!strings.Contains(terminal, "Sampled peak 163.6 MiB · 5s to 2026-01-01T00:00:05Z") {
+		t.Errorf("expected instance CPU and RSS in terminal output:\n%s", text)
+	}
+	var decoded struct {
+		OperationalOverview operationalOverview `json:"operational_overview"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	groups := make(map[metrics.OverviewKind]overviewGroup)
+	for _, g := range decoded.OperationalOverview.Groups {
+		groups[g.Kind] = g
+	}
+	for _, kind := range []metrics.OverviewKind{metrics.ProcessCPU, metrics.ProcessRSS} {
+		g := groups[kind]
+		if g.Scope != "instance" || g.Role != "" || g.Signal != "" || len(g.Series) != 1 ||
+			g.Series[0].State != "observed" || g.Series[0].Component != "" {
+			t.Fatalf("expected one redacted instance series, got %+v", g)
+		}
+		s := g.Series[0]
+		if kind == metrics.ProcessCPU && (s.Rate == nil || s.CPUAverage == nil || s.CPUPeak == nil || s.Rate.Value < 0.00799 || s.Rate.Value > 0.00801) {
+			t.Errorf("expected CPU interval plus contiguous summary: %+v", s)
+		}
+		if kind == metrics.ProcessRSS && (s.Instant == nil || s.Instant.Value != 171593728 || s.RSSGrowth == nil || s.RSSGrowth.Value != 5656576) {
+			t.Errorf("expected RSS observation plus contiguous growth: %+v", s)
+		}
+	}
+	if decoded.OperationalOverview.ResourceLimits != "unknown" {
+		t.Fatal("process observations do not establish a resource limit")
+	}
+}
+
 func TestInspectOverviewProjectsAllSignals(t *testing.T) {
 	result := overviewFixtureResult(t)
 	body, err := os.ReadFile(filepath.Join("..", "..", "testdata", "runtime", "signals", "contrib-0.166.0.prom"))
