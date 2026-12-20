@@ -36,8 +36,14 @@ type CounterTarget struct {
 	investigationIntervals []CounterDelta
 }
 
-// ReceiverID returns the private label used for receiver ordinals and text opt-in.
+// ReceiverID returns the private label used for receiver ordinals.
 func (t CounterTarget) ReceiverID() string { return t.labels["receiver"] }
+
+// ComponentID returns the name candidate for this target's observed delta.
+// The normalized counter's scope supplies the role, never a report ordinal.
+func (t CounterTarget) ComponentID(names *metrics.ComponentNameEvidence, scope string, delta CounterDelta) string {
+	return names.ID(scope, t.labels, delta.From, delta.Through)
+}
 
 // ReceiverIncreases returns independently valid positive deltas, not just the
 // primary evidence. Context may use a different interval than the finding.

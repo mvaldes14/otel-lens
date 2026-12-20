@@ -71,8 +71,6 @@ type inspectCounterRule struct {
 	Signal         string                `json:"signal,omitempty"`
 	Gaps           []string              `json:"gaps"`
 	Series         []rules.CounterTarget `json:"series"`
-
-	receiverNames map[string]string // keyed by rule-local series label; text opt-in only
 }
 
 type runtimeChecks struct {
@@ -120,17 +118,6 @@ func projectInspect(result metrics.Result, runtime runtimeChecks) Inspect {
 		r.CounterRules = append(r.CounterRules, projectCounterRule(check, "", "log_records"))
 	}
 	return r
-}
-
-// addReceiverNames preserves each rule's JSON labels and allows validated
-// receiver IDs only in standalone text when requested.
-func (r *inspectCounterRule) addReceiverNames() {
-	r.receiverNames = make(map[string]string)
-	for _, target := range r.Series {
-		if id := target.ReceiverID(); validOverviewName(id) {
-			r.receiverNames[target.Label] = id
-		}
-	}
 }
 
 func projectCounterRule(check rules.CounterReport, signal, unit string) inspectCounterRule {

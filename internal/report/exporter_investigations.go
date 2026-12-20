@@ -23,6 +23,7 @@ type exporterInvestigation struct {
 	Failures    []investigationFailure `json:"failures"`
 
 	primaryPressure *rules.QueueWindow // original finding, for text recommendation deduplication
+	componentName   string             // text opt-in only
 }
 
 type investigationFailure struct {
@@ -45,7 +46,8 @@ type investigationJoin struct {
 	deltas map[inspectWindow]rules.ExporterDelta
 }
 
-func projectExporterInvestigations(signal string, queue metrics.OverviewSeries, projected overviewSeries, pressure []rules.QueuePressureTarget, counters []investigationCounter) []exporterInvestigation {
+func projectExporterInvestigations(signal string, queue metrics.OverviewSeries, projected overviewSeries, pressure []rules.QueuePressureTarget, counters []investigationCounter,
+	names *metrics.ComponentNameEvidence) []exporterInvestigation {
 	pairs := queue.InvestigationQueuePairs()
 	if len(pairs) == 0 {
 		return nil
@@ -69,7 +71,8 @@ func projectExporterInvestigations(signal string, queue metrics.OverviewSeries, 
 		}
 	}
 	newGroup := func(window inspectWindow) exporterInvestigation {
-		group := exporterInvestigation{inspectWindow: window, Component: projected.Component, QueueSeries: projected.Label, Scope: "exporter", Signal: signal}
+		group := exporterInvestigation{inspectWindow: window, Component: projected.Component, QueueSeries: projected.Label, Scope: "exporter", Signal: signal,
+			componentName: validComponentName(queue.ComponentID(names, window.From, window.Through))}
 		for _, join := range joins {
 			if failure, ok := join.failure(window, pairs); ok {
 				group.Failures = append(group.Failures, failure)
@@ -175,7 +178,7 @@ func writeTerminalInvestigations(out io.Writer, groups []exporterInvestigation) 
 	}
 	fmt.Fprintln(out, "\nEXPORTER INVESTIGATIONS")
 	for _, g := range groups {
-		fmt.Fprintf(out, "  %s %s [%s] (exporter scope); %s.\n", g.Component, g.QueueSeries, g.Signal, terminalWindow(g.inspectWindow))
+		fmt.Fprintf(out, "  %s [%s] (exporter scope); %s.\n", withComponentName(g.Component+" "+g.QueueSeries, g.componentName), g.Signal, terminalWindow(g.inspectWindow))
 		if w := g.Pressure; w != nil {
 			size := terminalNumber(w.MinSize)
 			if w.MinSize != w.MaxSize {

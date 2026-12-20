@@ -81,7 +81,7 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			if rule.Signal != "" {
 				title += " [" + rule.Signal + "]"
 			}
-			target := terminalCounterTarget(rule, *s)
+			target := terminalCounterTarget(rule, *s, r.componentNames)
 			d := s.Evidence
 			next := rule.Recommendation
 			if r.groupedFailure(s) {
@@ -98,13 +98,13 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 	return findings
 }
 
-func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget) string {
+func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget, names *metrics.ComponentNameEvidence) string {
 	label := target.Label
 	if target.Component != "" {
 		label = target.Component + " " + label
 	}
-	if name := rule.receiverNames[target.Label]; name != "" {
-		label += fmt.Sprintf(" (%q)", name)
+	if target.Evidence != nil {
+		label = withComponentName(label, validComponentName(target.ComponentID(names, rule.Scope, *target.Evidence)))
 	}
 	return label
 }
@@ -115,8 +115,8 @@ func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule in
 			continue
 		}
 		target := "Exporter queue (RUN001 target " + strings.TrimPrefix(e.Label, "exporter#") + ")"
-		if s, ok := r.queueFindingSeries[queueFindingKey{e.Signal, e.Label}]; ok {
-			target = s.Component + " " + s.Label
+		if s, ok := r.queueFindingSeries[e.Window]; ok {
+			target = s.terminalLabel()
 		}
 		w := e.Window
 		occupancy := terminalPercent(100 * (w.MinSize / w.Capacity))
@@ -167,11 +167,11 @@ func writeTerminalExporters(out io.Writer, groups map[metrics.OverviewKind]overv
 					enqueue, send = terminalDelta(q.Failures.Enqueue), terminalDelta(q.Failures.Send)
 				}
 				if q.SecondsToFull != nil {
-					estimated = append(estimated, fmt.Sprintf("  %s %s [%s]: estimated full in %ss from sample, if growth continues.",
-						s.Component, s.Label, g.Signal, terminalNumber(*q.SecondsToFull)))
+					estimated = append(estimated, fmt.Sprintf("  %s [%s]: estimated full in %ss from sample, if growth continues.",
+						s.terminalLabel(), g.Signal, terminalNumber(*q.SecondsToFull)))
 				}
 			}
-			fmt.Fprintf(w, "  %s %s\t%s\t%s\t%s\t%s\t%s\n", s.Component, s.Label, g.Signal, queue, trend, enqueue, send)
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\n", s.terminalLabel(), g.Signal, queue, trend, enqueue, send)
 		}
 	}
 	_ = w.Flush()
@@ -188,7 +188,7 @@ func writeTerminalExporters(out io.Writer, groups map[metrics.OverviewKind]overv
 			continue
 		}
 		for _, s := range g.Series {
-			fmt.Fprintf(out, "    %s %s [%s]: %s\n", s.Component, s.Label, g.Signal, terminalInstant(s, g.Unit))
+			fmt.Fprintf(out, "    %s [%s]: %s\n", s.terminalLabel(), g.Signal, terminalInstant(s, g.Unit))
 		}
 	}
 	if len(missing) > 0 {
@@ -212,16 +212,16 @@ func writeTerminalThroughput(out io.Writer, groups map[metrics.OverviewKind]over
 		fmt.Fprintf(w, "  %s\t%s\t%s\n", pair.signal, terminalRateCell(groups[pair.a]), terminalRateCell(groups[pair.b]))
 		for _, kind := range []metrics.OverviewKind{pair.a, pair.b} {
 			g := groups[kind]
-			if len(g.Series) < 2 {
-				continue
-			}
 			title, _ := overviewDescription(kind)
 			for _, s := range g.Series {
+				if len(g.Series) < 2 && s.componentName == "" {
+					continue
+				}
 				value := unavailable
 				if s.Rate != nil {
 					value = formatOverviewValue(s.Rate.Value, g.Unit) + staleMark(s)
 				}
-				details = append(details, fmt.Sprintf("  %s · %s %s: %s", title, s.Component, s.Label, value))
+				details = append(details, fmt.Sprintf("  %s · %s: %s", title, s.terminalLabel(), value))
 			}
 		}
 	}
@@ -391,7 +391,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		}
 		fmt.Fprintln(out, ".")
 		for _, s := range rule.Series {
-			target := label + " " + terminalCounterTarget(rule, s)
+			target := label + " " + terminalCounterTarget(rule, s, r.componentNames)
 			if d := s.Evidence; d != nil && d.Delta == 0 {
 				fmt.Fprintf(out, "  %s: observed zero change in %s; %s.\n", target, humanCodes([]string{rule.Units}),
 					terminalWindow(inspectWindow{d.From, d.Through}))
@@ -402,7 +402,6 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 
 	var missing []string
 	var unverified, stale bool
-	names := make(map[string]string)
 	for _, g := range r.OperationalOverview.Groups {
 		title, _ := overviewDescription(g.Kind)
 		if g.Kind.IsQueue() || g.Kind.IsInFlight() {
@@ -428,9 +427,6 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		writeRuleGaps(out, title, groupGaps)
 		for _, s := range g.Series {
 			stale = stale || staleMark(s) != ""
-			if s.componentName != "" {
-				names[s.Component] = s.componentName
-			}
 			name := title + " " + strings.TrimSpace(s.Component+" "+s.Label)
 			var gaps []string
 			for _, gap := range s.Gaps {
@@ -461,18 +457,8 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and enforced resource limits are unknown.")
 	}
 	fmt.Fprintln(out, "  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
-	for _, g := range r.OperationalOverview.ProcessorItemRates {
-		for _, s := range g.Series {
-			if s.componentName != "" {
-				names[s.Component] = s.componentName
-			}
-		}
-	}
-	if len(names) > 0 {
-		fmt.Fprintln(out, "  Component names (opt-in; review before sharing):")
-		for _, key := range slices.Sorted(maps.Keys(names)) {
-			fmt.Fprintf(out, "    %s: %q\n", key, names[key])
-		}
+	if r.componentNames != nil {
+		fmt.Fprintln(out, "  Component names opted in; review before sharing.")
 	}
 }
 

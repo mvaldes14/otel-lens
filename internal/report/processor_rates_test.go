@@ -69,7 +69,7 @@ func TestProcessorRateProjectionRedactsAndKeepsLegacyFields(t *testing.T) {
 			t.Fatalf("default text leaks %q", forbidden)
 		}
 	}
-	if text := string(opt.Text()); !strings.Contains(text, `processor#1: "resource/fixture"`) || strings.Contains(text, "private") {
+	if text := string(opt.Text()); !strings.Contains(text, `processor#1 logs incoming series#1 ("resource/fixture"): 0.8 log records/s`) || strings.Contains(text, "private") {
 		t.Fatalf("opt-in failed allowlist/redaction:\n%s", text)
 	}
 	data, err := opt.JSON()

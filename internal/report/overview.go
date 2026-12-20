@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"time"
 
@@ -23,11 +22,8 @@ type InspectOverview struct {
 	ExporterInvestigations []exporterInvestigation      `json:"exporter_investigations,omitempty"`
 	QueueContext           *queueContext                `json:"queue_context,omitempty"`
 
-	queueFindingSeries map[queueFindingKey]overviewSeries // text-only links
-}
-
-type queueFindingKey struct {
-	signal, target string
+	queueFindingSeries map[*rules.QueueWindow]overviewSeries // text-only links proved by MatchesFindingSeries
+	componentNames     *metrics.ComponentNameEvidence
 }
 
 type operationalOverview struct {
@@ -117,13 +113,9 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 
 func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool, budgets ProcessBudgets) InspectOverview {
 	runtime := evaluateRuntimeWithCounters(result, cadence, claim, metrics.NormalizeInspectCountersWithQueues)
-	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[queueFindingKey]overviewSeries)}
+	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[*rules.QueueWindow]overviewSeries)}
 	if showComponentNames {
-		for i := range r.CounterRules {
-			if r.CounterRules[i].ID == "RUN004" {
-				r.CounterRules[i].addReceiverNames()
-			}
-		}
+		r.componentNames = runtime.queues.ComponentNameEvidence()
 	}
 	pressure := map[string]rules.QueuePressureReport{"logs": runtime.pressure}
 	for _, check := range rules.EvaluateNonLogQueuePressure(runtime.queues, cadence) {
@@ -143,11 +135,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 	}
 	for _, data := range metrics.NormalizeNonLogReceiverRefusals(runtime.queues) {
 		check := rules.EvaluateCounterChange(data, cadence)
-		rule := projectCounterRule(check, data.Signal, data.Unit)
-		if showComponentNames {
-			rule.addReceiverNames()
-		}
-		r.ReceiverRefusalRules = append(r.ReceiverRefusalRules, rule)
+		r.ReceiverRefusalRules = append(r.ReceiverRefusalRules, projectCounterRule(check, data.Signal, data.Unit))
 	}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
@@ -187,9 +175,6 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 			s := overviewSeries{Label: overviewSeriesLabel(i), Metrics: []string{series.Metric}, Gaps: series.Gaps}
 			component := series.Identity.Component()
 			s.Component = labels[component]
-			if showComponentNames && s.Component != "" && validOverviewName(component.ID()) {
-				s.componentName = component.ID()
-			}
 			var interval *overviewInterval
 			if n := len(series.Windows); n > 0 {
 				interval = projectOverviewWindow(&series.Windows[n-1])
@@ -243,15 +228,18 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 			if s.Rate != nil || s.Instant != nil || s.Queue != nil {
 				s.State = "observed"
 			}
+			s.addComponentName(series, r.componentNames)
 			if group.Kind.IsQueue() {
 				for _, target := range pressure[group.Signal].Targets {
 					if target.MatchesFindingSeries(series) {
-						r.queueFindingSeries[queueFindingKey{group.Signal, target.Exporter}] = s
+						finding := s
+						finding.componentName = validComponentName(series.ComponentID(r.componentNames, target.Window.From, target.Window.Through))
+						r.queueFindingSeries[target.Window] = finding
 					}
 				}
 				if s.Queue != nil {
 					r.ExporterInvestigations = append(r.ExporterInvestigations, projectExporterInvestigations(
-						group.Signal, series, s, pressure[group.Signal].Targets, failures[group.Signal])...)
+						group.Signal, series, s, pressure[group.Signal].Targets, failures[group.Signal], r.componentNames)...)
 				}
 			}
 			g.Series = append(g.Series, s)
@@ -261,9 +249,10 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		}
 		o.Groups = append(o.Groups, g)
 	}
-	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), showComponentNames)
+	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), r.componentNames)
 	r.OperationalOverview = o
-	r.QueueContext = projectQueueContext(runtime.queues.CollectorWindows(cadence), groups, labels, pressure, slices.Concat(r.CounterRules, r.ReceiverRefusalRules))
+	r.QueueContext = projectQueueContext(runtime.queues.CollectorWindows(cadence), groups, labels, pressure,
+		slices.Concat(r.CounterRules, r.ReceiverRefusalRules), r.componentNames)
 	return r
 }
 
@@ -312,12 +301,6 @@ func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.Overvie
 	}
 	return labels
 }
-
-// Deliberately narrower than the Collector ID grammar. No whitelisted syntax
-// can detect sensitive content in an otherwise valid-looking ID.
-var overviewNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(/[A-Za-z0-9][A-Za-z0-9_-]*)?$`)
-
-func validOverviewName(id string) bool { return len(id) <= 128 && overviewNamePattern.MatchString(id) }
 
 func overviewDescription(kind metrics.OverviewKind) (title, unit string) {
 	switch kind {

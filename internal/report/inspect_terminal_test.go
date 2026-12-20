@@ -84,6 +84,11 @@ func TestInspectTerminalLinksQueueFindingByEvidenceNotOrdinal(t *testing.T) {
 	if strings.Contains(text, "aaa/private") {
 		t.Fatal("queue attribution leaked a component name")
 	}
+	named := string(NewInspectOverview(result, 5*time.Second, "", true).Text())
+	if !strings.Contains(named, `RUN001  exporter#2 series#1 ("otlphttp/fixture") [logs]: sustained queue pressure`) ||
+		!strings.Contains(named, `RUN001  exporter#1 series#1 ("aaa/private") [metrics]: sustained queue pressure`) {
+		t.Fatalf("opt-in names followed ordinals rather than matched queue evidence:\n%s", named)
+	}
 }
 
 func TestInspectTerminalDoesNotAggregateThroughput(t *testing.T) {

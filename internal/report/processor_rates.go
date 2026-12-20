@@ -9,7 +9,7 @@ import (
 	"github.com/mvaldes14/otel-lens/internal/metrics"
 )
 
-func projectProcessorRates(groups []metrics.OverviewGroup, showComponentNames bool) []overviewGroup {
+func projectProcessorRates(groups []metrics.OverviewGroup, names *metrics.ComponentNameEvidence) []overviewGroup {
 	labels := overviewComponentLabels(groups)
 	out := make([]overviewGroup, 0, len(groups))
 	for _, group := range groups {
@@ -23,9 +23,7 @@ func projectProcessorRates(groups []metrics.OverviewGroup, showComponentNames bo
 				s.Rate = projectOverviewWindow(&series.Windows[n-1])
 				s.State = "observed"
 			}
-			if showComponentNames && validOverviewName(component.ID()) {
-				s.componentName = component.ID()
-			}
+			s.addComponentName(series, names)
 			g.Series = append(g.Series, s)
 		}
 		out = append(out, g)
@@ -64,7 +62,7 @@ func writeTerminalProcessors(out io.Writer, groups []overviewGroup) {
 			if s.Rate != nil {
 				value = terminalNumber(s.Rate.Value) + " " + strings.ReplaceAll(g.Unit, "_", " ") + staleMark(s) + " · " + terminalWindow(s.Rate.inspectWindow)
 			}
-			label := fmt.Sprintf("%s %s %s", s.Component, name, s.Label)
+			label := withComponentName(fmt.Sprintf("%s %s %s", s.Component, name, s.Label), s.componentName)
 			fmt.Fprintf(out, "  %s: %s\n", label, value)
 			stale = stale || s.stale()
 			writeRuleGaps(out, label, slices.DeleteFunc(slices.Clone(s.Gaps), func(gap string) bool {
