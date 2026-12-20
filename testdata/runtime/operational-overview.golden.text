@@ -20,6 +20,13 @@ FINDINGS
     92 log records refused; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
     Next: Check receiver errors and downstream pipeline backpressure before changing receiver limits.
 
+CO-TEMPORAL QUEUE CONTEXT (same observed Collector; timing only)
+  Receiver refusals during queue pressure [logs]; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    RUN004 (receiver scope; rule-local series#1): 92 log records refused.
+    exporter#1 series#1 (exporter scope): 100% occupied at 2 observations; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    Next: Check receiver errors and exporter downstream responsiveness separately.
+  Timing does not establish a receiver-to-exporter path, component memory use, cause, or loss.
+
 EXPORTERS
   Component / series    Signal    Queue        Net units/s   Enqueue fail¹   Send fail¹
   exporter#1 series#1   logs      100% (4/4)   0             92              7

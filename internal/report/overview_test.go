@@ -73,11 +73,13 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	_, hasExporterFailures := fields["exporter_failure_rules"]
 	investigations, hasInvestigations := fields["exporter_investigations"]
 	_, hasReceiverRefusals := fields["receiver_refusal_rules"]
+	context, hasContext := fields["queue_context"]
+	delete(fields, "queue_context")
 	delete(fields, "operational_overview")
 	delete(fields, "exporter_failure_rules")
 	delete(fields, "exporter_investigations")
 	delete(fields, "receiver_refusal_rules")
-	if !hasOverview || !hasExporterFailures || !hasReceiverRefusals || !hasInvestigations || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+	if !hasOverview || !hasExporterFailures || !hasReceiverRefusals || !hasInvestigations || !hasContext || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
 		t.Fatal("expected only additive standalone inspect JSON fields")
 	}
 	prettyJSON := func(raw json.RawMessage) []byte {
@@ -95,6 +97,7 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 		{"operational-overview.golden.text", text},
 		{"operational-overview.golden.json", prettyJSON(overview)},
 		{"exporter-investigations.golden.json", prettyJSON(investigations)},
+		{"queue-context.golden.json", prettyJSON(context)},
 	} {
 		for _, private := range []string{"otlphttp/fixture", "fixture-instance", "127.0.0.1", "/v1/logs", "InvalidArgument"} {
 			if bytes.Contains(out.body, []byte(private)) {

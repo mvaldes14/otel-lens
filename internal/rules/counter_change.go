@@ -39,6 +39,25 @@ type CounterTarget struct {
 // ReceiverID returns the private label used for receiver ordinals and text opt-in.
 func (t CounterTarget) ReceiverID() string { return t.labels["receiver"] }
 
+// ReceiverIncreases returns independently valid positive deltas, not just the
+// primary evidence. Context may use a different interval than the finding.
+func (t CounterTarget) ReceiverIncreases() []CounterDelta {
+	if t.ReceiverID() == "" {
+		return nil
+	}
+	var increases []CounterDelta
+	for _, d := range t.intervals {
+		if d.Delta > 0 {
+			increases = append(increases, d)
+		}
+	}
+	return increases
+}
+
+func (t CounterTarget) MatchesCollector(w metrics.CollectorWindow) bool {
+	return w.MatchesSeriesLabels(t.labels)
+}
+
 type CounterDelta struct {
 	From    time.Time `json:"from"`
 	Through time.Time `json:"through"`
