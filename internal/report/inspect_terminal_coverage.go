@@ -106,7 +106,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer, verbose bool) {
 		}
 	}
 	var stale, unverified bool
-	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates)
+	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates, r.OperationalOverview.BatchObservations)
 	for _, g := range groups {
 		scope, label := measurementScope(g)
 		target := coverageTarget{strings.TrimSpace(strings.TrimPrefix(label, g.Signal)), g.Signal}

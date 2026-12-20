@@ -1,0 +1,7 @@
+# HELP otelcol_processor_batch_metadata_cardinality Number of distinct metadata value combinations being processed [Development]
+# TYPE otelcol_processor_batch_metadata_cardinality gauge
+otelcol_processor_batch_metadata_cardinality{processor="batch/fixture"} 0
+otelcol_processor_batch_metadata_cardinality{processor="batch/immediate"} 1
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.166.0"} 1

@@ -104,7 +104,8 @@ type OverviewPoint struct {
 }
 
 // OverviewWindow retains both valid adjacent observations. Value is a rate
-// for counters, signed bytes for RSS, or percentage-point change for queues.
+// for most counters, an event delta for batch triggers, signed bytes for
+// RSS, or percentage-point change for queues.
 type OverviewWindow struct {
 	From, Through OverviewPoint
 	Value         float64
@@ -487,7 +488,14 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		component := OverviewComponent{segment: f.segment, role: p.role}
 		var resource map[string]string
 		labels, valid := labelIdentity(m.GetLabel())
-		if p.role == "processor" {
+		if p.kind.isBatchObservation() {
+			component.id = labelValue(m, "processor")
+			component.processorInstance = labelValue(m, "service_instance_id")
+			if gap := batchSeriesGap(f, m, component); gap != "" {
+				gaps[gap] = true
+				continue
+			}
+		} else if p.role == "processor" {
 			signal := labelValue(m, "otel_signal")
 			if signal != p.signal {
 				if !processorSignal(signal) {
@@ -546,7 +554,7 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		switch _, duplicate := series[id]; {
 		case duplicate:
 			series[id] = overviewReading{gap: "ambiguous_metric_series"}
-		case v == nil || (p.signal != "" && !isExactCount(*v)):
+		case v == nil || ((p.signal != "" || p.kind.isBatchObservation()) && !isExactCount(*v)):
 			series[id] = overviewReading{gap: "invalid_metric_sample"}
 		default:
 			reading := overviewReading{value: *v, processResource: resource}
@@ -556,7 +564,7 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 			series[id] = reading
 		}
 	}
-	if p.role == "processor" && len(series) == 0 {
+	if p.role == "processor" && p.signal != "" && len(series) == 0 {
 		gaps["missing_signal_series"] = true
 	}
 	return series
@@ -685,9 +693,11 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 	var processSource string
 	processRestarts := 0
 	for i, frame := range queues.frames {
-		if frame.gap == "" && p.role == "processor" && len(frame.Families["target_info"].GetMetric()) > 1 {
-			// Multiple target rows do not identify a single processor source.
-			frame.gap = "ambiguous_source_identity"
+		if frame.gap == "" && p.role == "processor" {
+			target := frame.Families["target_info"]
+			if len(target.GetMetric()) > 1 || (p.kind.isBatchObservation() && target != nil && collectorResource(frame) == nil) {
+				frame.gap = "ambiguous_source_identity"
+			}
 		}
 		var current map[OverviewIdentity]overviewReading
 		switch {
@@ -740,6 +750,10 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 				continue
 			}
 			if hasPrior && prior.gap == "" {
+				if p.kind.isBatchObservation() && batchResourceRestarted(prev, frame, reading.labels) {
+					t.gaps["process_restart_observed"] = true
+					continue
+				}
 				t.compare(p.kind, prev.CapturedAt, frame, prior, reading)
 			}
 		}
@@ -792,7 +806,7 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 }
 
 func (p overviewProfile) instantOnly() bool {
-	return p.kind == ProcessHeap || p.kind == ProcessUptime || p.kind.IsInFlight()
+	return p.kind == ProcessHeap || p.kind == ProcessUptime || p.kind.IsInFlight() || p.kind == BatchMetadataCardinality
 }
 
 func overviewPairGap(prev, current overviewFrame, cadence time.Duration) string {
@@ -822,6 +836,8 @@ func (t *overviewTrack) compare(kind OverviewKind, from time.Time, current overv
 	case after.value < before.value:
 		t.gaps["counter_reset"] = true
 		return
+	case kind == BatchTimeoutTrigger || kind == BatchSizeTrigger:
+		value = after.value - before.value
 	default:
 		value = (after.value - before.value) / current.CapturedAt.Sub(from).Seconds()
 	}
