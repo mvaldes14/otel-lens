@@ -66,7 +66,7 @@ func TestBatchSizeReportIndependentAndRedacted(t *testing.T) {
 				}
 			}
 			named := string(batchSizeReport(t, release, true).TerminalText(0, true))
-			if !strings.Contains(named, `("batch/fixture")`) || !strings.Contains(named, `("batch/immediate")`) {
+			if !strings.Contains(named, `"batch/fixture"`) || !strings.Contains(named, `"batch/immediate"`) {
 				t.Fatalf("opt-in names missing:\n%s", named)
 			}
 		})

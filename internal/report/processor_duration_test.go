@@ -105,7 +105,7 @@ func TestProcessorDurationProjection(t *testing.T) {
 		}
 	}
 	if bytes.Contains(plain.TerminalText(0, true), []byte("resource/fixture")) || bytes.Contains(data, []byte("resource/fixture")) ||
-		!bytes.Contains(named.TerminalText(0, true), []byte(`("resource/fixture")`)) {
+		!bytes.Contains(named.TerminalText(0, true), []byte(`"resource/fixture"`)) {
 		t.Fatal("processor name did not obey text opt-in")
 	}
 	for _, verbose := range []bool{true} {

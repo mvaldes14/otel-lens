@@ -81,7 +81,10 @@ func projectBatchSizes(groups []metrics.BatchSizeGroup, names *metrics.Component
 }
 
 func (s batchSizeSeries) terminalLabel() string {
-	return withComponentName(s.Component+" "+s.Label, s.componentName)
+	if s.componentName != "" {
+		return fmt.Sprintf("%q", s.componentName)
+	}
+	return s.Component + " " + s.Label
 }
 
 func writeTerminalBatchSizes(out io.Writer, groups []batchSizeGroup, verbose bool) bool {

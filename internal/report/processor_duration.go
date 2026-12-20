@@ -74,7 +74,10 @@ func projectProcessorDuration(groups []metrics.ProcessorDurationGroup, names *me
 }
 
 func (s processorDurationSeries) terminalLabel() string {
-	return withComponentName(s.Component+" "+s.Label, s.componentName)
+	if s.componentName != "" {
+		return fmt.Sprintf("%q", s.componentName)
+	}
+	return s.Component + " " + s.Label
 }
 
 func writeTerminalProcessorDuration(out io.Writer, groups []processorDurationGroup, verbose bool) bool {
