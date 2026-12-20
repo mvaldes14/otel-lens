@@ -50,6 +50,28 @@ func failureRule(t *testing.T, r InspectOverview, id rules.ID, signal string) in
 	return inspectCounterRule{}
 }
 
+func TestInspectKeepsNonLogQueuePressureAndExporterFailures(t *testing.T) {
+	result := signalQueueFixture(t, "0.166.0", exporterFailurePair(t, "metrics", "0.166.0", "failed"), map[string]float64{"metrics": 4})
+	r := NewInspectOverview(result, failureCadence, "", false)
+	if len(r.QueuePressureBySignal) != 1 || r.QueuePressureBySignal[0].Rule.Outcome != rules.Finding ||
+		failureRule(t, r, "RUN002", "metrics").Outcome != rules.Finding ||
+		failureRule(t, r, "RUN003", "metrics").Outcome != rules.Finding {
+		t.Fatal("expected independent metric-point queue pressure and exporter failures")
+	}
+	if r.Inspect.MeetsThreshold("warning") || !r.MeetsThreshold("warning") || r.MeetsThreshold("critical") {
+		t.Fatal("non-log evidence changed the legacy gate or failed to reach the standalone gate")
+	}
+	data, err := r.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"queue_pressure_by_signal"`, `"exporter_failure_rules"`} {
+		if !bytes.Contains(data, []byte(key)) {
+			t.Errorf("missing standalone report field %s", key)
+		}
+	}
+}
+
 func TestInspectPinnedExporterFailures(t *testing.T) {
 	for _, signal := range []string{"metrics", "traces"} {
 		for _, release := range []string{"0.144.0", "0.166.0"} {

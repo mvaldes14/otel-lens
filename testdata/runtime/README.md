@@ -66,7 +66,7 @@ The [signal excerpts](signals/) retain only the non-log receiver, exporter, and 
 | Metrics | `otelcol_receiver_accepted_metric_points[_total]` | `otelcol_exporter_sent_metric_points[_total]` | Metric points/s |
 | Traces | `otelcol_receiver_accepted_spans[_total]` | `otelcol_exporter_sent_spans[_total]` | Spans/s |
 
-Queue samples are paired on their complete label identity, including `data_type=logs`, `metrics`, or `traces`. Process measurements stay instance-scoped. These accepted/sent excerpts do not establish exporter failures; see the separate controlled captures below.
+Queue samples are paired on their complete label identity, including `data_type=logs`, `metrics`, or `traces`. Process measurements stay instance-scoped. Standalone `inspect` uses those same pairs to evaluate RUN001 independently by signal. Tests vary queue values from both pinned excerpts to exercise sustained pressure and evidence gaps; these variations are synthetic, not new failure captures. Only the standalone `inspect` gate includes the added non-log findings. Legacy logs evidence and `diagnose`/MIX001 remain unchanged.
 
 ### Standalone exporter failures (DO-980)
 
