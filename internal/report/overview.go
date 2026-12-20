@@ -18,6 +18,7 @@ type InspectOverview struct {
 	Inspect
 	OperationalOverview   operationalOverview          `json:"operational_overview"`
 	QueuePressureBySignal []inspectSignalQueuePressure `json:"queue_pressure_by_signal,omitempty"`
+	ExporterFailureRules  []inspectCounterRule         `json:"exporter_failure_rules"`
 
 	queueFindingSeries map[queueFindingKey]overviewSeries // text-only links
 }
@@ -101,6 +102,10 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 	for _, check := range rules.EvaluateNonLogQueuePressure(runtime.queues, cadence) {
 		pressure[check.Signal] = check.QueuePressureReport
 		r.QueuePressureBySignal = append(r.QueuePressureBySignal, projectQueuePressure(check.Signal, check.QueuePressureReport))
+	}
+	for _, data := range metrics.NormalizeNonLogExporterFailures(runtime.queues) {
+		check := rules.EvaluateCounterChange(data, cadence)
+		r.ExporterFailureRules = append(r.ExporterFailureRules, projectCounterRule(check, data.Signal, data.Unit))
 	}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
@@ -283,8 +288,13 @@ func (r InspectOverview) MeetsThreshold(threshold string) bool {
 	if r.Inspect.MeetsThreshold(threshold) {
 		return true
 	}
-	return matchesWarningThreshold(threshold) && slices.ContainsFunc(r.QueuePressureBySignal, func(check inspectSignalQueuePressure) bool {
+	if !matchesWarningThreshold(threshold) {
+		return false
+	}
+	return slices.ContainsFunc(r.QueuePressureBySignal, func(check inspectSignalQueuePressure) bool {
 		return check.Rule.Outcome == rules.Finding
+	}) || slices.ContainsFunc(r.ExporterFailureRules, func(rule inspectCounterRule) bool {
+		return rule.Outcome == rules.Finding
 	})
 }
 

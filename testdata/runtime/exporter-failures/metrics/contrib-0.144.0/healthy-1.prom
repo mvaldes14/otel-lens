@@ -1,0 +1,6 @@
+# HELP otelcol_exporter_send_failed_metric_points_total Number of metric points in failed attempts to send to destination. [Alpha]
+# TYPE otelcol_exporter_send_failed_metric_points_total counter
+otelcol_exporter_send_failed_metric_points_total{exporter="otlphttp/fixture",otel_scope_name="go.opentelemetry.io/collector/exporter/exporterhelper",otel_scope_schema_url="",otel_scope_version=""} 0
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.144.0"} 1

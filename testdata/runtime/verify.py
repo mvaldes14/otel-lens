@@ -1,10 +1,10 @@
 """Check the known fixture series without selecting a runtime parser."""
 
+import argparse
 import datetime as dt
 import json
 import pathlib
 import re
-import sys
 
 PREFIX = "otelcol_"
 QUEUE = ("exporter_queue_size", "exporter_queue_capacity")
@@ -14,6 +14,10 @@ COUNTERS = (
     "receiver_refused_log_records",
 )
 INSTANCE = re.compile(r'service_instance_id="([^"]*)"')
+RELEASES = (
+    ("0.144.0", "_total", "ab6a64aa05a6730ee9198ababe0bed0222b07afe3f5d77e58ad3ab4af6d13569"),
+    ("0.166.0", "", "3a457b435f530121ad979771bc23d11f7ddd2cc7be219d27db0e6c3751750118"),
+)
 
 
 def value(text, family, kind, labels):
@@ -27,17 +31,43 @@ def value(text, family, kind, labels):
     return float(row.rsplit(" ", 1)[-1])
 
 
-def verify(root, release, suffix):
+def exporter_failures(text, signal, suffix):
+    items = "metric points" if signal == "metrics" else "spans"
+    tails = (
+        "failed to be added to the sending queue.",
+        "in failed attempts to send to destination.",
+    )
+    counts = []
+    for action, tail in zip(("enqueue", "send"), tails):
+        root = f"{PREFIX}exporter_{action}_failed_{items.replace(' ', '_')}"
+        family = root + suffix
+        alternative = root if suffix else root + "_total"
+        assert value(text, alternative, "counter", ()) is None, (family, "unexpected alias")
+        labels = ('exporter="otlphttp/fixture"',)
+        if action == "send" and not suffix:
+            tail += " At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent."
+            labels += ('error_type="InvalidArgument"', 'error_permanent="true"', 'server_address="127.0.0.1"',
+                       'server_port="14318"', f'url_path="/v1/{signal}"')
+        count = value(text, family, "counter", labels)
+        if count is not None:
+            assert f"# HELP {family} Number of {items} {tail} [Alpha]" in text.splitlines()
+        counts.append(count)
+    return tuple(counts)
+
+
+def verify(root, release, suffix, digest, signal):
     directory = root / f"contrib-{release}"
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["release"] == release and manifest["platform"] == "linux/amd64"
-    assert re.fullmatch(r"docker\.io/otel/opentelemetry-collector-contrib@sha256:[0-9a-f]{64}", manifest["image"])
-    assert manifest["exposition"] == "Prometheus text 0.0.4" and manifest["signal"] == "logs"
+    assert manifest["image"] == f"docker.io/otel/opentelemetry-collector-contrib@sha256:{digest}"
+    assert manifest["exposition"] == "Prometheus text 0.0.4" and manifest["signal"] == signal
     previous = None
     elapsed = -1.0
     results = {}
     for scenario in ("healthy", "failed"):
         entry = manifest["scenarios"][scenario]
+        sink_event = "sink_accepted" if scenario == "healthy" else "sink_rejected"
+        assert entry["harness_counts"].get(sink_event, 0) > 0
         assert len(entry["samples"]) == 2
         results[scenario] = []
         for i, sample in enumerate(entry["samples"], 1):
@@ -50,6 +80,9 @@ def verify(root, release, suffix):
             text = (directory / sample["file"]).read_text(encoding="utf-8")
             assert INSTANCE.findall(text) == ["fixture-instance"]
             assert f'service_version="{release}"' in text
+            if signal != "logs":
+                results[scenario].append(exporter_failures(text, signal, suffix))
+                continue
             queue_labels = ('exporter="otlphttp/fixture"', 'data_type="logs"')
             size, capacity = (value(text, PREFIX + k, "gauge", queue_labels) for k in QUEUE)
             assert capacity == 4 and size is not None
@@ -61,14 +94,26 @@ def verify(root, release, suffix):
             )
             results[scenario].append(vals)
 
-    healthy_send = 0 if release == "0.144.0" else None
-    assert results["healthy"] == [(None, healthy_send, 0)] * 2
+    healthy = (None, 0 if suffix else None)
+    if signal == "logs":
+        healthy += (0,)
+    assert results["healthy"] == [healthy] * 2
     first, second = results["failed"]
     assert all(x is not None and y is not None and y > x for x, y in zip(first, second)), (release, first, second)
-    print(f"contrib {release}: healthy and failed fixtures verified; failure counter deltas {tuple(y - x for x, y in zip(first, second))}")
+    print(f"contrib {release} {signal}: healthy and failed fixtures verified; failure counter deltas {tuple(y - x for x, y in zip(first, second))}")
 
 
 if __name__ == "__main__":
-    root = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).with_name("snapshots")
-    for release, suffix in (("0.144.0", "_total"), ("0.166.0", "")):
-        verify(root, release, suffix)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=pathlib.Path, nargs="?")
+    parser.add_argument("--signal", choices=("logs", "metrics", "traces"))
+    args = parser.parse_args()
+    base = pathlib.Path(__file__).parent
+    if args.signal or args.directory:
+        signals = (args.signal or "logs",)
+    else:
+        signals = ("logs", "metrics", "traces")
+    for signal in signals:
+        root = args.directory or (base / "snapshots" if signal == "logs" else base / "exporter-failures" / signal)
+        for release, suffix, digest in RELEASES:
+            verify(root, release, suffix, digest, signal)

@@ -42,6 +42,10 @@ COVERAGE
   Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
   Source: observed target info (0.166.0); release claim absent.
   Rules: RUN001 finding · RUN002 finding · RUN003 finding · RUN004 finding.
+  RUN002 [metrics]: unknown (missing counter family).
+  RUN003 [metrics]: unknown (missing counter family).
+  RUN002 [traces]: unknown (missing counter family).
+  RUN003 [traces]: unknown (missing counter family).
   No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces).
   — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
   Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

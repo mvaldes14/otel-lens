@@ -55,7 +55,7 @@ The upstream [receiver helper](https://github.com/open-telemetry/opentelemetry-c
 
 The fixtures also carry HTTP body sizes/durations and exporter size histograms. Do not use HTTP body metrics as log bytes, or treat exporter size families as aliases based on similar names: for example, `0.144.0`'s `exporter_queue_batch_send_size_bytes` was [recorded before queue offer](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/exporter/exporterhelper/internal/queue/obs_queue.go) despite its name and HELP. `0.166.0`'s `exporter_enqueue_size_bytes` measures [request `BytesSize()` before queue offer](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/exporter/exporterhelper/internal/queue/obs_queue.go), not successful enqueue or bytes on the wire. Those fixture size series lack signal identity; no size or duration histogram is projected by this overview. A histogram mapping needs independently verified labels, boundaries, and interval validation, including rejection of incomplete or duplicate constituents.
 
-Synthetic tests exercise cross-release suffixes, absent and untrusted metadata, resets, changed capacity and identity, partial scrapes, and conflicting evidence. The legacy Python verifier remains focused on fixture provenance and RUN001–RUN004 inputs.
+Synthetic tests exercise cross-release suffixes, absent and untrusted metadata, resets, changed capacity and identity, partial scrapes, and conflicting evidence. The Python verifier checks fixture provenance and rule inputs, not overview projections.
 
 ### Supplemental metrics and traces evidence
 
@@ -67,6 +67,27 @@ The [signal excerpts](signals/) retain only the non-log receiver, exporter, and 
 | Traces | `otelcol_receiver_accepted_spans[_total]` | `otelcol_exporter_sent_spans[_total]` | Spans/s |
 
 Queue samples are paired on their complete label identity, including `data_type=logs`, `metrics`, or `traces`. Process measurements stay instance-scoped. Standalone `inspect` uses those same pairs to evaluate RUN001 independently by signal. Tests vary queue values from both pinned excerpts to exercise sustained pressure and evidence gaps; these variations are synthetic, not new failure captures. Only the standalone `inspect` gate includes the added non-log findings. Legacy logs evidence and `diagnose`/MIX001 remain unchanged.
+
+### Standalone exporter failures (DO-980)
+
+The [metrics-only](exporter-failures/metrics/) and [traces-only](exporter-failures/traces/) captures use the same two digest-pinned contrib images and Linux amd64 isolation as the logs fixtures. `capture.sh` replaces the logs pipeline with the requested signal, then sends one synthetic gauge point or span per OTLP/HTTP request to the loopback receiver. The same bounded queue and retry-disabled sink setup runs two healthy scrapes and two controlled-failure scrapes per release and signal. Each manifest records the actual image, timestamps and harness counts. Excerpts preserve only `target_info` and relevant enqueue/send failure families, including original HELP, TYPE, and complete metric label sets; the instance ID is sanitized as in the logs captures. To reproduce and verify without touching tracked files:
+
+```sh
+output=$(mktemp -d)
+for signal in metrics traces; do
+  bash testdata/runtime/capture.sh "$output/$signal" "$signal"
+  python3 testdata/runtime/verify.py --signal "$signal" "$output/$signal"
+done
+```
+
+| Rule | Observed names (`otelcol_` prefix omitted) | Item boundary | Saved healthy → failed observations |
+|---|---|---|---|
+| RUN002 | `exporter_enqueue_failed_metric_points[_total]`, `exporter_enqueue_failed_spans[_total]` | Metric points or spans in requests that failed to enter the sending queue | Absent in both healthy slots on both releases; `33 → 125` in the failure slots for each signal and release |
+| RUN003 | `exporter_send_failed_metric_points[_total]`, `exporter_send_failed_spans[_total]` | Metric points or spans in failed attempts to send to destination, not a count of requests or confirmed final loss | `0 → 0` in healthy `0.144.0`; absent in healthy `0.166.0`; `2 → 9` in the failure slots for each signal and release |
+
+Both releases declare `counter`. `0.144.0` emits `_total` and `otel_scope_*` labels; `0.166.0` emits the plain names and detailed send HELP and adds `error_type`, `error_permanent`, `server_address`, `server_port`, and `url_path` to failed-send rows. The [0.144.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/exporter/exporterhelper/metadata.yaml) and [0.166.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/exporter/exporterhelper/metadata.yaml) instrument definitions specify monotonic counts in `{datapoints}`/`{datapoint}` and `{spans}`/`{span}`, respectively; these Prometheus captures have no separate unit or unit suffix. The exporter helper counts `ItemsCount()` at the [queue-offer boundary](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/exporter/exporterhelper/internal/queue/obs_queue.go) and the [send operation](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/exporter/exporterhelper/internal/obs_report_sender.go). The role comes from the `exporter` label and the signal from the family and HELP, not from the destination path. No `data_type` or pipeline label is emitted on these failure counters. Explicit conflicting signal labels are rejected; destination and error labels are kept only for complete series identity.
+
+These are independent standalone `inspect` findings. The captures do not validate non-log queue correlation, in-flight requests, receiver refusals, or retry behavior. Logs counters and `diagnose`/MIX001 keep their existing projections.
 
 ### Live compatibility checks and remaining gaps
 

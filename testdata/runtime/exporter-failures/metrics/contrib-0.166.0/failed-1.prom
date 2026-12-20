@@ -1,0 +1,9 @@
+# HELP otelcol_exporter_enqueue_failed_metric_points Number of metric points failed to be added to the sending queue. [Alpha]
+# TYPE otelcol_exporter_enqueue_failed_metric_points counter
+otelcol_exporter_enqueue_failed_metric_points{exporter="otlphttp/fixture"} 33
+# HELP otelcol_exporter_send_failed_metric_points Number of metric points in failed attempts to send to destination. At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent. [Alpha]
+# TYPE otelcol_exporter_send_failed_metric_points counter
+otelcol_exporter_send_failed_metric_points{error_permanent="true",error_type="InvalidArgument",exporter="otlphttp/fixture",server_address="127.0.0.1",server_port="14318",url_path="/v1/metrics"} 2
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.166.0"} 1

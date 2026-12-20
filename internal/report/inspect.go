@@ -68,6 +68,7 @@ type inspectCounterRule struct {
 	Metric         string                `json:"metric,omitempty"`
 	Units          string                `json:"units"`
 	Scope          string                `json:"scope"`
+	Signal         string                `json:"signal,omitempty"`
 	Gaps           []string              `json:"gaps"`
 	Series         []rules.CounterTarget `json:"series"`
 }
@@ -110,13 +111,17 @@ func projectInspect(result metrics.Result, runtime runtimeChecks) Inspect {
 		}
 	}
 	for _, check := range runtime.counters {
-		counter := inspectCounterRule{ID: check.ID, Title: check.Title, Outcome: check.Outcome, Metric: check.Family,
-			Units: "log_records", Scope: check.Scope, Gaps: check.Gaps, Series: check.Targets}
-		if check.Outcome == rules.Finding {
-			counter.Severity = "warning"
-			counter.Recommendation = check.Recommendation
-		}
-		r.CounterRules = append(r.CounterRules, counter)
+		r.CounterRules = append(r.CounterRules, projectCounterRule(check, "", "log_records"))
+	}
+	return r
+}
+
+func projectCounterRule(check rules.CounterReport, signal, unit string) inspectCounterRule {
+	r := inspectCounterRule{ID: check.ID, Title: check.Title, Outcome: check.Outcome, Metric: check.Family,
+		Units: unit, Scope: check.Scope, Signal: signal, Gaps: check.Gaps, Series: check.Targets}
+	if check.Outcome == rules.Finding {
+		r.Severity = "warning"
+		r.Recommendation = check.Recommendation
 	}
 	return r
 }
