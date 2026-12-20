@@ -55,7 +55,33 @@ def exporter_failures(text, signal, suffix):
     return tuple(counts)
 
 
-def verify(root, release, suffix, digest, signal):
+def receiver_refusals(text, signal, suffix):
+    items = {"logs": "log records", "metrics": "metric points", "traces": "spans"}
+    lines = text.splitlines()
+    active = None
+    for candidate, unit in items.items():
+        name = f"{PREFIX}receiver_refused_{unit.replace(' ', '_')}"
+        for alias in (name, name + "_total"):
+            rows = [line for line in lines if re.match(rf"(?:# (?:HELP|TYPE) )?{alias}(?=[ {{])", line)]
+            if candidate != signal or alias != name + suffix:
+                assert not rows, (alias, "unexpected family or alias")
+                continue
+            if not rows:
+                continue
+            assert len(rows) == 3
+            assert f"# HELP {alias} Number of {unit} that could not be pushed into the pipeline. [Alpha]" in rows
+            labels = ('receiver="otlp"', 'transport="http"')
+            if suffix:
+                labels += ('otel_scope_name="go.opentelemetry.io/collector/receiver/receiverhelper"',
+                           'otel_scope_schema_url=""', 'otel_scope_version=""')
+            active = value(text, alias, "counter", labels)
+            assert active is not None and active.is_integer() and active >= 0
+            row, = (line for line in rows if line.startswith(alias + "{"))
+            assert len(row.split("{", 1)[1].split("}", 1)[0].split(",")) == len(labels)
+    return (active,)
+
+
+def verify(root, release, suffix, digest, signal, profile):
     directory = root / f"contrib-{release}"
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["release"] == release and manifest["platform"] == "linux/amd64"
@@ -64,10 +90,18 @@ def verify(root, release, suffix, digest, signal):
     previous = None
     elapsed = -1.0
     results = {}
-    for scenario in ("healthy", "failed"):
+    refusals = profile == "receiver-refusals"
+    phases = ("healthy", "failed")
+    if refusals:
+        assert manifest["profile"] == profile
+        phases = ("idle",) + phases
+    for scenario in phases:
         entry = manifest["scenarios"][scenario]
-        sink_event = "sink_accepted" if scenario == "healthy" else "sink_rejected"
-        assert entry["harness_counts"].get(sink_event, 0) > 0
+        if scenario == "idle":
+            assert entry["harness_counts"] == {}
+        else:
+            sink_event = "sink_accepted" if scenario == "healthy" else "sink_rejected"
+            assert entry["harness_counts"].get(sink_event, 0) > 0
         assert len(entry["samples"]) == 2
         results[scenario] = []
         for i, sample in enumerate(entry["samples"], 1):
@@ -80,6 +114,10 @@ def verify(root, release, suffix, digest, signal):
             text = (directory / sample["file"]).read_text(encoding="utf-8")
             assert INSTANCE.findall(text) == ["fixture-instance"]
             assert f'service_version="{release}"' in text
+            if refusals:
+                assert not re.search(r"(?:exporter|processor|pipeline|data_type)=", text)
+                results[scenario].append(receiver_refusals(text, signal, suffix))
+                continue
             if signal != "logs":
                 results[scenario].append(exporter_failures(text, signal, suffix))
                 continue
@@ -97,23 +135,34 @@ def verify(root, release, suffix, digest, signal):
     healthy = (None, 0 if suffix else None)
     if signal == "logs":
         healthy += (0,)
+    if refusals:
+        assert results["idle"] == [(None,)] * 2
+        healthy = (0,)
     assert results["healthy"] == [healthy] * 2
     first, second = results["failed"]
     assert all(x is not None and y is not None and y > x for x, y in zip(first, second)), (release, first, second)
-    print(f"contrib {release} {signal}: healthy and failed fixtures verified; failure counter deltas {tuple(y - x for x, y in zip(first, second))}")
+    delta = tuple(y - x for x, y in zip(first, second))
+    if refusals:
+        print(f"contrib {release} {signal}: receiver refusals idle absent, healthy observed zero, failure delta {delta[0]:g}")
+    else:
+        print(f"contrib {release} {signal}: healthy and failed fixtures verified; failure counter deltas {delta}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=pathlib.Path, nargs="?")
     parser.add_argument("--signal", choices=("logs", "metrics", "traces"))
+    parser.add_argument("--profile", choices=("exporter-failures", "receiver-refusals"))
     args = parser.parse_args()
     base = pathlib.Path(__file__).parent
-    if args.signal or args.directory:
-        signals = (args.signal or "logs",)
+    if args.profile == "receiver-refusals" and args.signal not in ("metrics", "traces"):
+        parser.error("receiver-refusals requires --signal metrics or traces")
+    if args.profile or args.signal or args.directory:
+        checks = ((args.profile or "exporter-failures", args.signal or "logs"),)
     else:
-        signals = ("logs", "metrics", "traces")
-    for signal in signals:
-        root = args.directory or (base / "snapshots" if signal == "logs" else base / "exporter-failures" / signal)
+        checks = (("exporter-failures", "logs"), ("exporter-failures", "metrics"), ("exporter-failures", "traces"),
+                  ("receiver-refusals", "metrics"), ("receiver-refusals", "traces"))
+    for profile, signal in checks:
+        root = args.directory or (base / "snapshots" if signal == "logs" else base / profile / signal)
         for release, suffix, digest in RELEASES:
-            verify(root, release, suffix, digest, signal)
+            verify(root, release, suffix, digest, signal, profile)

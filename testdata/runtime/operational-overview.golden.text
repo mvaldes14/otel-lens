@@ -47,6 +47,8 @@ COVERAGE
   RUN003 [metrics]: unknown (missing counter family).
   RUN002 [traces]: unknown (missing counter family).
   RUN003 [traces]: unknown (missing counter family).
+  RUN004 [metrics]: unknown (missing counter family).
+  RUN004 [traces]: unknown (missing counter family).
   No compatible series: Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
   — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
   Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.

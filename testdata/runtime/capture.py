@@ -36,15 +36,19 @@ def payload(signal):
     }]}
 
 
-def excerpt(data, signal):
+def excerpt(data, signal, profile):
     if signal == "logs":
         return data
-    item = "metric_points" if signal == "metrics" else "spans"
-    families = re.compile(rf"(?:# (?:HELP|TYPE) )?(?:target_info|otelcol_exporter_(?:enqueue|send)_failed_{item}(?:_total)?)(?=[ {{])")
+    if profile == "receiver-refusals":
+        metric = r"receiver_refused_(?:log_records|metric_points|spans)"
+    else:
+        item = "metric_points" if signal == "metrics" else "spans"
+        metric = rf"exporter_(?:enqueue|send)_failed_{item}"
+    families = re.compile(rf"(?:# (?:HELP|TYPE) )?(?:target_info|otelcol_{metric}(?:_total)?)(?=[ {{])")
     return "".join(line for line in data.splitlines(keepends=True) if families.match(line))
 
 
-def capture(release, image, platform, out, signal):
+def capture(release, image, platform, out, signal, profile):
     stop = threading.Event()
     fail = threading.Event()
     traffic = collections.Counter()
@@ -128,12 +132,16 @@ def capture(release, image, platform, out, signal):
                         raise RuntimeError("fixture Collector metrics not ready") from err
                     time.sleep(0.2)
             origin = time.monotonic()
-            sender = threading.Thread(target=feed, daemon=True)
-            sender.start()
             scenarios = {}
-            for scenario, should_fail in (("healthy", False), ("failed", True)):
+            phases = ("healthy", "failed")
+            if profile == "receiver-refusals":
+                phases = ("idle",) + phases
+            for scenario in phases:
                 before = collections.Counter(totals())
-                if should_fail:
+                if scenario == "healthy":
+                    sender = threading.Thread(target=feed, daemon=True)
+                    sender.start()
+                elif scenario == "failed":
                     fail.set()
                 time.sleep(2)
                 samples = []
@@ -142,7 +150,7 @@ def capture(release, image, platform, out, signal):
                         time.sleep(SCRAPE_INTERVAL)
                     data = scrape()
                     file = f"{scenario}-{i}.prom"
-                    (out / file).write_text(excerpt(data, signal), encoding="utf-8")
+                    (out / file).write_text(excerpt(data, signal, profile), encoding="utf-8")
                     samples.append({
                         "file": file,
                         "captured_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds"),
@@ -162,6 +170,8 @@ def capture(release, image, platform, out, signal):
                 "exposition": "Prometheus text 0.0.4",
                 "scenarios": scenarios,
             }
+            if profile == "receiver-refusals":
+                manifest["profile"] = profile
             (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         finally:
             stop.set()
@@ -172,5 +182,5 @@ def capture(release, image, platform, out, signal):
 
 
 if __name__ == "__main__":
-    release, image, platform, out, signal = sys.argv[1:]
-    capture(release, image, platform, pathlib.Path(out), signal)
+    release, image, platform, out, signal, profile = sys.argv[1:]
+    capture(release, image, platform, pathlib.Path(out), signal, profile)

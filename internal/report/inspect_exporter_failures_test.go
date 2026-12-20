@@ -21,9 +21,14 @@ const failureCadence = 5 * time.Second
 
 func exporterFailurePair(t *testing.T, signal, release, phase string) metrics.Result {
 	t.Helper()
+	return counterFixturePair(t, "exporter-failures", signal, release, phase)
+}
+
+func counterFixturePair(t *testing.T, profile, signal, release, phase string) metrics.Result {
+	t.Helper()
 	var result metrics.Result
 	for i, n := range []string{"1", "2"} {
-		file := filepath.Join("..", "..", "testdata", "runtime", "exporter-failures", signal, "contrib-"+release, phase+"-"+n+".prom")
+		file := filepath.Join("..", "..", "testdata", "runtime", profile, signal, "contrib-"+release, phase+"-"+n+".prom")
 		body, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

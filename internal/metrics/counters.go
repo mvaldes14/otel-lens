@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -37,6 +38,11 @@ var nonLogExporterFailureProfiles = [...]counterProfile{
 	{SendFailures, "otelcol_exporter_send_failed_metric_points", "Number of metric points in failed attempts to send to destination.", "metrics", "metric_points"},
 	{EnqueueFailures, "otelcol_exporter_enqueue_failed_spans", "Number of spans failed to be added to the sending queue.", "traces", "spans"},
 	{SendFailures, "otelcol_exporter_send_failed_spans", "Number of spans in failed attempts to send to destination.", "traces", "spans"},
+}
+
+var nonLogReceiverRefusalProfiles = [...]counterProfile{
+	{ReceiverRefusals, "otelcol_receiver_refused_metric_points", "Number of metric points that could not be pushed into the pipeline.", "metrics", "metric_points"},
+	{ReceiverRefusals, "otelcol_receiver_refused_spans", "Number of spans that could not be pushed into the pipeline.", "traces", "spans"},
 }
 
 const detailedSendFailureHelp = " At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent."
@@ -78,6 +84,12 @@ func NormalizeCountersWithQueues(queues QueueData) []CounterData {
 // logs-only queue correlation or the legacy runtime projection used by diagnose.
 func NormalizeNonLogExporterFailures(queues QueueData) []CounterData {
 	return normalizeCounterFrames(queues.frames, queues.Gap, nonLogExporterFailureProfiles[:])
+}
+
+// NormalizeNonLogReceiverRefusals shares sample continuity and source checks,
+// not exporter, queue, or pipeline identity.
+func NormalizeNonLogReceiverRefusals(queues QueueData) []CounterData {
+	return normalizeCounterFrames(queues.frames, queues.Gap, nonLogReceiverRefusalProfiles[:])
 }
 
 func normalizeCounterFrames(samples []overviewFrame, gap string, profiles []counterProfile) []CounterData {
@@ -169,12 +181,32 @@ func isExactCount(v float64) bool {
 	return v >= 0 && v < (1<<53) && v == math.Trunc(v)
 }
 
+// Transport is an opaque helper attribute, not an enumeration or proof of
+// receiver type. Allow explicit empty values and bounded protocol tokens.
+var receiverTransport = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9_.+-]{0,63})?$`)
+
 func matchesCounterLabels(m *dto.Metric, p counterProfile) bool {
 	if p.kind == ReceiverRefusals {
-		typ, suffix, named := strings.Cut(labelValue(m, "receiver"), "/")
-		return typ == "otlp" && (!named || suffix != "") && labelValue(m, "transport") == "http"
-	}
-	if !validOverviewComponent(labelValue(m, "exporter")) {
+		if p.signal == "" {
+			// Preserve the original logs-only RUN004 label profile.
+			typ, suffix, named := strings.Cut(labelValue(m, "receiver"), "/")
+			return typ == "otlp" && (!named || suffix != "") && labelValue(m, "transport") == "http"
+		}
+		if !validOverviewComponent(labelValue(m, "receiver")) || labelValue(m, "exporter") != "" || labelValue(m, "processor") != "" {
+			return false
+		}
+		// An absent label cannot establish the complete helper identity.
+		validTransport := false
+		for _, l := range m.GetLabel() {
+			if l.GetName() == "transport" {
+				validTransport = l.Value != nil && receiverTransport.MatchString(l.GetValue())
+				break
+			}
+		}
+		if !validTransport {
+			return false
+		}
+	} else if !validOverviewComponent(labelValue(m, "exporter")) {
 		return false
 	}
 	for _, label := range m.GetLabel() {

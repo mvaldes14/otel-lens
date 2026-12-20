@@ -1,0 +1,6 @@
+# HELP otelcol_receiver_refused_spans Number of spans that could not be pushed into the pipeline. [Alpha]
+# TYPE otelcol_receiver_refused_spans counter
+otelcol_receiver_refused_spans{receiver="otlp",transport="http"} 0
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.166.0"} 1

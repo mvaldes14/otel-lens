@@ -58,7 +58,7 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 	for _, check := range r.QueuePressureBySignal {
 		findings = r.appendQueueFindings(findings, check.Rule, check.Exporters)
 	}
-	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules) {
+	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules, r.ReceiverRefusalRules) {
 		for _, s := range rule.Series {
 			if s.Outcome != rules.Finding || s.Evidence == nil {
 				continue
@@ -70,11 +70,11 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			case "RUN003":
 				verb = "in failed send attempts"
 			}
-			title, target := rule.Title, s.Label
+			title := rule.Title
 			if rule.Signal != "" {
 				title += " [" + rule.Signal + "]"
-				target = s.Component + " " + target
 			}
+			target := terminalCounterTarget(rule, s)
 			d := s.Evidence
 			findings = append(findings, terminalFinding{
 				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", title, rule.Scope, target),
@@ -85,6 +85,17 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 		}
 	}
 	return findings
+}
+
+func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget) string {
+	if rule.Signal == "" {
+		return target.Label
+	}
+	label := target.Component + " " + target.Label
+	if name := rule.componentNames[target.Component]; name != "" {
+		label += fmt.Sprintf(" (%q)", name)
+	}
+	return label
 }
 
 func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule inspectRule, exporters []inspectExporter) []terminalFinding {
@@ -295,7 +306,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 			writeRuleGaps(out, fmt.Sprintf("%s %s", rule.ID, s.Label), s.Gaps)
 		}
 	}
-	for _, rule := range r.ExporterFailureRules {
+	for _, rule := range slices.Concat(r.ExporterFailureRules, r.ReceiverRefusalRules) {
 		label := fmt.Sprintf("%s [%s]", rule.ID, rule.Signal)
 		fmt.Fprintf(out, "  %s: %s", label, rule.Outcome)
 		if len(rule.Gaps) > 0 {
@@ -303,7 +314,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		}
 		fmt.Fprintln(out, ".")
 		for _, s := range rule.Series {
-			target := fmt.Sprintf("%s %s %s", label, s.Component, s.Label)
+			target := label + " " + terminalCounterTarget(rule, s)
 			if d := s.Evidence; d != nil && d.Delta == 0 {
 				fmt.Fprintf(out, "  %s: observed zero change in %s; %s.\n", target, humanCodes([]string{rule.Units}),
 					terminalWindow(inspectWindow{d.From, d.Through}))
