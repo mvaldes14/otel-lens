@@ -249,10 +249,8 @@ var overviewProfiles = [...]overviewProfile{
 	receiverOverview(ReceiverAcceptedSpans, "traces", "spans", "spans"),
 	exporterOverview(ExporterSentSpans, "traces", "spans", "spans"),
 	queueOverview(ExporterTracesQueue, "traces"),
-	{ProcessCPU, "instance", "", overviewFamily{[]string{"otelcol_process_cpu_seconds", "otelcol_process_cpu_seconds_total"},
-		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER}},
-	{ProcessRSS, "instance", "", overviewFamily{[]string{"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes"},
-		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE}},
+	{ProcessCPU, "instance", "", overviewCPU},
+	{ProcessRSS, "instance", "", overviewRSS},
 	{ProcessHeap, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_heap_alloc", "otelcol_process_runtime_heap_alloc_bytes"},
 		"Bytes of allocated heap objects (see 'go doc runtime.MemStats.HeapAlloc') [Alpha]", dto.MetricType_GAUGE}},
 	{ProcessAllocRate, "instance", "", overviewFamily{[]string{"otelcol_process_runtime_total_alloc", "otelcol_process_runtime_total_alloc_total", "otelcol_process_runtime_total_alloc_bytes", "otelcol_process_runtime_total_alloc_bytes_total"},
@@ -262,10 +260,16 @@ var overviewProfiles = [...]overviewProfile{
 	inFlightOverview(ExporterTracesInFlight, "traces"),
 }
 
-var overviewUptime = overviewFamily{
-	[]string{"otelcol_process_uptime", "otelcol_process_uptime_total", "otelcol_process_uptime_seconds", "otelcol_process_uptime_seconds_total"},
-	"Uptime of the process [Alpha]", dto.MetricType_COUNTER,
-}
+var (
+	overviewCPU = overviewFamily{[]string{"otelcol_process_cpu_seconds", "otelcol_process_cpu_seconds_total"},
+		"Total CPU user and system time in seconds [Alpha]", dto.MetricType_COUNTER}
+	overviewRSS = overviewFamily{[]string{"otelcol_process_memory_rss", "otelcol_process_memory_rss_bytes"},
+		"Total physical memory (resident set size) [Alpha]", dto.MetricType_GAUGE}
+	overviewUptime = overviewFamily{
+		[]string{"otelcol_process_uptime", "otelcol_process_uptime_total", "otelcol_process_uptime_seconds", "otelcol_process_uptime_seconds_total"},
+		"Uptime of the process [Alpha]", dto.MetricType_COUNTER,
+	}
+)
 
 // Ignore editorial changes to HELP, not changes to what is measured. Keep
 // unrecognized descriptions (including missing HELP) out of known mappings.
@@ -346,20 +350,24 @@ func readOverviewFrame(s Sample) overviewFrame {
 }
 
 func instanceLabels(m *dto.Metric) bool {
-	// Do not treat a labelled component, replica, or resource series as the
-	// sampled process. Only the pinned instrumentation scope keys are known.
+	// Scalar series may only carry the known instrumentation scope keys.
 	for _, label := range m.GetLabel() {
-		switch label.GetName() {
-		case "otel_scope_name":
-			if label.GetValue() != "go.opentelemetry.io/collector/service" {
-				return false
-			}
-		case "otel_scope_schema_url", "otel_scope_version":
-		default:
+		if !instanceScopeLabel(label) {
 			return false
 		}
 	}
 	return true
+}
+
+func instanceScopeLabel(label *dto.LabelPair) bool {
+	switch label.GetName() {
+	case "otel_scope_name":
+		return label.GetValue() == "go.opentelemetry.io/collector/service"
+	case "otel_scope_schema_url", "otel_scope_version":
+		return true
+	default:
+		return false
+	}
 }
 
 func overviewNumber(m *dto.Metric, kind dto.MetricType) *float64 {
@@ -386,6 +394,7 @@ type overviewReading struct {
 	value, capacity float64
 	gap             string
 	labels          map[string]string
+	processResource map[string]string // corroboration only; identity uses all series labels
 }
 
 // Collector component.ID syntax in the pinned sources. Rendering an ID has
@@ -414,9 +423,18 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 	series := make(map[OverviewIdentity]overviewReading)
 	for _, m := range family.Metric {
 		var component string
+		var resource map[string]string
 		labels, valid := labelIdentity(m.GetLabel())
 		if p.role == "instance" {
-			valid = valid && instanceLabels(m)
+			if valid && p.measuresProcessResources() && !instanceLabels(m) {
+				resource, gap = readProcessResource(f, p.kind, m)
+				if gap != "" {
+					gaps[gap] = true
+					continue
+				}
+			} else {
+				valid = valid && instanceLabels(m)
+			}
 		} else {
 			dataType := labelValue(m, "data_type")
 			if p.kind.IsInFlight() && dataType != p.signal {
@@ -454,7 +472,7 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		case v == nil || (p.signal != "" && !isExactCount(*v)):
 			series[id] = overviewReading{gap: "invalid_metric_sample"}
 		default:
-			series[id] = overviewReading{value: *v}
+			series[id] = overviewReading{value: *v, processResource: resource}
 		}
 	}
 	return series
@@ -564,10 +582,9 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 	tracks := make(map[OverviewIdentity]*overviewTrack)
 	var prev overviewFrame
 	var previous map[OverviewIdentity]overviewReading
+	var previousResource map[string]string
+	processRestarts := 0
 	for i, frame := range queues.frames {
-		if frame.gap == "" && frame.instance == "" {
-			gaps["source_continuity_unverified"] = true
-		}
 		var current map[OverviewIdentity]overviewReading
 		switch {
 		case frame.gap != "":
@@ -584,11 +601,26 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 				gaps[pairGap] = true
 			}
 		}
+		var currentResource map[string]string
 		for id, reading := range current {
-			t := tracks[id]
+			prior, hasPrior := previous[id]
+			trackID := id
+			if resource := reading.processResource; resource != nil {
+				currentResource = resource // readOverviewSeries requires a singleton
+				if previousResource != nil && previousResource["service_instance_id"] != resource["service_instance_id"] {
+					gaps["source_identity_changed"] = true
+				}
+				if hasPrior && pairGap == "" && processResourceRestarted(prev, frame, resource) {
+					processRestarts++
+					pairGap = "process_restart_observed"
+					gaps[pairGap] = true
+				}
+				trackID.component.segment += processRestarts
+			}
+			t := tracks[trackID]
 			if t == nil {
-				t = &overviewTrack{OverviewSeries: OverviewSeries{Identity: id, Metric: id.family, labels: reading.labels}, gaps: make(map[string]bool)}
-				tracks[id] = t
+				t = &overviewTrack{OverviewSeries: OverviewSeries{Identity: trackID, Metric: id.family, labels: reading.labels}, gaps: make(map[string]bool)}
+				tracks[trackID] = t
 			}
 			if reading.gap != "" {
 				t.gaps[reading.gap] = true
@@ -600,11 +632,14 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 			if p.instantOnly() || pairGap != "" {
 				continue
 			}
-			if prior, ok := previous[id]; ok && prior.gap == "" {
+			if hasPrior && prior.gap == "" {
 				t.compare(p.kind, prev.CapturedAt, frame, prior, reading)
 			}
 		}
-		prev, previous = frame, current
+		if frame.gap == "" && frame.instance == "" && currentResource == nil {
+			gaps["source_continuity_unverified"] = true
+		}
+		prev, previous, previousResource = frame, current, currentResource
 	}
 	for _, id := range slices.SortedFunc(maps.Keys(tracks), compareOverviewIdentity) {
 		t := tracks[id]
