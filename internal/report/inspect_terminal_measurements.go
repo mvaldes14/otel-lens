@@ -99,6 +99,9 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 				fmt.Fprintln(out, "  Directions are independent. Unlisted processors are unmeasured.")
 			}
 		}
+		if scope == processorScope {
+			hasObservation = writeTerminalProcessorDuration(out, r.OperationalOverview.ProcessorDuration, verbose) || hasObservation
+		}
 	}
 	if !verbose && r.writeTerminalZeroCounters(out) {
 		hasObservation = true

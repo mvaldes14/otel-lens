@@ -56,10 +56,13 @@ COVERAGE LIMITATIONS
   In-flight requests unknown (no compatible series): metrics, traces.
   Processor helper rates unknown (missing metric family): incoming (logs, metrics, traces); outgoing (logs, metrics,
     traces).
+  Processor helper duration unknown (missing metric family): logs, metrics, traces.
   * Older evidence; newer compatible measurements were unavailable.
   — means unavailable, not zero. Enforced resource limits are unknown.
   Pipeline identity unverified.
-  Direct stage latency and request/batch/wire size not measured.
+  Other stage latency and request/batch/wire size not measured.
+  For processor helper duration, expose otelcol_processor_internal_duration (or _seconds) at detailed telemetry with
+    processor and otel_signal labels.
 
 CHECK COVERAGE DETAILS (pass is specific to the sampled check)
   Queue pressure [logs] (RUN001): finding
@@ -110,3 +113,6 @@ MEASUREMENT COVERAGE DETAILS
   Processor helper rates / metrics outgoing: incomplete collection, missing metric family, no compatible series
   Processor helper rates / traces incoming: incomplete collection, missing metric family, no compatible series
   Processor helper rates / traces outgoing: incomplete collection, missing metric family, no compatible series
+  Processor helper duration / logs: incomplete collection, missing metric family
+  Processor helper duration / metrics: incomplete collection, missing metric family
+  Processor helper duration / traces: incomplete collection, missing metric family

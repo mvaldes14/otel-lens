@@ -1,0 +1,28 @@
+{
+  "platform": "linux/amd64",
+  "image": "docker.io/otel/opentelemetry-collector-contrib@sha256:3a457b435f530121ad979771bc23d11f7ddd2cc7be219d27db0e6c3751750118",
+  "version": "otelcol-contrib version 0.166.0",
+  "mode": "helper",
+  "snapshots": [
+    {
+      "file": "1.prom",
+      "utc": "2026-12-20T18:21:06.718509+00:00",
+      "elapsed_seconds": 0.503738,
+      "items_in_http_200_requests_since_previous_capture": {
+        "logs": 2,
+        "metrics": 3,
+        "traces": 4
+      }
+    },
+    {
+      "file": "2.prom",
+      "utc": "2026-12-20T18:21:11.722580+00:00",
+      "elapsed_seconds": 5.50781,
+      "items_in_http_200_requests_since_previous_capture": {
+        "logs": 4,
+        "metrics": 6,
+        "traces": 8
+      }
+    }
+  ]
+}
