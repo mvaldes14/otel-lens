@@ -16,7 +16,7 @@ task check
 
 ### Default terminal report
 
-`inspect` opens with findings, the measured evidence, and what to check next. It then shows exporter queues and in-flight requests, accepted/sent throughput by signal, processor helper item rates, process resources, and coverage. The header shows elapsed time between the first and last usable scrapes, not the requested collection duration. `—` means unavailable; `0` means observed zero. A `*` flags older evidence when a newer compatible measurement was unavailable. Multiple throughput series are listed separately, not summed or paired. The failure columns count log records over the corresponding queue interval, not failed requests or final loss. Counter findings keep rule-local series labels rather than guessing a link to an exporter row.
+`inspect` opens with findings, the measured evidence, and what to check next. It then shows exporter queues and in-flight requests, accepted/sent throughput by signal, process resources, and coverage. The header shows elapsed time between the first and last usable scrapes, not the requested collection duration. `—` means unavailable; `0` means observed zero. A `*` flags older evidence when a newer compatible measurement was unavailable. Multiple throughput series are listed separately, not summed or paired. The failure columns count log records over the corresponding queue interval, not failed requests or final loss. Counter findings keep rule-local series labels rather than guessing a link to an exporter row.
 
 This layout is for standalone `inspect` text only. Standalone runtime findings and coverage are also available in JSON; `audit` and `diagnose` keep their existing projections and exit behavior.
 
