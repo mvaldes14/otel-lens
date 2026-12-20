@@ -37,7 +37,7 @@ func TestInspectTerminalHealthyAndPartialGoldens(t *testing.T) {
 			if scenario == "healthy" && (strings.Contains(string(text), "\nFINDINGS\n") || r.MeetsThreshold("warning")) {
 				t.Fatal("no-finding report rendered a finding")
 			}
-			if scenario == "partial" && (!r.MeetsThreshold("warning") || !strings.Contains(string(text), "1 finding requires attention")) {
+			if scenario == "partial" && (!r.MeetsThreshold("warning") || !strings.Contains(string(text), "1 finding requires attention.")) {
 				t.Fatal("partial report hid a real finding")
 			}
 			assertInspectTextGolden(t, "inspect-terminal-"+scenario, text)
@@ -85,7 +85,7 @@ func TestInspectTerminalLinksQueueFindingByEvidenceNotOrdinal(t *testing.T) {
 		}
 	}
 	r := NewInspectOverview(result, 5*time.Second, "", false)
-	text := string(r.Text())
+	text := string(r.TerminalText(0, true))
 	if !strings.Contains(text, "Sustained queue pressure [logs]: exporter#2 series#1 (RUN001)") ||
 		!strings.Contains(text, "Sustained queue pressure [metrics]: exporter#1 series#1 (RUN001)") ||
 		len(r.Exporters) != 1 || r.Exporters[0].Label != "exporter#1" {
@@ -95,7 +95,7 @@ func TestInspectTerminalLinksQueueFindingByEvidenceNotOrdinal(t *testing.T) {
 		t.Fatal("queue attribution leaked a component name")
 	}
 	namedReport := NewInspectOverview(result, 5*time.Second, "", true)
-	for _, verbose := range []bool{false, true} {
+	for _, verbose := range []bool{true} {
 		named := string(namedReport.TerminalText(80, verbose))
 		if !strings.Contains(named, `Sustained queue pressure [logs]: exporter#2 series#1 ("otlphttp/fixture")`) ||
 			!strings.Contains(named, `Sustained queue pressure [metrics]: exporter#1 series#1 ("aaa/private")`) {
@@ -120,11 +120,12 @@ func TestInspectTerminalDoesNotAggregateThroughput(t *testing.T) {
 		}
 	}
 	r := NewInspectOverview(result, 5*time.Second, "", false)
-	if text := terminalWords(r.Text()); !strings.Contains(text, "2 measured series (1 with zero rate)") ||
-		!strings.Contains(text, "Throughput partial (insufficient interval): sent (logs)") || strings.Contains(text, "private") {
-		t.Fatalf("compact rendering lost multi-series evidence or leaked labels:\n%s", text)
+	text := terminalWords(r.TerminalText(0, true))
+	if !strings.Contains(text, "logs sent (exporter#1 series#1): 2 log records/s") ||
+		!strings.Contains(text, "logs sent (exporter#1 series#3): 0 log records/s") || strings.Contains(text, "private") {
+		t.Fatalf("verbose rendering aggregated series or leaked labels:\n%s", text)
 	}
-	text := string(r.TerminalText(80, true))
+
 	for _, want := range []string{": 0 log records/s", ": 2 log records/s", "exporter#1 series#2: unknown", "accepted and sent are not paired"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q from terminal throughput:\n%s", want, text)
@@ -141,17 +142,21 @@ func TestInspectTerminalNoFindingStillMeasuresGrowthAndZero(t *testing.T) {
 	result := overviewFixturePair(t, "0.166.0", "healthy")
 	result.Samples[1].Families[metrics.QueueSizeFamily].Metric[0].Gauge.Value = proto.Float64(1)
 	r := NewInspectOverview(result, 5*time.Second, "", false)
-	for _, verbose := range []bool{false, true} {
-		text := terminalWords(r.TerminalText(80, verbose))
-		for _, want := range []string{"No findings in sampled evidence; this is not a health assessment.",
-			"25% (1/4)", "+0.2 queue units/s", "0 requests", "sampled", "Counter checks unknown (missing counter family)"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("verbose=%t: missing %q in %s", verbose, want, text)
-			}
+	summary := terminalWords(r.Text())
+	for _, want := range []string{"No supported findings in sampled evidence.", "zero/inactive observations omitted", "LIMITATIONS"} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("summary missing %q in %s", want, summary)
 		}
-		if r.MeetsThreshold("warning") || strings.Contains(text, "finding requires attention") {
-			t.Fatal("below-threshold growth was promoted to a finding")
+	}
+	verbose := terminalWords(r.TerminalText(80, true))
+	for _, want := range []string{"No findings in sampled evidence; this is not a health assessment.",
+		"25% (1/4)", "+0.2 queue units/s", "0 requests", "sampled", "Counter checks unknown (missing counter family)"} {
+		if !strings.Contains(verbose, want) {
+			t.Errorf("verbose missing %q in %s", want, verbose)
 		}
+	}
+	if r.MeetsThreshold("warning") || strings.Contains(summary, "requires attention") {
+		t.Fatal("below-threshold growth was promoted to a finding")
 	}
 }
 

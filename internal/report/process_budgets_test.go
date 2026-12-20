@@ -187,7 +187,7 @@ func TestInspectProcessBudgetUnavailable(t *testing.T) {
 			if compared != (tc.wantRSS == "") {
 				t.Fatal("RSS budget comparison did not follow independent evidence")
 			}
-			if text := string(r.Text()); strings.Contains(text, "private-other-process") || !strings.Contains(text, "comparison unavailable") {
+			if text := string(r.TerminalText(0, true)); strings.Contains(text, "private-other-process") || !strings.Contains(text, "comparison unavailable") {
 				t.Fatalf("missing redacted unavailable comparison: %s", text)
 			}
 		})

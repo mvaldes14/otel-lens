@@ -225,6 +225,9 @@ func TestInspectComponentNameFlag(t *testing.T) {
 			defer srv.Close()
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"inspect", "--endpoint", srv.URL, "--duration=1s", "--interval=1s", "--fail-on=warning"}, tc.args...)
+			if tc.name == "default text" || tc.name == "named text" {
+				args = append(args, "--verbose")
+			}
 			if code := Run(args, &stdout, &stderr); code != tc.wantExit {
 				t.Fatalf("got exit %d, want %d: %s", code, tc.wantExit, &stderr)
 			}

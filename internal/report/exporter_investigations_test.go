@@ -28,7 +28,7 @@ func TestExporterInvestigationPinnedLogs(t *testing.T) {
 			if !r.MeetsThreshold("warning") || !r.MeetsThreshold("info") || r.MeetsThreshold("critical") || r.MeetsThreshold("") {
 				t.Fatal("group changed the finding gate")
 			}
-			text := string(r.Text())
+			text := string(r.TerminalText(0, true))
 			for _, want := range []string{"4 findings require attention", "EXPORTER INVESTIGATIONS", "[logs] (exporter scope)",
 				"92 log records failed to enqueue", "7 log records in failed send attempts", "Receiver refusals [logs]: receiver series#1 (rule-local) (RUN004)", "do not establish cause or final delivery"} {
 				if !strings.Contains(text, want) {
@@ -82,11 +82,11 @@ func TestExporterInvestigationPinnedNonLogShapes(t *testing.T) {
 				}
 				assertInvestigationRedaction(t, r)
 				named := NewInspectOverview(result, failureCadence, "", true)
-				text := string(named.Text())
+				text := string(named.TerminalText(0, true))
 				for _, want := range []string{
 					`exporter#2 series#2 ("otlphttp/fixture") [` + tc.signal + `] (exporter scope)`,
-					`Exporter enqueue failures [` + tc.signal + `]: exporter#1 series#1 ("otlphttp/fixture") (rule-local) (RUN002)`,
-					`Exporter send failures [` + tc.signal + `]: exporter#1 series#1 ("otlphttp/fixture") (rule-local) (RUN003)`,
+					`Exporter enqueue failures [` + tc.signal + `]: exporter#2 series#2 ("otlphttp/fixture") (rule-local) (RUN002)`,
+					`Exporter send failures [` + tc.signal + `]: exporter#2 series#2 ("otlphttp/fixture") (rule-local) (RUN003)`,
 				} {
 					if !strings.Contains(strings.Join(strings.Fields(text), " "), want) {
 						t.Errorf("missing %q in opted-in text:\n%s", want, text)
@@ -122,7 +122,7 @@ func TestExporterInvestigationGrowthOrPressureNotFlatOrDraining(t *testing.T) {
 			}
 			if !tc.growth {
 				assertNoInvestigation(t, r)
-				if !strings.Contains(terminalWords(r.Text()), r.CounterRules[1].Recommendation) {
+				if !strings.Contains(terminalWords(r.TerminalText(0, true)), r.CounterRules[1].Recommendation) {
 					t.Fatal("unmatched recommendation got consolidated")
 				}
 				return
@@ -282,7 +282,7 @@ func TestExporterInvestigationKeepsAdjacentDeltasWithinPressure(t *testing.T) {
 	assertInvestigationCounter(t, g.Failures[0], "RUN002", "log_records", result, 5, 5)
 	// An independently measured zero for one pair is not a missing sample.
 	assertInvestigationCounter(t, g.Failures[1], "RUN003", "log_records", result, 0, 0)
-	if r.CounterRules[0].Series[0].Evidence.Delta != 157 || !strings.Contains(terminalWords(r.Text()), r.CounterRules[0].Recommendation) {
+	if r.CounterRules[0].Series[0].Evidence.Delta != 157 || !strings.Contains(terminalWords(r.TerminalText(0, true)), r.CounterRules[0].Recommendation) {
 		t.Fatal("a larger independent delta outside the group was lost")
 	}
 }
@@ -316,7 +316,7 @@ func TestExporterInvestigationLeavesAmbiguousSendIndependent(t *testing.T) {
 	r := NewInspectOverview(result, failureCadence, "", false)
 	g := oneInvestigation(t, r)
 	if len(g.Failures) != 1 || g.Failures[0].Rule != "RUN002" || len(r.CounterRules[1].Series) != 2 ||
-		!strings.Contains(terminalWords(r.Text()), r.CounterRules[1].Recommendation) {
+		!strings.Contains(terminalWords(r.TerminalText(0, true)), r.CounterRules[1].Recommendation) {
 		t.Fatalf("ambiguous sends were combined or no longer reported independently: %+v", g)
 	}
 }
@@ -387,7 +387,7 @@ func TestExporterInvestigationRecoversInsidePressureAfterBreak(t *testing.T) {
 				t.Fatalf("expected independently qualified suffix, not bridged/missing evidence: %+v", g)
 			}
 			assertInvestigationCounter(t, g.Failures[0], "RUN002", "log_records", metrics.Result{Samples: result.Samples[2:]}, 5, 5)
-			if !r.Exporters[0].Window.From.Equal(result.Samples[0].CapturedAt) || !strings.Contains(terminalWords(r.Text()), queueRecommendation) {
+			if !r.Exporters[0].Window.From.Equal(result.Samples[0].CapturedAt) || !strings.Contains(terminalWords(r.TerminalText(0, true)), queueRecommendation) {
 				t.Fatal("original independent pressure window or recommendation was lost")
 			}
 		})
@@ -437,7 +437,7 @@ func assertNoInvestigation(t *testing.T, r InspectOverview) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.ExporterInvestigations) != 0 || bytes.Contains(r.Text(), []byte("EXPORTER INVESTIGATIONS")) || bytes.Contains(data, []byte(`"exporter_investigations"`)) {
+	if len(r.ExporterInvestigations) != 0 || bytes.Contains(r.TerminalText(0, true), []byte("EXPORTER INVESTIGATIONS")) || bytes.Contains(data, []byte(`"exporter_investigations"`)) {
 		t.Fatalf("unexpected investigation: %+v", r.ExporterInvestigations)
 	}
 }
@@ -461,7 +461,7 @@ func assertInvestigationRedaction(t *testing.T, r InspectOverview) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, report := range [][]byte{body, r.Text()} {
+	for _, report := range [][]byte{body, r.TerminalText(0, true)} {
 		for _, private := range []string{"otlphttp/fixture", "aaa/private", "fixture-instance", "127.0.0.1", "/v1/logs", "/v1/metrics", "/v1/traces", "InvalidArgument", "-private"} {
 			if bytes.Contains(report, []byte(private)) {
 				t.Errorf("output leaked %q", private)

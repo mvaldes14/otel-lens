@@ -45,6 +45,21 @@ func (t CounterTarget) ComponentID(names *metrics.ComponentNameEvidence, scope s
 	return names.ID(scope, t.labels, delta.From, delta.Through)
 }
 
+// ObservedIncrease sums positive deltas across valid intervals for this
+// series. Reset/missing intervals stay excluded; unrelated series stay separate.
+func (t CounterTarget) ObservedIncrease() (float64, bool) {
+	if len(t.intervals) == 0 {
+		return 0, false
+	}
+	var total float64
+	for _, delta := range t.intervals {
+		if delta.Delta > 0 {
+			total += delta.Delta
+		}
+	}
+	return total, true
+}
+
 // ReceiverIncreases returns independently valid positive deltas, not just the
 // primary evidence. Context may use a different interval than the finding.
 func (t CounterTarget) ReceiverIncreases() []CounterDelta {

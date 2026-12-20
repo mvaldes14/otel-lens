@@ -92,7 +92,7 @@ func TestInspectPinnedExporterFailures(t *testing.T) {
 							t.Fatalf("non-log observations affected legacy counters: %+v", c)
 						}
 					}
-					text := string(r.Text())
+					text := string(r.TerminalText(0, true))
 					for _, c := range r.ExporterFailureRules {
 						want, delta := rules.Unknown, float64(0)
 						if c.Signal == signal {

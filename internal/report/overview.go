@@ -75,6 +75,59 @@ type overviewSeries struct {
 	Gaps       []string          `json:"gaps"`
 
 	componentName string // never serialized; populated only on text opt-in
+	stats         overviewSeriesStats
+}
+
+type overviewSeriesStats struct {
+	rateAverage, ratePeak float64
+	hasRate               bool
+	queuePeak             float64 // percentage of capacity
+	hasQueuePeak          bool
+	totalIncrease         float64
+	hasIncrease           bool
+}
+
+func summarizeOverviewSeries(series metrics.OverviewSeries, kind metrics.OverviewKind) (stats overviewSeriesStats) {
+	var deltaTotal, seconds float64
+	for _, w := range series.Windows {
+		elapsed := w.Through.At.Sub(w.From.At).Seconds()
+		switch {
+		case kind.IsQueue():
+			stats.observeQueuePoint(w.From)
+			stats.observeQueuePoint(w.Through)
+		case kind == metrics.BatchTimeoutTrigger || kind == metrics.BatchSizeTrigger:
+			stats.totalIncrease += w.Value
+			stats.hasIncrease = true
+		case kind != metrics.ProcessRSS && elapsed > 0:
+			delta := w.Through.Value - w.From.Value
+			if delta < 0 {
+				continue
+			}
+			deltaTotal += delta
+			seconds += elapsed
+			if w.Value > stats.ratePeak {
+				stats.ratePeak = w.Value
+			}
+			stats.hasRate = true
+		}
+	}
+	if kind.IsQueue() && series.Latest != nil {
+		stats.observeQueuePoint(*series.Latest)
+	}
+	if stats.hasRate && seconds > 0 {
+		stats.rateAverage = deltaTotal / seconds
+	}
+	return stats
+}
+
+func (s *overviewSeriesStats) observeQueuePoint(point metrics.OverviewPoint) {
+	if point.Capacity <= 0 {
+		return
+	}
+	s.hasQueuePeak = true
+	if occupancy := 100 * point.Value / point.Capacity; occupancy > s.queuePeak {
+		s.queuePeak = occupancy
+	}
 }
 
 func (s overviewSeries) stale() bool {
@@ -180,7 +233,8 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 			}
 		}
 		for i, series := range group.Series {
-			s := overviewSeries{Label: overviewSeriesLabel(i), Metrics: []string{series.Metric}, Gaps: series.Gaps}
+			s := overviewSeries{Label: overviewSeriesLabel(i), Metrics: []string{series.Metric}, Gaps: series.Gaps,
+				stats: summarizeOverviewSeries(series, group.Kind)}
 			component := series.Identity.Component()
 			s.Component = labels[component]
 			var interval *overviewInterval

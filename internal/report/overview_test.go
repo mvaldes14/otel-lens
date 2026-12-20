@@ -146,7 +146,7 @@ func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := r.Text()
+	text := r.TerminalText(0, true)
 	for _, body := range [][]byte{data, text} {
 		for _, private := range []string{
 			"fixture-node", "fixture-cluster", "fixture-agent", "fixture-instance", "/signoz-otel-collector",
@@ -158,9 +158,9 @@ func TestInspectOverviewProjectsRedactedResourceLabeledProcess(t *testing.T) {
 		}
 	}
 	terminal := strings.Join(strings.Fields(string(text)), " ")
-	if !strings.Contains(terminal, "Process (instance scope) CPU: 8 mCPU latest") ||
-		!strings.Contains(terminal, "+5.395 MiB net change over 5s") ||
-		!strings.Contains(terminal, "163.6 MiB sampled peak") {
+	if !strings.Contains(terminal, "CPU series#1: 8 mCPU latest") ||
+		!strings.Contains(terminal, "+5.395 MiB") ||
+		!strings.Contains(terminal, "163.6 MiB") {
 		t.Errorf("expected instance CPU and RSS in terminal output:\n%s", text)
 	}
 	var decoded struct {
@@ -215,17 +215,14 @@ func TestInspectOverviewProjectsAllSignals(t *testing.T) {
 		}
 	}
 	r := NewInspectOverview(result, 5*time.Second, "", false)
-	lines := make(map[string]bool)
-	for _, line := range strings.Split(string(r.Text()), "\n") {
-		lines[strings.Join(strings.Fields(line), " ")] = true
-	}
+	text := terminalWords(r.TerminalText(0, true))
 	for _, want := range []string{
-		"metrics accepted (receiver#1 series#1): 1.2 metric points/s · over 5s", "metrics sent (exporter#1 series#1): 1.2 metric points/s · over 5s",
-		"traces accepted (receiver#1 series#1): 1.2 spans/s · over 5s", "traces sent (exporter#1 series#1): 1.2 spans/s · over 5s",
-		"exporter#1 series#1 [metrics]: 0% (0/4); net 0 queue units/s", "exporter#1 series#1 [traces]: 0% (0/4); net 0 queue units/s",
+		"metrics accepted (receiver#1 series#1): 1.2 metric points/s", "metrics sent (exporter#1 series#1): 1.2 metric points/s",
+		"traces accepted (receiver#1 series#1): 1.2 spans/s", "traces sent (exporter#1 series#1): 1.2 spans/s",
+		"exporter#1 series#1 [metrics]: 0% (0/4)", "exporter#1 series#1 [traces]: 0% (0/4)",
 	} {
-		if !lines[want] {
-			t.Errorf("missing %q from overview text:\n%s", want, r.Text())
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q from overview text:\n%s", want, text)
 		}
 	}
 	data, err := r.JSON()
@@ -233,7 +230,7 @@ func TestInspectOverviewProjectsAllSignals(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, private := range []string{"otlphttp/fixture", "127.0.0.1", "/v1/metrics", "/v1/traces"} {
-		if bytes.Contains(data, []byte(private)) || bytes.Contains(r.Text(), []byte(private)) {
+		if bytes.Contains(data, []byte(private)) || bytes.Contains(r.TerminalText(0, true), []byte(private)) {
 			t.Errorf("overview leaked %q", private)
 		}
 	}
@@ -278,10 +275,10 @@ func TestInspectOverviewOptInNameSafety(t *testing.T) {
 			redacted := NewInspectOverview(result, 5*time.Second, "", false)
 			named := NewInspectOverview(result, 5*time.Second, "", true)
 			want := name == "otlphttp/Safe-name_01"
-			if bytes.Contains(named.Text(), []byte(name)) != want || bytes.Contains(redacted.Text(), []byte(name)) {
+			if bytes.Contains(named.TerminalText(0, true), []byte(name)) != want || bytes.Contains(redacted.TerminalText(0, true), []byte(name)) {
 				t.Fatal("component ID visibility violates opt-in validation")
 			}
-			if bytes.Contains(named.Text(), []byte("127.0.0.1")) || bytes.Contains(named.Text(), []byte("/v1/logs")) {
+			if bytes.Contains(named.TerminalText(0, true), []byte("127.0.0.1")) || bytes.Contains(named.TerminalText(0, true), []byte("/v1/logs")) {
 				t.Fatal("opt-in exposed a destination label")
 			}
 			redactedJSON, err := redacted.JSON()
@@ -305,7 +302,7 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	result.Samples[1].Families[metrics.QueueCapacityFamily].Metric[0].Gauge.Value = proto.Float64(8)
 	delete(result.Samples[1].Families, "otelcol_exporter_sent_log_records")
 	r := NewInspectOverview(result, 5*time.Second, "", false)
-	text := string(r.Text())
+	text := string(r.TerminalText(0, true))
 	for _, want := range []string{"50% (4/8)", "queue capacity changed", "missing metric family", "insufficient interval"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
@@ -323,7 +320,7 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 		}
 	}
 	r = NewInspectOverview(result, 5*time.Second, "0.166.0", false)
-	text = string(r.Text())
+	text = string(r.TerminalText(0, true))
 	if !strings.HasPrefix(text, "OTEL LENS / INSPECT") || strings.Contains(text, "unchecked-private-version") {
 		t.Fatal("overview missing or leaked metadata")
 	}

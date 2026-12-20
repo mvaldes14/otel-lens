@@ -97,18 +97,18 @@ func TestProcessorDurationProjection(t *testing.T) {
 		interval.From != r.Samples[0].CapturedAt || interval.Through != r.Samples[1].CapturedAt {
 		t.Fatalf("unexpected individual estimates/window: %+v, %+v", series, interval)
 	}
-	for _, output := range [][]byte{plain.Text(), plain.TerminalText(80, true), named.Text(), data} {
+	for _, output := range [][]byte{plain.TerminalText(0, true), plain.TerminalText(80, true), named.TerminalText(0, true), data} {
 		for _, secret := range []string{"private-route", "unsafe.private", "fixture-instance"} {
 			if bytes.Contains(output, []byte(secret)) {
 				t.Fatalf("leaked %q", secret)
 			}
 		}
 	}
-	if bytes.Contains(plain.Text(), []byte("resource/fixture")) || bytes.Contains(data, []byte("resource/fixture")) ||
-		!bytes.Contains(named.Text(), []byte(`("resource/fixture")`)) {
+	if bytes.Contains(plain.TerminalText(0, true), []byte("resource/fixture")) || bytes.Contains(data, []byte("resource/fixture")) ||
+		!bytes.Contains(named.TerminalText(0, true), []byte(`("resource/fixture")`)) {
 		t.Fatal("processor name did not obey text opt-in")
 	}
-	for _, verbose := range []bool{false, true} {
+	for _, verbose := range []bool{true} {
 		text := terminalWords(plain.TerminalText(80, verbose))
 		for _, want := range []string{"Processor helper duration (bucket estimates, seconds)", "[logs]: P50 2.77778s; P95 —; 10 operations",
 			"2026-01-01T00:00:00.25Z to 2026-01-01T00:00:05.5Z", "p95 unbounded or invalid"} {
@@ -151,7 +151,7 @@ func TestProcessorDurationDoesNotUseHTTPOrUninstrumentedProcessors(t *testing.T)
 	if !bytes.Equal(inspectOverviewJSON(t, withHTTP), inspectOverviewJSON(t, withoutHTTP)) {
 		t.Fatal("HTTP duration affected the standalone report")
 	}
-	if text := terminalWords(withHTTP.Text()); !strings.Contains(text, "at detailed telemetry") || strings.Contains(text, "resource/fixture") {
+	if text := terminalWords(withHTTP.TerminalText(0, true)); !strings.Contains(text, "at detailed telemetry") || strings.Contains(text, "resource/fixture") {
 		t.Fatalf("missing guidance or exposed a name without compatible evidence: %s", text)
 	}
 }

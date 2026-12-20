@@ -79,6 +79,9 @@ func TestInspectReceiverRefusalGate(t *testing.T) {
 			if tc.names {
 				args = append(args, "--show-component-names")
 			}
+			if tc.format == "text" {
+				args = append(args, "--verbose")
+			}
 			var stdout, stderr bytes.Buffer
 			if code := Run(args, &stdout, &stderr); code != tc.exit || stderr.Len() != 0 {
 				t.Fatalf("exit %d, want %d; stderr %q; stdout %s", code, tc.exit, &stderr, &stdout)

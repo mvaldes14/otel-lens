@@ -64,7 +64,7 @@ func TestQueueContextMultipleIndependentComponents(t *testing.T) {
 			if checks := r.terminalFindings(); len(checks) != 5 || !r.MeetsThreshold("warning") || r.MeetsThreshold("critical") {
 				t.Fatalf("independent findings changed: %+v", checks)
 			}
-			text := string(r.Text())
+			text := string(r.TerminalText(0, true))
 			for _, want := range []string{"Next: Check receiver errors and downstream pipeline backpressure", "Next: Check whether RSS keeps rising", terminalWindow(p)} {
 				if !strings.Contains(terminalWords([]byte(text)), want) {
 					t.Errorf("missing %q in text:\n%s", want, text)
@@ -96,7 +96,7 @@ func TestQueueContextUnrelatedAndUnequalWindows(t *testing.T) {
 			budgetSeries(r, metrics.ProcessRSS)[0].RSSGrowth.Value != 2048 || r.MeetsThreshold("warning") {
 			t.Fatalf("expected the exact RSS subinterval, not the broader run or a finding: %+v", c)
 		}
-		if text := r.Text(); !bytes.Contains(text, []byte("No findings in sampled evidence")) || !bytes.Contains(text, []byte("Process RSS and queues grew")) {
+		if text := r.TerminalText(0, true); !bytes.Contains(text, []byte("No findings in sampled evidence")) || !bytes.Contains(text, []byte("Process RSS and queues grew")) {
 			t.Fatalf("RSS context should display without findings: %s", text)
 		}
 	})
@@ -213,7 +213,7 @@ func TestQueueContextResourceLabeledRSSAndRestart(t *testing.T) {
 	if c.RSS.ChangeBytes != 5656576 || c.RSS.Scope != "instance" {
 		t.Fatalf("wrong resource-labeled instance measurement: %+v", c)
 	}
-	for _, output := range [][]byte{r.Text(), inspectOverviewJSON(t, r)} {
+	for _, output := range [][]byte{r.TerminalText(0, true), inspectOverviewJSON(t, r)} {
 		for _, private := range []string{"fixture-node", "fixture-cluster", "fixture-agent", "fixture-instance", "service_instance_id"} {
 			if bytes.Contains(output, []byte(private)) {
 				t.Errorf("resource identity leaked: %q", private)
@@ -249,7 +249,7 @@ func assertQueueContextCounts(t *testing.T, r InspectOverview, refusals, rss int
 	t.Helper()
 	c := r.QueueContext
 	if refusals+rss == 0 {
-		if c != nil || bytes.Contains(r.Text(), []byte("CO-TEMPORAL QUEUE CONTEXT")) || bytes.Contains(inspectOverviewJSON(t, r), []byte(`"queue_context"`)) {
+		if c != nil || bytes.Contains(r.TerminalText(0, true), []byte("CO-TEMPORAL QUEUE CONTEXT")) || bytes.Contains(inspectOverviewJSON(t, r), []byte(`"queue_context"`)) {
 			t.Fatalf("unexpected context: %+v", c)
 		}
 	} else if c == nil || len(c.ReceiverRefusals) != refusals || len(c.ProcessRSS) != rss {

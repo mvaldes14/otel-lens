@@ -1,85 +1,52 @@
 OTEL LENS / INSPECT    5s observed · 2 usable samples
-4 findings require attention
+
+SUMMARY
+  4 findings require attention.
+  Diagnostic coverage: partial.
 
 FINDINGS
   Sustained queue pressure [logs]: exporter#1 series#1 (RUN001)
     100% occupied (4/4 queue units) at 2 observations over 5s (threshold ≥80%
-      for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next check: See exporter investigation 1 below.
-  Exporter enqueue failures [logs]: exporter series#1 (rule-local) (RUN002)
-    92 log records failed to enqueue; 2026-01-01T00:00:00.001Z to
-      2026-01-01T00:00:05.001Z.
-    Next check: See exporter investigation 1 below.
-  Exporter send failures [logs]: exporter series#1 (rule-local) (RUN003)
-    7 log records in failed send attempts; 2026-01-01T00:00:00.001Z to
-      2026-01-01T00:00:05.001Z.
-    Next check: See exporter investigation 1 below.
-  Receiver refusals [logs]: receiver series#1 (rule-local) (RUN004)
-    92 log records refused; 2026-01-01T00:00:00.001Z to
-      2026-01-01T00:00:05.001Z.
+      for ≥5s).
+    Next: Check the affected exporter queue and downstream responsiveness;
+      review the matched failure evidence.
+  Exporter enqueue failures [logs]: exporter#1 series#1 (RUN002)
+    92 log records failed to enqueue over 5s.
+    Next: Check the affected exporter queue and downstream responsiveness;
+      review the matched failure evidence.
+  Exporter send failures [logs]: exporter#1 series#1 (RUN003)
+    7 log records in failed send attempts over 5s.
+    Next: Check the affected exporter queue and downstream responsiveness;
+      review the matched failure evidence.
+  Receiver refusals [logs]: receiver series#1 (RUN004)
+    92 log records refused over 5s.
     Next: Check receiver errors and downstream pipeline backpressure before
       changing receiver limits.
 
-MEASURED OBSERVATIONS
+RESOURCES
+  CPU            avg 12 mCPU / peak 12 mCPU
+  Memory         232 MiB current / 232 MiB peak · +28 KiB over 5s
+  Go heap        49.1 MiB
+  Heap allocation 1.01 MiB/s
+  Uptime         14s
 
-EXPORTER INVESTIGATIONS
-  Exporter investigation 1: exporter#1 series#1 [logs] (exporter scope);
-    2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Sustained queue pressure (RUN001): 4 / 4 queue units at 2 observations.
-    92 log records failed to enqueue (RUN002).
-    7 log records in failed send attempts (RUN003).
-    Next: Check exporter throughput and downstream responsiveness; review
-      exporter logs for enqueue errors and failed send attempts.
-  Matched observations do not establish cause or final delivery.
+RECEIVERS
+  receiver#1 series#1 [logs]: avg 1.4 log records/s / peak 1.4 log records/s
+  Receiver refusals [logs]: +92 log records (series#1)
 
-CO-TEMPORAL QUEUE CONTEXT (same observed Collector; timing only)
-  Receiver refusals during queue pressure [logs]; 2026-01-01T00:00:00.001Z to
-    2026-01-01T00:00:05.001Z.
-    RUN004 (receiver scope; rule-local series#1): 92 log records refused.
-    exporter#1 series#1 (exporter scope): 100% occupied at 2 observations;
-      2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check receiver errors and exporter downstream responsiveness
-      separately.
-  Timing does not establish a receiver-to-exporter path, component memory use,
-    cause, or loss.
+EXPORTERS
+  exporter#1 series#1 [logs]: sent avg 0 log records/s / peak 0 log records/s ·
+    queue 4/4 (100%, peak 100%) · last interval: enqueue +92, failed sends +7
+  exporter#1 series#1 [logs]: 1 in flight
+  Exporter enqueue failures [logs]: +92 log records (series#1)
+  Exporter send failures [logs]: +7 log records (series#1)
 
-Exporter queues
-  exporter#1 series#1 [logs]: 100% (4/4); net 0 queue units/s
-    Log records in same interval: 92 enqueue failed; 7 in failed sends
-  Queue units do not identify the configured sizer.
-
-In-flight requests
-  exporter#1 series#1 [logs]: 1 request
-  Separate gauge; includes retry backoff.
-
-Throughput
-  logs accepted (receiver#1 series#1): 1.4 log records/s · over 5s
-  logs sent (exporter#1 series#1): 0 log records/s · over 5s
-  Rates are independent; accepted and sent are not paired.
-
-Process (instance scope)
-  CPU: 12 mCPU latest; 12 mCPU average; 12 mCPU sampled interval peak
-  RSS: 232.3 MiB; +28 KiB net change over 5s; 232.3 MiB sampled peak
-  Go heap: 49.08 MiB
-  Heap allocation: 1.015 MiB/s · over 5s
-  Uptime: 14.39 s
-
-COVERAGE LIMITATIONS
-  Queue pressure check unknown (no queue target identified): metrics, traces.
-  Counter checks unknown (missing counter family): exporter enqueue failures
-    (metrics, traces); exporter send failures (metrics, traces); receiver
-    refusals (metrics, traces).
-  Throughput unknown (missing metric family): accepted (metrics, traces); sent
-    (metrics, traces).
-  Exporter queues unknown (no compatible series): metrics, traces.
-  In-flight requests unknown (no compatible series): metrics, traces.
-  Processor helper rates unknown (missing metric family): incoming (logs,
-    metrics, traces); outgoing (logs, metrics, traces).
-  Processor helper duration unknown (missing metric family): logs, metrics,
-    traces.
-  — means unavailable, not zero. Enforced resource limits are unknown.
-  Pipeline identity unverified.
-  Other stage latency and request/batch/wire size not measured.
-  For processor helper duration, expose otelcol_processor_internal_duration (or
-    _seconds) at detailed telemetry with processor and otel_signal labels.
-  Use --verbose for exact windows and per-series coverage.
+LIMITATIONS
+  - Processor evidence unavailable.
+  - Exporter throughput, queues, in-flight requests, enqueue failure counters
+    and send failure counters unavailable: metrics, traces.
+  - Receiver throughput and refusal counters unavailable: metrics, traces.
+  - Resource limits and pipeline identity unknown; request/wire size not
+    measured.
+  Use --verbose for component throughput, individual series, and detailed
+    evidence.

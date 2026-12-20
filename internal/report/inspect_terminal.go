@@ -22,6 +22,14 @@ func (r InspectOverview) Text() []byte { return r.TerminalText(0, false) }
 // TerminalText renders standalone inspect at the requested column width. A
 // nonpositive width uses the same 80-column layout as redirected output.
 func (r InspectOverview) TerminalText(width int, verbose bool) []byte {
+	if verbose {
+		return r.terminalVerbose(width)
+	}
+	return r.terminalSummary(width)
+}
+
+// terminalVerbose keeps the complete diagnostic evidence view.
+func (r InspectOverview) terminalVerbose(width int) []byte {
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "OTEL LENS / INSPECT    %s observed · %d usable %s\n", terminalSpan(r.Window), r.Coverage.UsableSamples,
 		plural(r.Coverage.UsableSamples, "sample"))
@@ -48,14 +56,14 @@ func (r InspectOverview) TerminalText(width int, verbose bool) []byte {
 	fmt.Fprintln(&out, "\nMEASURED OBSERVATIONS")
 	writeTerminalInvestigations(&out, r.ExporterInvestigations)
 	writeTerminalQueueContext(&out, r.QueueContext)
-	hasObservations := r.writeTerminalMeasurements(&out, verbose)
-	if verbose {
+	hasObservations := r.writeTerminalMeasurements(&out, true)
+	if true {
 		hasObservations = r.writeTerminalCheckEvidence(&out) || hasObservations
 	}
 	if !hasObservations {
 		fmt.Fprintln(&out, "  No separate runtime observations available; see coverage below.")
 	}
-	r.writeTerminalCoverage(&out, verbose)
+	r.writeTerminalCoverage(&out, true)
 	if r.componentNames != nil {
 		fmt.Fprintln(&out, "\nComponent names opted in; review before sharing.")
 	}
@@ -64,7 +72,8 @@ func (r InspectOverview) TerminalText(width int, verbose bool) []byte {
 
 type terminalFinding struct {
 	rule, title, evidence, next string
-	investigation               int // 1-based display index; zero means independent
+	summary                     string // compact evidence without exact timestamps
+	investigation               int    // 1-based display index; zero means independent
 }
 
 func (r InspectOverview) terminalFindings() []terminalFinding {
@@ -87,14 +96,23 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			}
 			d := s.Evidence
 			target := terminalCounterTarget(rule, *s, r.componentNames)
-			if s.Component == "" {
+			investigation := r.failureInvestigation(s)
+			if investigation > 0 {
+				matched := r.ExporterInvestigations[investigation-1]
+				target = matched.Component + " " + matched.QueueSeries
+				if matched.componentName != "" {
+					target += fmt.Sprintf(" (%q)", matched.componentName)
+				}
+			} else if s.Component == "" {
 				target = rule.Scope + " " + target
 			}
+			window := inspectWindow{d.From, d.Through}
 			findings = append(findings, terminalFinding{
 				rule: string(rule.ID), title: fmt.Sprintf("%s [%s]: %s (rule-local)", rule.Title, counterSignal(rule), target),
 				evidence: fmt.Sprintf("%s %s %s; %s.", terminalNumber(d.Delta), humanCodes([]string{rule.Units}), verb,
-					terminalWindow(inspectWindow{d.From, d.Through})),
-				next: rule.Recommendation, investigation: r.failureInvestigation(s),
+					terminalWindow(window)),
+				summary: fmt.Sprintf("%s %s %s over %s.", terminalNumber(d.Delta), humanCodes([]string{rule.Units}), verb, terminalSpan(window)),
+				next:    rule.Recommendation, investigation: investigation,
 			})
 		}
 	}
@@ -140,6 +158,8 @@ func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule in
 			rule: string(rule.ID), title: "Sustained queue pressure [" + e.Signal + "]: " + target,
 			evidence: fmt.Sprintf("%s occupied (%s/%s queue units) at %d observations over %s (threshold ≥%d%% for ≥%ds); %s.",
 				occupancy, sizes, terminalNumber(w.Capacity), w.Observations, terminalSpan(window), rule.ThresholdPct, rule.MinSeconds, terminalWindow(window)),
+			summary: fmt.Sprintf("%s occupied (%s/%s queue units) at %d observations over %s (threshold ≥%d%% for ≥%ds).",
+				occupancy, sizes, terminalNumber(w.Capacity), w.Observations, terminalSpan(window), rule.ThresholdPct, rule.MinSeconds),
 			next: rule.Recommendation, investigation: r.pressureInvestigation(e),
 		})
 	}

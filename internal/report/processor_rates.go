@@ -15,7 +15,7 @@ func projectProcessorRates(groups []metrics.OverviewGroup, names *metrics.Compon
 		for i, series := range group.Series {
 			component := series.Identity.Component()
 			s := overviewSeries{Label: fmt.Sprintf("series#%d", i+1), Component: labels[component],
-				Metrics: []string{series.Metric}, Gaps: series.Gaps, State: "unknown"}
+				Metrics: []string{series.Metric}, Gaps: series.Gaps, State: "unknown", stats: summarizeOverviewSeries(series, group.Kind)}
 			if n := len(series.Windows); n > 0 {
 				s.Rate = projectOverviewWindow(&series.Windows[n-1])
 				s.State = "observed"
