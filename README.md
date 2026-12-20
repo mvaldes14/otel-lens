@@ -48,6 +48,12 @@ Component IDs are redacted by default. Use `inspect --show-component-names` to s
 
 **Batch processors** report each supported timeout-path or size-path counter's latest valid adjacent delta in recorded sends, independently and per complete series. The pinned Collector counts sends only after the next consumer returns success; timer and shutdown sends share the timeout path, and immediate sends without a timer use the size path. These are not all flush attempts or confirmed delivery. Missing counterparts stay unknown, and no flush share is reported without a verified complete denominator. Metadata cardinality is a separate, timestamped gauge of tracked metadata combinations (one for the unpartitioned batcher), not telemetry volume or a memory diagnosis. Review the batch processor's timeout, size and metadata partitioning settings if investigating these observations. Signal and pipeline are not attributed; metadata labels and values stay private. See the [pinned batch evidence](testdata/runtime/README.md#batch-trigger-observations-and-cardinality-do-986).
 
+### Batch size distributions
+
+Standalone `inspect` separately reports `otelcol_processor_batch_batch_send_size` (items per batch) and `otelcol_processor_batch_batch_send_size_bytes` (bytes per batch) as independent classic-histogram intervals. Each interval includes the batch count and, when its bucket is finite, bucket-interpolated P50/P95 estimates. The item histogram must not be read as bytes; bytes require the optional detailed-telemetry family and do not expose compression or wire size. A missing byte family does not suppress item counts. Zero batch observations mean no batch was recorded in that interval, not an unknown distribution.
+
+These observations have processor scope but no verified signal or pipeline identity. Resets, changed bucket bounds, malformed constituents, source breaks, and gaps do not produce a distribution for the affected interval. The percentiles are estimates within bucket boundaries, not exact maxima or latency; item and byte series remain separate and are never summed. Terminal text shows only the latest valid interval per series; JSON adds `operational_overview.batch_size_distributions` with `boundary: batch`, `unit: items|bytes`, per-series gaps, and `batches`, `from`, `through`, and individually optional `estimated_p50`/`estimated_p95`. `audit`, `diagnose`, existing JSON fields, findings, and exit behavior remain unchanged. The existing `measurement_gaps` entry still describes request/wire-size coverage; batch-boundary bytes are separate evidence. See the [pinned batch-size fixture](testdata/runtime/README.md#batch-size-distributions-do-985).
+
 Standalone JSON optionally adds `operational_overview.batch_observations` when a recognized batch family is present. The groups have separate local ordinals and gaps, with `delta` (`from`, `through`, `value`) in recorded sends or `instant` (`at`, `value`) in metadata combinations. Unlisted observations are unmeasured.
 
 ### Optional process budgets
@@ -101,6 +107,24 @@ Standalone `inspect` can show independent observations side by side:
 Both require compatible singleton `target_info` with the same nonblank instance ID at both endpoints and agreement with explicit resource labels. Missing or ambiguous metadata, incompatible samples, gaps, source breaks, and observed restarts do not establish alignment. A zero change or missing series does not produce context; independently available evidence and findings are retained. These are next checks based on timing, not new rules, budget comparisons, or evidence of cause, loss, or topology.
 
 Inspect JSON v1 optionally adds `queue_context` with `relationship: "co_temporal_only"`, `collector_continuity: "observed_target_info"`, exact capture windows, and separate redacted receiver/pressure or instance-RSS/queue-growth observations. See the [fixture evidence and limitations](testdata/runtime/README.md#co-temporal-queue-context-do-988). No change to `audit`, `diagnose`, MIX001, or severity gates.
+
+## Code task workflow
+
+`otellens code-task` (also `otellens code task`) validates a bounded local code-task document and invokes an explicitly selected local workflow executable. It does not execute task text, call a model, or contact a repository or cluster itself. This command is separate from the diagnostic runtime contracts.
+
+```sh
+otellens code-task --task task.yaml --state todo --dry-run --format json
+otellens code-task --description task.md --key DO-123 --runner ./workflow
+otellens code task --task task.json --runner ./workflow --format json
+```
+
+- `--task` accepts a JSON or YAML object, either direct (`key`, `type`, `state`, `description`, optional `title`, `repository`, `base_branch`, `delivery`) or under a `task:` key. `--description` accepts a plain Markdown/text file instead; use `--key`, `--title`, `--task-type`, `--task-state`, `--repo`, and `--base-branch` for its context. `--task` and `--description` are mutually exclusive. Files must be regular, at most 1 MiB, with no aliases or custom tags.
+- Filters are exact after case/space normalization: `--type code|non-code` defaults to `code`; `--state todo|doing|blocked|done` can repeat or contain comma-separated values. Filters that do not match produce `outcome: skipped` without invoking the workflow. Invalid filters and malformed input exit 2 with empty stdout.
+- `--dry-run` validates and filters without requiring or invoking a runner. A real invocation requires `--runner <path>` naming a regular executable. There is no shell interpolation and no implicit runner; the child inherits the caller environment, so treat it as trusted local code.
+- The runner receives a JSON request on stdin containing the verified task context (including the description), filter state, runner path, and delivery. It must write one JSON object to stdout within the configured timeout (default 2m, 1s–10m): `{"status":"completed|needs_input|failed","summary":"...","trace":"...","evidence":["relative/path","https://..."]}`. Invalid JSON, additional output, unsafe evidence references, missing status, nonzero exit, or excess output fails the invocation with a generic error.
+- Text and JSON result schemas contain only the task key, outcome, local trace, duration, and sanitized workflow response. Task description, title, repository, raw runner stderr, and source content are not intentionally emitted. Summary/evidence are redacted for exact task values and bounded; review runner trust separately. Exit 0 for completed, dry-run, or skipped; 1 for workflow-reported `needs_input`/`failed`; 2 for input or invocation errors.
+
+Concurrent invocations keep parsing, trace generation, and buffers local to each call. They do not mutate process-global cwd, environment, or workflow state. See `internal/cli/code_task_test.go` for input, redaction, failure, and concurrent invocation coverage.
 
 ## Static audit
 

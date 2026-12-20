@@ -38,6 +38,15 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	command := args[0]
+	if command == "code-task" {
+		return runCodeTask(args[1:], stdout, stderr)
+	}
+	if command == "code" {
+		if len(args) > 1 && args[1] == "task" {
+			return runCodeTask(args[2:], stdout, stderr)
+		}
+		return fail(stderr, "unknown command (use --help)")
+	}
 	if command != "audit" && command != "inspect" && command != "diagnose" {
 		return fail(stderr, "unknown command (use --help)")
 	}
@@ -234,9 +243,10 @@ func printRootHelp(out io.Writer) {
 Usage: otellens <command> [flags]
 
 Commands:
-  audit     review a local Collector configuration
-  inspect   sample one Collector metrics endpoint and check runtime evidence
-  diagnose  combine local config and endpoint evidence without unverified attribution
+  audit      review a local Collector configuration
+  inspect    sample one Collector metrics endpoint and check runtime evidence
+  diagnose   combine local config and endpoint evidence without unverified attribution
+  code-task  prepare and invoke a local code task workflow
 
 Run otellens <command> --help for flags.
 `)
