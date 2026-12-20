@@ -16,21 +16,36 @@ const (
 	ReceiverRefusals CounterKind = "receiver_refusals"
 )
 
-var counterProfiles = [...]struct {
-	kind CounterKind
-	name string
-	help string
-}{
-	{EnqueueFailures, "otelcol_exporter_enqueue_failed_log_records", "Number of log records failed to be added to the sending queue. [Alpha]"},
-	{SendFailures, "otelcol_exporter_send_failed_log_records", "Number of log records in failed attempts to send to destination. [Alpha]"},
-	{ReceiverRefusals, "otelcol_receiver_refused_log_records", "Number of log records that could not be pushed into the pipeline. [Alpha]"},
+type counterProfile struct {
+	kind   CounterKind
+	name   string
+	help   string
+	signal string // empty for the legacy logs projection
+	unit   string
 }
 
-const detailedSendFailureHelp = "Number of log records in failed attempts to send to destination. At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent. [Alpha]"
+var counterProfiles = [...]counterProfile{
+	{EnqueueFailures, "otelcol_exporter_enqueue_failed_log_records", "Number of log records failed to be added to the sending queue.", "", "log_records"},
+	{SendFailures, "otelcol_exporter_send_failed_log_records", "Number of log records in failed attempts to send to destination.", "", "log_records"},
+	{ReceiverRefusals, "otelcol_receiver_refused_log_records", "Number of log records that could not be pushed into the pipeline.", "", "log_records"},
+}
+
+// Signal and count unit follow the signal-specific instrument name and HELP;
+// these counters are exported without a data_type label in the pinned fixtures.
+var nonLogExporterFailureProfiles = [...]counterProfile{
+	{EnqueueFailures, "otelcol_exporter_enqueue_failed_metric_points", "Number of metric points failed to be added to the sending queue.", "metrics", "metric_points"},
+	{SendFailures, "otelcol_exporter_send_failed_metric_points", "Number of metric points in failed attempts to send to destination.", "metrics", "metric_points"},
+	{EnqueueFailures, "otelcol_exporter_enqueue_failed_spans", "Number of spans failed to be added to the sending queue.", "traces", "spans"},
+	{SendFailures, "otelcol_exporter_send_failed_spans", "Number of spans in failed attempts to send to destination.", "traces", "spans"},
+}
+
+const detailedSendFailureHelp = " At detailed telemetry level, includes attributes: error.type (semantic convention), error.permanent."
 
 type CounterData struct {
 	Kind   CounterKind
 	Family string // approved alias only; empty when mapping cannot be selected
+	Signal string // empty for the legacy logs projection
+	Unit   string
 	Frames []CounterFrame
 	Gap    string
 }
@@ -51,18 +66,24 @@ type CounterFrame struct {
 // both appear, neither is selected.
 func NormalizeCounters(samples []Sample, claim string) []CounterData {
 	_, gap := selectRuntimeSource(samples, claim)
-	return normalizeCounterFrames(overviewFrames(samples), gap)
+	return normalizeCounterFrames(overviewFrames(samples), gap, counterProfiles[:])
 }
 
 // NormalizeCountersWithQueues reuses the queue sample continuity and source policy.
 func NormalizeCountersWithQueues(queues QueueData) []CounterData {
-	return normalizeCounterFrames(queues.frames, queues.Gap)
+	return normalizeCounterFrames(queues.frames, queues.Gap, counterProfiles[:])
 }
 
-func normalizeCounterFrames(samples []overviewFrame, gap string) []CounterData {
-	out := make([]CounterData, 0, len(counterProfiles))
-	for _, p := range counterProfiles {
-		data := CounterData{Kind: p.kind, Gap: gap}
+// NormalizeNonLogExporterFailures reuses the sampled frames without extending
+// logs-only queue correlation or the legacy runtime projection used by diagnose.
+func NormalizeNonLogExporterFailures(queues QueueData) []CounterData {
+	return normalizeCounterFrames(queues.frames, queues.Gap, nonLogExporterFailureProfiles[:])
+}
+
+func normalizeCounterFrames(samples []overviewFrame, gap string, profiles []counterProfile) []CounterData {
+	out := make([]CounterData, 0, len(profiles))
+	for _, p := range profiles {
+		data := CounterData{Kind: p.kind, Signal: p.signal, Unit: p.unit, Gap: gap}
 		if gap != "" {
 			out = append(out, data)
 			continue
@@ -87,7 +108,7 @@ func normalizeCounterFrames(samples []overviewFrame, gap string) []CounterData {
 					frame.Gaps = []string{"incompatible_counter_type_or_unit"}
 				} else {
 					frame.Spelling = spelling
-					frame.Series, frame.ExporterIDs, frame.Labels, frame.Gaps = readCounterSeries(f.Metric, p.kind)
+					frame.Series, frame.ExporterIDs, frame.Labels, frame.Gaps = readCounterSeries(f.Metric, p)
 				}
 			}
 			data.Frames = append(data.Frames, frame)
@@ -97,15 +118,12 @@ func normalizeCounterFrames(samples []overviewFrame, gap string) []CounterData {
 	return out
 }
 
-func matchesCounterHelp(help string, p struct {
-	kind CounterKind
-	name string
-	help string
-}) bool {
-	return help == p.help || (p.kind == SendFailures && help == detailedSendFailureHelp)
+func matchesCounterHelp(help string, p counterProfile) bool {
+	const stability = " [Alpha]"
+	return help == p.help+stability || (p.kind == SendFailures && help == p.help+detailedSendFailureHelp+stability)
 }
 
-func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64, map[string]string, map[string]map[string]string, []string) {
+func readCounterSeries(rows []*dto.Metric, p counterProfile) (map[string]float64, map[string]string, map[string]map[string]string, []string) {
 	out := make(map[string]float64)
 	exporterIDs := make(map[string]string)
 	labelsByID := make(map[string]map[string]string)
@@ -113,7 +131,7 @@ func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64
 	var invalidLabels, invalidSample, duplicates bool
 	for _, m := range rows {
 		id, ok := labelIdentity(m.GetLabel())
-		if !ok || !matchesCounterLabels(m, kind) {
+		if !ok || !matchesCounterLabels(m, p) {
 			invalidLabels = true
 			continue
 		}
@@ -146,21 +164,29 @@ func readCounterSeries(rows []*dto.Metric, kind CounterKind) (map[string]float64
 }
 
 func isExactCount(v float64) bool {
-	// Prometheus samples are float64; at 2^53 and beyond a one-record change
-	// can disappear into rounding. Only compare precise log-record counts.
+	// Prometheus samples are float64; at 2^53 and beyond a one-item change
+	// can disappear into rounding. Only compare precise counts.
 	return v >= 0 && v < (1<<53) && v == math.Trunc(v)
 }
 
-func matchesCounterLabels(m *dto.Metric, kind CounterKind) bool {
-	if kind == ReceiverRefusals {
+func matchesCounterLabels(m *dto.Metric, p counterProfile) bool {
+	if p.kind == ReceiverRefusals {
 		typ, suffix, named := strings.Cut(labelValue(m, "receiver"), "/")
 		return typ == "otlp" && (!named || suffix != "") && labelValue(m, "transport") == "http"
 	}
 	if !validOverviewComponent(labelValue(m, "exporter")) {
 		return false
 	}
-	for _, key := range []string{"data_type", "otel_signal"} {
-		if signal := labelValue(m, key); signal != "" && signal != "logs" {
+	for _, label := range m.GetLabel() {
+		if label.GetName() != "data_type" && label.GetName() != "otel_signal" {
+			continue
+		}
+		if p.signal == "" {
+			// Preserve the legacy logs projection's treatment of empty labels.
+			if signal := label.GetValue(); signal != "" && signal != "logs" {
+				return false
+			}
+		} else if label.GetValue() != p.signal {
 			return false
 		}
 	}

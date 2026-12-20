@@ -13,10 +13,11 @@ import (
 )
 
 // InspectOverview is the standalone inspect projection. Diagnose deliberately
-// embeds the original Inspect report, without this additive field or names.
+// embeds the original Inspect report without these additions.
 type InspectOverview struct {
 	Inspect
-	OperationalOverview operationalOverview `json:"operational_overview"`
+	OperationalOverview  operationalOverview  `json:"operational_overview"`
+	ExporterFailureRules []inspectCounterRule `json:"exporter_failure_rules"`
 
 	queueFindingSeries map[string]overviewSeries // text-only links, keyed by RUN001 target
 }
@@ -92,6 +93,10 @@ type queueFailures struct {
 func NewInspectOverview(result metrics.Result, cadence time.Duration, claim string, showComponentNames bool) InspectOverview {
 	runtime := evaluateRuntime(result, cadence, claim)
 	r := InspectOverview{Inspect: projectInspect(result, runtime), queueFindingSeries: make(map[string]overviewSeries)}
+	for _, data := range metrics.NormalizeNonLogExporterFailures(runtime.queues) {
+		check := rules.EvaluateCounterChange(data, cadence)
+		r.ExporterFailureRules = append(r.ExporterFailureRules, projectCounterRule(check, data.Signal, data.Unit))
+	}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
 	o := operationalOverview{
@@ -196,6 +201,15 @@ func NewInspectOverview(result metrics.Result, cadence time.Duration, claim stri
 	}
 	r.OperationalOverview = o
 	return r
+}
+
+func (r InspectOverview) MeetsThreshold(threshold string) bool {
+	if r.Inspect.MeetsThreshold(threshold) {
+		return true
+	}
+	return (threshold == "info" || threshold == "warning") && slices.ContainsFunc(r.ExporterFailureRules, func(rule inspectCounterRule) bool {
+		return rule.Outcome == rules.Finding
+	})
 }
 
 func projectOverviewWindow(w *metrics.OverviewWindow) *overviewInterval {

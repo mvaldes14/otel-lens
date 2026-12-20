@@ -76,7 +76,7 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			next: r.Rule.Recommendation,
 		})
 	}
-	for _, rule := range r.CounterRules {
+	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules) {
 		for _, s := range rule.Series {
 			if s.Outcome != rules.Finding || s.Evidence == nil {
 				continue
@@ -88,11 +88,17 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			case "RUN003":
 				verb = "in failed send attempts"
 			}
+			title, target := rule.Title, s.Label
+			if rule.Signal != "" {
+				title += " [" + rule.Signal + "]"
+				target = s.Component + " " + target
+			}
 			d := s.Evidence
 			findings = append(findings, terminalFinding{
-				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", rule.Title, rule.Scope, s.Label),
-				evidence: fmt.Sprintf("%s log records %s; %s.", terminalNumber(d.Delta), verb, terminalWindow(inspectWindow{d.From, d.Through})),
-				next:     rule.Recommendation,
+				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", title, rule.Scope, target),
+				evidence: fmt.Sprintf("%s %s %s; %s.", terminalNumber(d.Delta), strings.ReplaceAll(rule.Units, "_", " "), verb,
+					terminalWindow(inspectWindow{d.From, d.Through})),
+				next: rule.Recommendation,
 			})
 		}
 	}
@@ -251,6 +257,22 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		writeRuleGaps(out, string(rule.ID), rule.Gaps)
 		for _, s := range rule.Series {
 			writeRuleGaps(out, fmt.Sprintf("%s %s", rule.ID, s.Label), s.Gaps)
+		}
+	}
+	for _, rule := range r.ExporterFailureRules {
+		label := fmt.Sprintf("%s [%s]", rule.ID, rule.Signal)
+		fmt.Fprintf(out, "  %s: %s", label, rule.Outcome)
+		if len(rule.Gaps) > 0 {
+			fmt.Fprintf(out, " (%s)", humanCodes(rule.Gaps))
+		}
+		fmt.Fprintln(out, ".")
+		for _, s := range rule.Series {
+			target := fmt.Sprintf("%s %s %s", label, s.Component, s.Label)
+			if d := s.Evidence; d != nil && d.Delta == 0 {
+				fmt.Fprintf(out, "  %s: observed zero change in %s; %s.\n", target, humanCodes([]string{rule.Units}),
+					terminalWindow(inspectWindow{d.From, d.Through}))
+			}
+			writeRuleGaps(out, target, s.Gaps)
 		}
 	}
 

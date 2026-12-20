@@ -21,6 +21,7 @@ type CounterReport struct {
 
 type CounterTarget struct {
 	Label          string        `json:"label"`
+	Component      string        `json:"component,omitempty"` // rule- and signal-local exporter ordinal
 	Outcome        Outcome       `json:"outcome"`
 	ValidIntervals int           `json:"valid_intervals"`
 	Evidence       *CounterDelta `json:"evidence,omitempty"`
@@ -126,6 +127,7 @@ func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) Cou
 	}
 	slices.Sort(ids)
 	allPass := len(ids) != 0 && len(r.Gaps) == 0
+	components := make(map[string]string)
 	for i, id := range ids {
 		t := tracks[id]
 		if t.seen < len(data.Frames) {
@@ -137,6 +139,19 @@ func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) Cou
 		}
 		t.Label = fmt.Sprintf("series#%d", i+1)
 		t.Gaps = sortedGapCodes(t.gaps)
+		if data.Signal != "" {
+			if t.exporterID != "" {
+				if components[t.exporterID] == "" {
+					components[t.exporterID] = fmt.Sprintf("exporter#%d", len(components)+1)
+				}
+				t.Component = components[t.exporterID]
+			}
+			// A valid zero is still evidence, but cannot make an interrupted
+			// series pass. Keep the legacy logs outcomes unchanged.
+			if t.Outcome == Pass && len(t.Gaps) > 0 {
+				t.Outcome = Unknown
+			}
+		}
 		r.Targets = append(r.Targets, t.CounterTarget)
 		if t.Outcome == Finding {
 			r.Outcome = Finding
