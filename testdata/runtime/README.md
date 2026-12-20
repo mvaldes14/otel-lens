@@ -22,6 +22,10 @@ python3 testdata/runtime/verify.py "$output/snapshots"
 
 Scrapes preserve actual exposition, including `# HELP`/`# TYPE` and label sets, but replace the Collector instance identifier with `fixture-instance`. Addresses and paths are synthetic loopback values. No live config, payloads, version claims from live hosts, or identifiers from a real cluster are present. The harness's 128 KiB safety cap is not an OtelLens sampler decision.
 
+## Controlled validation
+
+See [controlled validation](controlled-validation.md) for isolated scenarios measured by the actual `inspect` CLI, their limits, and complete redacted stdout.
+
 ## Metric inventory
 
 Names below are prefixed with `otelcol_`. For the three counter rows, append `_total` in 0.144.0 but not in these 0.166.0 snapshots. Both declare `counter`. `target_info` is a separate gauge; `service_version` matched the digest-pinned image's CLI in both captures. Version metadata is evidence, not a sufficient mapping key: a live upstream instance of the same 0.166.0 release emitted `_total`, and a live SigNoz instance reported `dev`. Verify observed names, types, units, and identity before interpreting aliases.
