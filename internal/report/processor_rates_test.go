@@ -146,7 +146,7 @@ func TestProcessorRateProjectionKeepsIndependentWindows(t *testing.T) {
 func TestProcessorRateProjectionShowsNonEmittingCoverage(t *testing.T) {
 	r := NewInspectOverview(processorReportFixture(t, "batch"), 5*time.Second, "", true)
 	text := string(r.Text())
-	if !strings.Contains(text, "Processor helper rates unknown (missing metric family)") || strings.Contains(text, "batch/fixture") {
+	if !strings.Contains(text, "Processor helper rates unknown (missing metric family)") || strings.Contains(text, "Processor helper rates\n") {
 		t.Fatalf("expected unavailable coverage, not a batch attribution:\n%s", text)
 	}
 	for _, g := range r.OperationalOverview.ProcessorItemRates {

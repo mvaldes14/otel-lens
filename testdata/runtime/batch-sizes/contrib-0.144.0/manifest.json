@@ -1,0 +1,40 @@
+{
+  "platform": "linux/amd64",
+  "image": "docker.io/otel/opentelemetry-collector-contrib@sha256:ab6a64aa05a6730ee9198ababe0bed0222b07afe3f5d77e58ad3ab4af6d13569",
+  "version": "otelcol-contrib version 0.144.0",
+  "exposition": "Prometheus text 0.0.4",
+  "snapshots": [
+    {
+      "file": "1.prom",
+      "phase": "idle",
+      "captured_at_utc": "2026-12-20T19:03:54.166831+00:00",
+      "elapsed_seconds": 0.000731,
+      "log_records_in_http_200_requests": 0,
+      "spans_in_http_200_requests": 0
+    },
+    {
+      "file": "2.prom",
+      "phase": "size_and_immediate",
+      "captured_at_utc": "2026-12-20T19:03:56.168877+00:00",
+      "elapsed_seconds": 2.002784,
+      "log_records_in_http_200_requests": 3,
+      "spans_in_http_200_requests": 1
+    },
+    {
+      "file": "3.prom",
+      "phase": "timeout",
+      "captured_at_utc": "2026-12-20T19:03:58.168575+00:00",
+      "elapsed_seconds": 4.002478,
+      "log_records_in_http_200_requests": 1,
+      "spans_in_http_200_requests": 0
+    },
+    {
+      "file": "4.prom",
+      "phase": "size_and_timeout",
+      "captured_at_utc": "2026-12-20T19:04:00.168467+00:00",
+      "elapsed_seconds": 6.002371,
+      "log_records_in_http_200_requests": 4,
+      "spans_in_http_200_requests": 0
+    }
+  ]
+}

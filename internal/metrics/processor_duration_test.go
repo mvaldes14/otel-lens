@@ -23,7 +23,7 @@ func durationBody(t *testing.T, release, file string) string {
 
 func durationSample(t *testing.T, body string, i int) Sample {
 	t.Helper()
-	families, status := parseInspect([]byte(body))
+	families, status := ParseInspect([]byte(body))
 	if status != "" {
 		t.Fatalf("unexpected parse status %q", status)
 	}
