@@ -44,6 +44,7 @@ func (r InspectOverview) Text() []byte {
 	}
 	writeTerminalExporters(&out, groups)
 	writeTerminalThroughput(&out, groups)
+	writeTerminalProcessors(&out, r.OperationalOverview.ProcessorItemRates)
 	writeTerminalProcess(&out, groups, r.OperationalOverview.ProcessBudgets)
 	r.writeTerminalCoverage(&out)
 	return out.Bytes()
@@ -445,7 +446,14 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 	} else {
 		fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and enforced resource limits are unknown.")
 	}
-	fmt.Fprintln(out, "  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
+	fmt.Fprintln(out, "  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
+	for _, g := range r.OperationalOverview.ProcessorItemRates {
+		for _, s := range g.Series {
+			if s.componentName != "" {
+				names[s.Component] = s.componentName
+			}
+		}
+	}
 	if len(names) > 0 {
 		fmt.Fprintln(out, "  Component names (opt-in; review before sharing):")
 		for _, key := range slices.Sorted(maps.Keys(names)) {
