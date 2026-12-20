@@ -14,11 +14,13 @@ task check
 
 `inspect` reads one HTTP(S) endpoint using Prometheus text 0.0.4. Defaults: 30s collection window, 5s cadence, 10s timeout per attempt, verified TLS, and no redirects. See [sampler bounds](internal/metrics/README.md).
 
-### Default terminal report
+### Terminal triage and verbose detail
 
-`inspect` opens with findings, the measured evidence, and what to check next. A matched exporter investigation appears before the independent findings when their evidence supports grouping. When supported, co-temporal queue context follows the findings. The report then shows exporter queues and in-flight requests, accepted/sent throughput by signal, process resources, and coverage. The header shows elapsed time between the first and last usable scrapes, not the requested collection duration. `—` means unavailable; `0` means observed zero. A `*` flags older evidence when a newer compatible measurement was unavailable. Multiple throughput series are listed separately, not summed or paired. The exporter table's failure columns remain logs-only and count log records over the corresponding queue interval, not failed requests or final loss. Independent counter findings retain rule-local labels.
+`inspect` separates **findings**, **measured observations**, and **coverage limitations**. Findings lead with the observed condition, affected scope and signal, evidence, and next check; rule IDs are secondary references. When several findings share a matched exporter investigation, they point to its next check without hiding their individual evidence. Co-temporal queue context remains a separate timing observation, not a component relationship.
 
-This layout is for standalone `inspect` text only. Standalone runtime findings and coverage are also available in JSON; `audit` and `diagnose` keep their existing projections and exit behavior.
+Even with no findings, the report shows available queue, in-flight, throughput, processor helper, and process evidence. The header shows elapsed time between the first and last usable scrapes, not the requested duration. `—` means unavailable, `0` means measured zero, and `*` marks older evidence when a newer compatible measurement was unavailable. The report groups coverage gaps by reason and scope. A missing series, a completed run, or no findings does not mean the Collector is healthy. Counts of measured or zero-rate series summarize coverage; rates are never summed or paired. Same-interval queue failures remain logs-only log-record counts, not failed requests or final loss.
+
+Use `inspect --verbose` for per-series rates and gaps, exact UTC measurement windows, sampled check outcomes, and source provenance. Both views use plain text, wrap to terminal width (down to 20 columns), and default to 80 columns when redirected or piped. Long opt-in names may wrap without truncation. `--verbose` is inspect-only and rejected with `--format json` before any collection. It can be combined with `--show-component-names` in text. Inspect JSON v1, `audit`, `diagnose`, sampling, and exit behavior are unchanged.
 
 ### Operational overview
 

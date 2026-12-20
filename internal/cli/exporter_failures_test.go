@@ -93,7 +93,7 @@ func TestInspectNonLogFailureGates(t *testing.T) {
 				if tc.names {
 					target += ` ("otlphttp/fixture")`
 				}
-				for _, expected := range []string{id + "  Exporter", "[" + tc.signal + "] (exporter scope; rule-local " + target + ")",
+				for _, expected := range []string{"(" + id + ")", "[" + tc.signal + "]: " + target,
 					strings.ReplaceAll(unit, "_", " ") + " " + verb} {
 					if !strings.Contains(stdout.String(), expected) {
 						t.Fatalf("missing %q: %s", expected, &stdout)

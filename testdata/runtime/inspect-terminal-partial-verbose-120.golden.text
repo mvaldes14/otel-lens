@@ -1,0 +1,112 @@
+OTEL LENS / INSPECT    5s observed · 2 usable samples
+1 finding requires attention
+
+FINDINGS
+  Sustained queue pressure [logs]: exporter#1 series#1 (RUN001)
+    100% occupied (4/4 queue units) at 2 observations over 5s (threshold ≥80% for ≥5s); 2026-01-01T00:00:00.001Z to
+      2026-01-01T00:00:05.001Z.
+    Next: Check downstream exporter responsiveness and throughput before changing queue settings.
+
+MEASURED OBSERVATIONS
+
+Exporter queues
+  exporter#1 series#1 [logs]: 100% (4/4)* · at 2026-01-01T00:00:05.001Z
+    Net change: 0 queue units/s* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Occupancy change: 0 percentage points* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Log records in same interval: 0 enqueue failed; — in failed sends
+  Queue units do not identify the configured sizer.
+
+In-flight requests
+  exporter#1 series#1 [logs]: 1 request* · at 2026-01-01T00:00:05.001Z
+  Separate gauge; includes retry backoff.
+
+Throughput
+  logs accepted (receiver#1 series#1): 1.4 log records/s* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  logs sent (exporter#1 series#1): 0 log records/s* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  Rates are independent; accepted and sent are not paired.
+
+Process (instance scope)
+  CPU series#1: 12 mCPU* latest · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Average: 12 mCPU* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Sampled interval peak: 12 mCPU* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  RSS series#1: 232.3 MiB* · at 2026-01-01T00:00:05.001Z
+    Change: +28 KiB* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+    Sampled peak: 232.3 MiB* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+      Peak captured at 2026-01-01T00:00:05.001Z
+  Go heap series#1: 49.08 MiB* · at 2026-01-01T00:00:05.001Z
+  Heap allocation series#1: 1.015 MiB/s* · 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  Uptime series#1: 14.39 s* · at 2026-01-01T00:00:05.001Z
+
+Sampled check evidence
+  Queue pressure [logs], rule-local target 1 (RUN001): 2 valid observations
+    Latest: 4/4 queue units at 2026-01-01T00:00:05.001Z
+    Evaluated: 4–4 / 4 queue units at 2 observations; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+  Exporter enqueue failures [logs], rule-local series#1 (RUN002): 1 valid interval
+    observed zero change in log records; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z
+
+COVERAGE LIMITATIONS
+  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+  Source: observed target info (0.166.0); release claim absent.
+  Partial collection; scrape gaps: malformed metrics: 1.
+  Queue pressure check unknown (no queue target identified): metrics, traces.
+  Counter checks unknown (missing counter family): exporter send failures (logs, metrics, traces); receiver refusals
+    (logs, metrics, traces); exporter enqueue failures (metrics, traces).
+  Throughput unknown (missing metric family): accepted (metrics, traces); sent (metrics, traces).
+  Exporter queues unknown (no compatible series): metrics, traces.
+  In-flight requests unknown (no compatible series): metrics, traces.
+  Processor helper rates unknown (missing metric family): incoming (logs, metrics, traces); outgoing (logs, metrics,
+    traces).
+  * Older evidence; newer compatible measurements were unavailable.
+  — means unavailable, not zero. Enforced resource limits are unknown.
+  Pipeline identity unverified.
+  Direct stage latency and request/batch/wire size not measured.
+
+CHECK COVERAGE DETAILS (pass is specific to the sampled check)
+  Queue pressure [logs] (RUN001): finding
+    rule-local target 1: finding
+  Queue pressure [metrics] (RUN001): unknown; no queue target identified
+  Queue pressure [traces] (RUN001): unknown; no queue target identified
+  Exporter enqueue failures [logs] (RUN002): pass
+    series#1: pass
+  Exporter send failures [logs] (RUN003): unknown; missing counter family
+  Receiver refusals [logs] (RUN004): unknown; missing counter family
+  Exporter enqueue failures [metrics] (RUN002): unknown; missing counter family
+  Exporter send failures [metrics] (RUN003): unknown; missing counter family
+  Exporter enqueue failures [traces] (RUN002): unknown; missing counter family
+  Exporter send failures [traces] (RUN003): unknown; missing counter family
+  Receiver refusals [metrics] (RUN004): unknown; missing counter family
+  Receiver refusals [traces] (RUN004): unknown; missing counter family
+
+MEASUREMENT COVERAGE DETAILS
+  Throughput / logs accepted: incomplete collection
+    Throughput / logs accepted / receiver#1 series#1: observed; newer evidence unavailable
+  Throughput / logs sent: incomplete collection
+    Throughput / logs sent / exporter#1 series#1: observed; newer evidence unavailable
+  Exporter queues / logs: incomplete collection
+    Exporter queues / logs / exporter#1 series#1: observed; newer evidence unavailable
+  In-flight requests / logs: incomplete collection
+    In-flight requests / logs / exporter#1 series#1: observed; newer evidence unavailable
+  Throughput / metrics accepted: incomplete collection, missing metric family, no compatible series
+  Throughput / metrics sent: incomplete collection, missing metric family, no compatible series
+  Exporter queues / metrics: incomplete collection, no compatible series
+  Throughput / traces accepted: incomplete collection, missing metric family, no compatible series
+  Throughput / traces sent: incomplete collection, missing metric family, no compatible series
+  Exporter queues / traces: incomplete collection, no compatible series
+  Process (instance scope) / CPU: incomplete collection
+    Process (instance scope) / CPU /  series#1: observed; newer evidence unavailable
+  Process (instance scope) / RSS: incomplete collection
+    Process (instance scope) / RSS /  series#1: observed; newer evidence unavailable
+  Process (instance scope) / Go heap: incomplete collection
+    Process (instance scope) / Go heap /  series#1: observed; newer evidence unavailable
+  Process (instance scope) / Heap allocation: incomplete collection
+    Process (instance scope) / Heap allocation /  series#1: observed; newer evidence unavailable
+  Process (instance scope) / Uptime: incomplete collection
+    Process (instance scope) / Uptime /  series#1: observed; newer evidence unavailable
+  In-flight requests / metrics: incomplete collection, no compatible series
+  In-flight requests / traces: incomplete collection, no compatible series
+  Processor helper rates / logs incoming: incomplete collection, missing metric family, no compatible series
+  Processor helper rates / logs outgoing: incomplete collection, missing metric family, no compatible series
+  Processor helper rates / metrics incoming: incomplete collection, missing metric family, no compatible series
+  Processor helper rates / metrics outgoing: incomplete collection, missing metric family, no compatible series
+  Processor helper rates / traces incoming: incomplete collection, missing metric family, no compatible series
+  Processor helper rates / traces outgoing: incomplete collection, missing metric family, no compatible series

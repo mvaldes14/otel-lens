@@ -2,9 +2,6 @@ package report
 
 import (
 	"fmt"
-	"io"
-	"slices"
-	"strings"
 
 	"github.com/mvaldes14/otel-lens/internal/metrics"
 )
@@ -42,60 +39,4 @@ func processorRateUnit(signal string) string {
 	default:
 		return ""
 	}
-}
-
-func writeTerminalProcessors(out io.Writer, groups []overviewGroup) {
-	fmt.Fprintln(out, "\nPROCESSORS (helper item rates)")
-	var missing []string
-	var stale, unverified bool
-	for _, g := range groups {
-		direction := "incoming"
-		if g.Kind == metrics.ProcessorOutgoing {
-			direction = "outgoing"
-		}
-		name := g.Signal + " " + direction
-		if len(g.Series) == 0 {
-			missing = append(missing, name)
-		}
-		for _, s := range g.Series {
-			value := unavailable
-			if s.Rate != nil {
-				value = terminalNumber(s.Rate.Value) + " " + strings.ReplaceAll(g.Unit, "_", " ") + staleMark(s) + " · " + terminalWindow(s.Rate.inspectWindow)
-			}
-			label := withComponentName(fmt.Sprintf("%s %s %s", s.Component, name, s.Label), s.componentName)
-			fmt.Fprintf(out, "  %s: %s\n", label, value)
-			stale = stale || s.stale()
-			writeRuleGaps(out, label, slices.DeleteFunc(slices.Clone(s.Gaps), func(gap string) bool {
-				return gap == "newer_evidence_unavailable"
-			}))
-		}
-		var details []string
-		for _, gap := range g.Gaps {
-			switch gap {
-			case "source_continuity_unverified":
-				unverified = true
-			case "no_compatible_series", "incomplete_collection":
-			case "missing_metric_family", "missing_signal_series":
-				if len(g.Series) != 0 {
-					details = append(details, gap)
-				}
-			default:
-				details = append(details, gap)
-			}
-		}
-		writeRuleGaps(out, name, details)
-	}
-	switch {
-	case len(missing) == len(groups):
-		fmt.Fprintln(out, "  Incoming and outgoing: — (no compatible helper series).")
-	case len(missing) > 0:
-		fmt.Fprintf(out, "  No compatible helper series: %s.\n", strings.Join(missing, "; "))
-	}
-	if stale {
-		fmt.Fprintln(out, "  * Older processor evidence; newer compatible intervals were unavailable.")
-	}
-	if unverified && len(missing) < len(groups) {
-		fmt.Fprintln(out, "  Processor source continuity unverified; sample one Collector directly.")
-	}
-	fmt.Fprintln(out, "  Incoming and outgoing intervals are independent. Unlisted processors are unmeasured.")
 }

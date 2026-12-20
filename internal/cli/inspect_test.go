@@ -25,8 +25,8 @@ func TestInspectHTTPExitsAndRedaction(t *testing.T) {
 		exit                            int
 	}{
 		{"opt in", "json", "warning", "", `"outcome": "finding"`, "7s", "3s", false, false, 1},
-		{"no gate", "text", "", "", "RUN001 finding", "7s", "3s", false, false, 0},
-		{"critical gate", "text", "critical", "", "RUN001 finding", "7s", "3s", false, false, 0},
+		{"no gate", "text", "", "", "Sustained queue pressure [logs]", "7s", "3s", false, false, 0},
+		{"critical gate", "text", "critical", "", "Sustained queue pressure [logs]", "7s", "3s", false, false, 0},
 		{"partial with finding", "json", "info", "", `"malformed_metrics": 1`, "10s", "3s", false, true, 1},
 		{"claim conflict", "json", "info", "private-claim", `"outcome": "unknown"`, "1s", "1s", false, false, 0},
 		{"no usable samples", "json", "info", "", "no usable metrics samples", "1s", "1s", true, false, 2},

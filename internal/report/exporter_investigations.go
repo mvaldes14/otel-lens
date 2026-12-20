@@ -156,14 +156,14 @@ func (g exporterInvestigation) includesFailures(failures []investigationFailure)
 	return true
 }
 
-func (r InspectOverview) groupedPressure(e inspectExporter) bool {
-	return slices.ContainsFunc(r.ExporterInvestigations, func(g exporterInvestigation) bool {
+func (r InspectOverview) pressureInvestigation(e inspectExporter) int {
+	return 1 + slices.IndexFunc(r.ExporterInvestigations, func(g exporterInvestigation) bool {
 		return g.primaryPressure == e.Window && g.covers(inspectWindow{e.Window.From, e.Window.Through})
 	})
 }
 
-func (r InspectOverview) groupedFailure(s *rules.CounterTarget) bool {
-	return slices.ContainsFunc(r.ExporterInvestigations, func(g exporterInvestigation) bool {
+func (r InspectOverview) failureInvestigation(s *rules.CounterTarget) int {
+	return 1 + slices.IndexFunc(r.ExporterInvestigations, func(g exporterInvestigation) bool {
 		return slices.ContainsFunc(g.Failures, func(f investigationFailure) bool {
 			return f.target == s && slices.ContainsFunc(f.Intervals, func(d rules.CounterDelta) bool {
 				return d.From.Equal(s.Evidence.From) && d.Through.Equal(s.Evidence.Through) && d.Delta == s.Evidence.Delta
@@ -177,14 +177,14 @@ func writeTerminalInvestigations(out io.Writer, groups []exporterInvestigation) 
 		return
 	}
 	fmt.Fprintln(out, "\nEXPORTER INVESTIGATIONS")
-	for _, g := range groups {
-		fmt.Fprintf(out, "  %s [%s] (exporter scope); %s.\n", withComponentName(g.Component+" "+g.QueueSeries, g.componentName), g.Signal, terminalWindow(g.inspectWindow))
+	for i, g := range groups {
+		fmt.Fprintf(out, "  Exporter investigation %d: %s [%s] (exporter scope); %s.\n", i+1, withComponentName(g.Component+" "+g.QueueSeries, g.componentName), g.Signal, terminalWindow(g.inspectWindow))
 		if w := g.Pressure; w != nil {
 			size := terminalNumber(w.MinSize)
 			if w.MinSize != w.MaxSize {
 				size += "–" + terminalNumber(w.MaxSize)
 			}
-			fmt.Fprintf(out, "    RUN001 sustained queue pressure: %s / %s queue units at %d observations.\n",
+			fmt.Fprintf(out, "    Sustained queue pressure (RUN001): %s / %s queue units at %d observations.\n",
 				size, terminalNumber(w.Capacity), w.Observations)
 		}
 		if w := g.Growth; w != nil {
@@ -213,7 +213,7 @@ func writeTerminalInvestigations(out io.Writer, groups []exporterInvestigation) 
 			if d.Delta > 0 {
 				checks = append(checks, check)
 			}
-			fmt.Fprintf(out, "    %s: %s %s %s%s.\n", failure.Rule, terminalNumber(d.Delta), humanCodes([]string{failure.Unit}), verb, qualifier)
+			fmt.Fprintf(out, "    %s %s %s (%s)%s.\n", terminalNumber(d.Delta), humanCodes([]string{failure.Unit}), verb, failure.Rule, qualifier)
 		}
 		fmt.Fprintf(out, "    Next: Check exporter throughput and downstream responsiveness; review exporter logs for %s.\n", strings.Join(checks, " and "))
 	}

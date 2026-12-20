@@ -1,13 +1,13 @@
-exporter#1 series#1 ("otlphttp/fixture") [logs] (exporter scope); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-RUN001 exporter#1 series#1 ("otlphttp/fixture") [logs]: sustained queue pressure
-RUN002 Exporter enqueue failures (exporter scope; rule-local series#1 ("otlphttp/fixture"))
-RUN003 Exporter send failures (exporter scope; rule-local series#1 ("otlphttp/fixture"))
-RUN004 Receiver refusals (receiver scope; rule-local series#1 ("otlp"))
-RUN004 (receiver scope; rule-local series#1 ("otlp")): 92 log records refused.
-exporter#1 series#1 ("otlphttp/fixture") (exporter scope): 87.5%–100% occupied at 2 observations; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-exporter#1 series#1 ("otlphttp/fixture") [logs] (exporter scope): +0.1 net queue units/s.
-exporter#1 series#1 ("otlphttp/fixture") logs 100% (4/4) +0.1 92 7
+Sustained queue pressure [logs]: exporter#1 series#1 ("otlphttp/fixture")
+Exporter enqueue failures [logs]: exporter series#1 ("otlphttp/fixture")
+Exporter send failures [logs]: exporter series#1 ("otlphttp/fixture")
+Receiver refusals [logs]: receiver series#1 ("otlp") (rule-local) (RUN004)
+Exporter investigation 1: exporter#1 series#1 ("otlphttp/fixture") [logs]
+RUN004 (receiver scope; rule-local series#1 ("otlp")): 92 log records
+exporter#1 series#1 ("otlphttp/fixture") (exporter scope): 87.5%–100%
+exporter#1 series#1 ("otlphttp/fixture") [logs] (exporter scope): +0.1 net
+exporter#1 series#1 ("otlphttp/fixture") [logs]: 100% (4/4); net +0.1 queue
 exporter#1 series#1 ("otlphttp/fixture") [logs]: 1 request
-Receiver accepted logs · receiver#1 series#1 ("otlp"): 1.4 log records/s
-Exporter sent logs · exporter#1 series#1 ("otlphttp/fixture"): 0 log records/s
-Exporter sent logs · exporter#1 series#2 ("otlphttp/fixture"): 2 log records/s
+logs accepted (receiver#1 series#1 ("otlp")): 1.4 log records/s · over 5s
+logs sent (exporter#1 series#1 ("otlphttp/fixture")): 0 log records/s · over
+logs sent (exporter#1 series#2 ("otlphttp/fixture")): 2 log records/s · over

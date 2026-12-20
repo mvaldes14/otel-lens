@@ -1,48 +1,40 @@
 OTEL LENS / INSPECT    5s observed · 2 usable samples
 No findings in sampled evidence; this is not a health assessment.
 
-EXPORTERS
-  Component / series    Signal    Queue      Net units/s   Enqueue fail¹   Send fail¹
-  exporter#1 series#1   logs      0% (0/4)   0             —               0
-  —                     metrics   —          —             —               —
-  —                     traces    —          —             —               —
-  ¹ Log-record deltas over the same queue interval; not summed or evidence of final delivery.
-  In flight (separate gauge; includes retry backoff):
-    logs, metrics, traces: —
+MEASURED OBSERVATIONS
 
-THROUGHPUT
-  Signal             Accepted/s   Sent/s
-  Logs (records)     19.8         19.8
-  Metrics (points)   —            —
-  Traces (spans)     —            —
-  Rates use independent scrape intervals; accepted and sent are not paired.
+Exporter queues
+  exporter#1 series#1 [logs]: 0% (0/4); net 0 queue units/s
+    Log records in same interval: — enqueue failed; 0 in failed sends
+  Queue units do not identify the configured sizer.
 
-PROCESSORS (helper item rates)
-  Incoming and outgoing: — (no compatible helper series).
-  Incoming and outgoing intervals are independent. Unlisted processors are unmeasured.
+Throughput
+  logs accepted (receiver#1 series#1): 19.8 log records/s · over 5s
+  logs sent (exporter#1 series#1): 19.8 log records/s · over 5s
+  Rates are independent; accepted and sent are not paired.
 
-PROCESS (instance scope)
-  CPU                       28 mCPU latest
-    Average                 28 mCPU · 5s to 2026-01-01T00:00:05.001Z
-    Sampled interval peak   28 mCPU · 5s to 2026-01-01T00:00:05.001Z
-  RSS                       191.9 MiB
-    Change                  +7.777 MiB · 5s to 2026-01-01T00:00:05.001Z
-    Sampled peak            191.9 MiB · 5s to 2026-01-01T00:00:05.001Z
-  Go heap                   36.07 MiB
-  Uptime                    7.411 s
-  Heap allocation           12.26 MiB/s
+Process (instance scope)
+  CPU: 28 mCPU latest; 28 mCPU average; 28 mCPU sampled interval peak
+  RSS: 191.9 MiB; +7.777 MiB net change over 5s; 191.9 MiB sampled peak
+  Go heap: 36.07 MiB
+  Heap allocation: 12.26 MiB/s · over 5s
+  Uptime: 7.411 s
 
-COVERAGE
-  Observed: 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-  Source: observed target info (0.144.0); release claim absent.
-  Rules: RUN001 pass · RUN002 unknown · RUN003 pass · RUN004 pass.
-  RUN002: missing counter family.
-  RUN002 [metrics]: unknown (missing counter family).
-  RUN003 [metrics]: unknown (missing counter family).
-  RUN002 [traces]: unknown (missing counter family).
-  RUN003 [traces]: unknown (missing counter family).
-  RUN004 [metrics]: unknown (missing counter family).
-  RUN004 [traces]: unknown (missing counter family).
-  No compatible series: Exporter in-flight requests (logs); Receiver accepted metric points; Exporter sent metric points; Exporter queue (metrics); Receiver accepted spans; Exporter sent spans; Exporter queue (traces); Exporter in-flight requests (metrics); Exporter in-flight requests (traces).
-  — means unavailable, not zero. Queue sizer and resource limits/headroom are unknown.
-  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.
+  Zero counter change (some series): exporter send failures (logs); receiver
+    refusals (logs).
+
+COVERAGE LIMITATIONS
+  Queue pressure check unknown (no queue target identified): metrics, traces.
+  Counter checks unknown (missing counter family): exporter enqueue failures
+    (logs, metrics, traces); exporter send failures (metrics, traces); receiver
+    refusals (metrics, traces).
+  In-flight requests unknown (missing metric family): logs, metrics, traces.
+  Throughput unknown (missing metric family): accepted (metrics, traces); sent
+    (metrics, traces).
+  Exporter queues unknown (no compatible series): metrics, traces.
+  Processor helper rates unknown (missing metric family): incoming (logs,
+    metrics, traces); outgoing (logs, metrics, traces).
+  — means unavailable, not zero. Enforced resource limits are unknown.
+  Pipeline identity unverified.
+  Direct stage latency and request/batch/wire size not measured.
+  Use --verbose for exact windows and per-series coverage.

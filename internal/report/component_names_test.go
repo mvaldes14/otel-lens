@@ -131,7 +131,7 @@ func TestInspectComponentNamesRequireProvenIdentity(t *testing.T) {
 					t.Fatalf("unapproved content leaked: %q", private)
 				}
 			}
-			if strings.Contains(tc.name, "conflicting") && !bytes.Contains(text, []byte("RUN003  Exporter send failures (exporter scope; rule-local series#1)")) {
+			if strings.Contains(tc.name, "conflicting") && !strings.Contains(strings.Join(strings.Fields(string(text)), " "), "Exporter send failures [logs]: exporter series#1 (rule-local) (RUN003)") {
 				t.Fatalf("legacy measured finding must stay visible without a name:\n%s", text)
 			}
 		})

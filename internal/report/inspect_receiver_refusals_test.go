@@ -71,7 +71,7 @@ func TestInspectPinnedReceiverRefusals(t *testing.T) {
 					text := string(r.Text())
 					if want == rules.Unknown {
 						if len(rule.Series) != 0 || !slices.Contains(rule.Gaps, "missing_counter_family") ||
-							!strings.Contains(text, "RUN004 ["+tc.signal+"]: unknown (missing counter family)") {
+							!strings.Contains(string(r.TerminalText(80, true)), "Receiver refusals ["+tc.signal+"] (RUN004): unknown; missing counter family") {
 							t.Fatalf("missing family reported as observed: %+v", rule)
 						}
 						return
@@ -88,12 +88,12 @@ func TestInspectPinnedReceiverRefusals(t *testing.T) {
 					}
 					unit := strings.ReplaceAll(tc.unit, "_", " ")
 					if want == rules.Finding {
-						for _, expected := range []string{"Receiver refusals [" + tc.signal + "] (receiver scope; rule-local receiver#1 series#1)", "92 " + unit + " refused", "Next: Check receiver errors"} {
+						for _, expected := range []string{"Receiver refusals [" + tc.signal + "]: receiver#1 series#1 (rule-local) (RUN004)", "92 " + unit + " refused", "Next: Check receiver errors"} {
 							if !strings.Contains(text, expected) {
 								t.Fatalf("missing %q in:\n%s", expected, text)
 							}
 						}
-					} else if !strings.Contains(text, "receiver#1 series#1: observed zero change in "+unit) {
+					} else if !strings.Contains(string(r.TerminalText(80, true)), "observed zero change in "+unit) {
 						t.Fatalf("observed zero omitted from text:\n%s", text)
 					}
 				})
