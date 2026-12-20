@@ -76,7 +76,7 @@ func Collect(ctx context.Context, endpoint string, opts Options) (Result, error)
 // CollectInspect uses the same scrape bounds and scheduler, preserving classic
 // histogram constituents needed by standalone inspect before they can be folded.
 func CollectInspect(ctx context.Context, endpoint string, opts Options) (Result, error) {
-	return collect(ctx, endpoint, opts, parseInspect)
+	return collect(ctx, endpoint, opts, ParseInspect)
 }
 
 type scrapeParser func([]byte) (map[string]*dto.MetricFamily, Status)
