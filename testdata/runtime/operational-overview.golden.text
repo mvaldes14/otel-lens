@@ -75,7 +75,11 @@ COVERAGE LIMITATIONS
   In-flight requests unknown (no compatible series): metrics, traces.
   Processor helper rates unknown (missing metric family): incoming (logs,
     metrics, traces); outgoing (logs, metrics, traces).
+  Processor helper duration unknown (missing metric family): logs, metrics,
+    traces.
   — means unavailable, not zero. Enforced resource limits are unknown.
   Pipeline identity unverified.
-  Direct stage latency and request/batch/wire size not measured.
+  Other stage latency and request/batch/wire size not measured.
+  For processor helper duration, expose otelcol_processor_internal_duration (or
+    _seconds) at detailed telemetry with processor and otel_signal labels.
   Use --verbose for exact windows and per-series coverage.

@@ -425,5 +425,40 @@
         "no_compatible_series"
       ]
     }
+  ],
+  "processor_duration": [
+    {
+      "scope": "component",
+      "role": "processor",
+      "signal": "logs",
+      "unit": "seconds",
+      "series": [],
+      "gaps": [
+        "missing_metric_family"
+      ],
+      "next": "For processor helper duration, expose otelcol_processor_internal_duration (or _seconds) at detailed telemetry with processor and otel_signal labels."
+    },
+    {
+      "scope": "component",
+      "role": "processor",
+      "signal": "metrics",
+      "unit": "seconds",
+      "series": [],
+      "gaps": [
+        "missing_metric_family"
+      ],
+      "next": "For processor helper duration, expose otelcol_processor_internal_duration (or _seconds) at detailed telemetry with processor and otel_signal labels."
+    },
+    {
+      "scope": "component",
+      "role": "processor",
+      "signal": "traces",
+      "unit": "seconds",
+      "series": [],
+      "gaps": [
+        "missing_metric_family"
+      ],
+      "next": "For processor helper duration, expose otelcol_processor_internal_duration (or _seconds) at detailed telemetry with processor and otel_signal labels."
+    }
   ]
 }

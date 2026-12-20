@@ -329,7 +329,7 @@ func TestInspectOverviewPreservesUnknowns(t *testing.T) {
 	}
 	for _, want := range []string{
 		"1.4", "Source continuity unverified", "Sample a single Collector directly",
-		"Direct stage latency and request/batch/wire size not measured",
+		"Other stage latency and request/batch/wire size not measured", "at detailed telemetry with processor and otel_signal labels",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("overview missing %q", want)
