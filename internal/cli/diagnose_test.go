@@ -166,6 +166,9 @@ func TestDiagnosePinnedCollectorScenarios(t *testing.T) {
 				if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
 					t.Fatalf("cannot decode diagnose report: %v\n%s", err, stdout.String())
 				}
+				if bytes.Contains(stdout.Bytes(), []byte(`"exporter_investigations"`)) {
+					t.Fatal("standalone investigation leaked into diagnose JSON")
+				}
 				if report.Binding.Status != "unverified" || len(report.Audit.Shared) == 0 || report.Inspect.Coverage.UsableSamples < 3 {
 					t.Fatalf("combined sources/coverage missing: %+v", report)
 				}

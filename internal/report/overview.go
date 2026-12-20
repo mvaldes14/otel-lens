@@ -16,9 +16,10 @@ import (
 // embeds the original Inspect report, without the overview or non-log checks.
 type InspectOverview struct {
 	Inspect
-	OperationalOverview   operationalOverview          `json:"operational_overview"`
-	QueuePressureBySignal []inspectSignalQueuePressure `json:"queue_pressure_by_signal,omitempty"`
-	ExporterFailureRules  []inspectCounterRule         `json:"exporter_failure_rules"`
+	OperationalOverview    operationalOverview          `json:"operational_overview"`
+	QueuePressureBySignal  []inspectSignalQueuePressure `json:"queue_pressure_by_signal,omitempty"`
+	ExporterFailureRules   []inspectCounterRule         `json:"exporter_failure_rules"`
+	ExporterInvestigations []exporterInvestigation      `json:"exporter_investigations,omitempty"`
 
 	queueFindingSeries map[queueFindingKey]overviewSeries // text-only links
 }
@@ -119,8 +120,15 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		pressure[check.Signal] = check.QueuePressureReport
 		r.QueuePressureBySignal = append(r.QueuePressureBySignal, projectQueuePressure(check.Signal, check.QueuePressureReport))
 	}
+	failures := map[string][]investigationCounter{}
+	for _, check := range runtime.counters {
+		if check.Scope == "exporter" {
+			failures["logs"] = append(failures["logs"], investigationCounter{check, "log_records"})
+		}
+	}
 	for _, data := range metrics.NormalizeNonLogExporterFailures(runtime.queues) {
 		check := rules.EvaluateCounterChange(data, cadence)
+		failures[data.Signal] = append(failures[data.Signal], investigationCounter{check, data.Unit})
 		r.ExporterFailureRules = append(r.ExporterFailureRules, projectCounterRule(check, data.Signal, data.Unit))
 	}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
@@ -151,7 +159,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 			g.Scope, g.Role = "component", group.Role
 		}
 		_, g.Unit = overviewDescription(group.Kind)
-		queueCounts := make(map[string]int)
+		queueCounts := make(map[string]int) // preserve legacy logs uniqueness policy
 		if group.Kind == metrics.ExporterQueue {
 			for _, series := range group.Series {
 				queueCounts[series.Identity.Component().ID()]++
@@ -222,6 +230,10 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 					if target.MatchesFindingSeries(series) {
 						r.queueFindingSeries[queueFindingKey{group.Signal, target.Exporter}] = s
 					}
+				}
+				if s.Queue != nil {
+					r.ExporterInvestigations = append(r.ExporterInvestigations, projectExporterInvestigations(
+						group.Signal, series, s, pressure[group.Signal].Targets, failures[group.Signal])...)
 				}
 			}
 			g.Series = append(g.Series, s)

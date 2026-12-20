@@ -32,9 +32,13 @@ func (r InspectOverview) Text() []byte {
 		} else {
 			fmt.Fprintf(&out, "%d findings require attention\n", len(findings))
 		}
+		writeTerminalInvestigations(&out, r.ExporterInvestigations)
 		fmt.Fprintln(&out, "\nFINDINGS")
 		for _, f := range findings {
-			fmt.Fprintf(&out, "  %s  %s\n    %s\n    Next: %s\n", f.rule, f.title, f.evidence, f.next)
+			fmt.Fprintf(&out, "  %s  %s\n    %s\n", f.rule, f.title, f.evidence)
+			if f.next != "" {
+				fmt.Fprintf(&out, "    Next: %s\n", f.next)
+			}
 		}
 	}
 
@@ -59,7 +63,8 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 		findings = r.appendQueueFindings(findings, check.Rule, check.Exporters)
 	}
 	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules) {
-		for _, s := range rule.Series {
+		for i := range rule.Series {
+			s := &rule.Series[i]
 			if s.Outcome != rules.Finding || s.Evidence == nil {
 				continue
 			}
@@ -76,11 +81,15 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 				target = s.Component + " " + target
 			}
 			d := s.Evidence
+			next := rule.Recommendation
+			if r.groupedFailure(s) {
+				next = ""
+			}
 			findings = append(findings, terminalFinding{
 				rule: string(rule.ID), title: fmt.Sprintf("%s (%s scope; rule-local %s)", title, rule.Scope, target),
 				evidence: fmt.Sprintf("%s %s %s; %s.", terminalNumber(d.Delta), strings.ReplaceAll(rule.Units, "_", " "), verb,
 					terminalWindow(inspectWindow{d.From, d.Through})),
-				next: rule.Recommendation,
+				next: next,
 			})
 		}
 	}
@@ -110,11 +119,15 @@ func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule in
 			occupancy += fmt.Sprintf(" (%s/%s %s)", sizes, terminalNumber(w.Capacity), rule.Units)
 		}
 		window := inspectWindow{w.From, w.Through}
+		next := rule.Recommendation
+		if r.groupedPressure(e) {
+			next = ""
+		}
 		findings = append(findings, terminalFinding{
 			rule: string(rule.ID), title: target + " [" + e.Signal + "]: sustained queue pressure",
 			evidence: fmt.Sprintf("%s at %d observations over %s (threshold ≥%d%% for ≥%ds); %s.", occupancy,
 				w.Observations, terminalSpan(window), rule.ThresholdPct, rule.MinSeconds, terminalWindow(window)),
-			next: rule.Recommendation,
+			next: next,
 		})
 	}
 	return findings

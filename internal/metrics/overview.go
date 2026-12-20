@@ -103,6 +103,20 @@ type OverviewPoint struct {
 type OverviewWindow struct {
 	From, Through OverviewPoint
 	Value         float64
+
+	uniqueQueue bool
+}
+
+// InvestigationQueuePairs keeps validated queue pairs whose exporter and signal
+// identify a single queue at both endpoints, independent of other observations.
+func (s OverviewSeries) InvestigationQueuePairs() []OverviewWindow {
+	var pairs []OverviewWindow
+	for _, w := range s.Windows {
+		if w.uniqueQueue {
+			pairs = append(pairs, w)
+		}
+	}
+	return pairs
 }
 
 // QueueTrend returns the net change in queue units per second over the latest
@@ -154,6 +168,44 @@ func (s OverviewSeries) MatchesQueueSample(labels map[string]string, at time.Tim
 // MatchesExporter compares runtime identity without exposing series labels.
 func (s OverviewSeries) MatchesExporter(labels map[string]string) bool {
 	return s.Identity.component.role == "exporter" && CompatibleSharedLabels(s.labels, labels)
+}
+
+// MatchesExporterFailure verifies the emitter dimensions after accounting for
+// the signal encoded by a vetted failure family and the detailed send labels
+// observed on that instrument. Extra, unexplained dimensions are not joined.
+func (s OverviewSeries) MatchesExporterFailure(labels map[string]string, signal string, kind CounterKind) bool {
+	if s.Metric != QueueSizeFamily || s.labels["data_type"] != signal ||
+		s.labels["exporter"] == "" || s.labels["exporter"] != labels["exporter"] || !s.MatchesExporter(labels) {
+		return false
+	}
+	for key := range s.labels {
+		if key == "data_type" || key == "otel_signal" {
+			continue
+		}
+		if _, shared := labels[key]; !shared {
+			return false
+		}
+	}
+	for key, value := range labels {
+		if key == "data_type" || key == "otel_signal" {
+			if value != signal {
+				return false
+			}
+			continue
+		}
+		if _, shared := s.labels[key]; shared {
+			continue
+		}
+		switch key {
+		case "error_type", "error_permanent", "server_address", "server_port", "url_path":
+			if kind != SendFailures {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func CompatibleSharedLabels(a, b map[string]string) bool {
@@ -399,6 +451,7 @@ type overviewReading struct {
 	gap             string
 	labels          map[string]string
 	processResource map[string]string // corroboration only; identity uses all series labels
+	uniqueQueue     bool              // investigation eligibility, not legacy queue evidence
 }
 
 // Collector component.ID syntax in the pinned sources. Rendering an ID has
@@ -487,6 +540,12 @@ func readOverviewQueues(f overviewFrame, queues QueueFrame, p overviewProfile, g
 		gaps[gap] = true
 	}
 	series := make(map[OverviewIdentity]overviewReading)
+	counts := make(map[string]int)
+	for _, q := range queues.Queues {
+		if q.Signal == p.signal {
+			counts[q.ExporterID]++
+		}
+	}
 	for key, q := range queues.Queues {
 		if q.Signal != p.signal {
 			continue
@@ -499,7 +558,10 @@ func readOverviewQueues(f overviewFrame, queues QueueFrame, p overviewProfile, g
 		case "missing_queue_pair":
 			gap = "missing_queue_counterpart" // existing overview gap code
 		}
-		series[id] = overviewReading{value: q.Size, capacity: q.Capacity, gap: gap, labels: q.Labels}
+		instance, explicitlyLabeled := q.Labels["service_instance_id"]
+		consistentInstance := !explicitlyLabeled || (strings.TrimSpace(instance) != "" && (f.instance == "" || f.instance == instance))
+		series[id] = overviewReading{value: q.Size, capacity: q.Capacity, gap: gap, labels: q.Labels,
+			uniqueQueue: counts[q.ExporterID] == 1 && consistentInstance}
 	}
 	return series
 }
@@ -730,7 +792,7 @@ func (t *overviewTrack) compare(kind OverviewKind, from time.Time, current overv
 	t.Windows = append(t.Windows, OverviewWindow{
 		From:    OverviewPoint{At: from.UTC(), Value: before.value, Capacity: before.capacity},
 		Through: OverviewPoint{At: current.CapturedAt.UTC(), Value: after.value, Capacity: after.capacity},
-		Value:   value,
+		Value:   value, uniqueQueue: before.uniqueQueue && after.uniqueQueue,
 	})
 	t.lastPair = current.Slot
 }
