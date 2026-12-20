@@ -42,6 +42,7 @@ func (r InspectOverview) Text() []byte {
 		}
 	}
 
+	writeTerminalQueueContext(&out, r.QueueContext)
 	groups := make(map[metrics.OverviewKind]overviewGroup)
 	for _, g := range r.OperationalOverview.Groups {
 		groups[g.Kind] = g

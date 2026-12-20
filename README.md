@@ -16,7 +16,7 @@ task check
 
 ### Default terminal report
 
-`inspect` opens with findings, the measured evidence, and what to check next. A matched exporter investigation appears before the independent findings when their evidence supports grouping. The report then shows exporter queues and in-flight requests, accepted/sent throughput by signal, process resources, and coverage. The header shows elapsed time between the first and last usable scrapes, not the requested collection duration. `—` means unavailable; `0` means observed zero. A `*` flags older evidence when a newer compatible measurement was unavailable. Multiple throughput series are listed separately, not summed or paired. The exporter table's failure columns remain logs-only and count log records over the corresponding queue interval, not failed requests or final loss. Independent counter findings retain rule-local labels.
+`inspect` opens with findings, the measured evidence, and what to check next. A matched exporter investigation appears before the independent findings when their evidence supports grouping. When supported, co-temporal queue context follows the findings. The report then shows exporter queues and in-flight requests, accepted/sent throughput by signal, process resources, and coverage. The header shows elapsed time between the first and last usable scrapes, not the requested collection duration. `—` means unavailable; `0` means observed zero. A `*` flags older evidence when a newer compatible measurement was unavailable. Multiple throughput series are listed separately, not summed or paired. The exporter table's failure columns remain logs-only and count log records over the corresponding queue interval, not failed requests or final loss. Independent counter findings retain rule-local labels.
 
 This layout is for standalone `inspect` text only. Standalone runtime findings and coverage are also available in JSON; `audit` and `diagnose` keep their existing projections and exit behavior.
 
@@ -80,6 +80,17 @@ Standalone `inspect` groups sustained RUN001 pressure with an increase in enqueu
 Grouping requires one unambiguous queue and one series per included counter for the same exporter, signal, and sampled window. Emitter labels must agree, accounting for the signal encoded in the counter family and the known detailed send labels; those labels do not identify a queue or establish destination causality. Every adjacent queue pair in the group window must have an exact independently valid delta for each included counter. Mere overlap is insufficient. Capacity changes, resets, skipped/missing samples, source breaks, ambiguous aliases or series, and unexplained label differences are not bridged. An unaffected span can still group when it independently qualifies. A matched zero is evidence; a missing or incompatible delta is not zero. Counter series remain distinct and counts are not summed or prorated. With missing instance metadata, source continuity remains unverified as in the overview.
 
 Inspect JSON v1 optionally adds `exporter_investigations` with redacted overview component/queue labels, signal, exporter scope, exact timestamps, the queue evidence, and each included counter's rule-local series, units, and exact adjacent deltas. Text shows the largest matched delta per counter when a window spans multiple intervals. Independent findings and their original evidence remain available in both formats. Only compatible logs, metrics, and traces families can participate; see [fixture coverage and limits](testdata/runtime/README.md#exporter-investigations-do-987). Timing does not establish cause, delivery, loss, or topology.
+
+### Co-temporal queue context
+
+Standalone `inspect` can show independent observations side by side:
+
+- A positive receiver refusal delta during sustained RUN001 queue pressure for the same signal. The delta uses an exact adjacent pair inside a qualifying pressure window. Receivers and pressured queues are listed separately; no receiver is matched to an exporter or pipeline.
+- A positive net change in process RSS and a positive net queue trend on the exact same adjacent pair. The RSS change uses the observed values on that pair within the displayed RSS run, not a prorated share of the full run. RSS is shown once per interval at **instance scope**, even if several queues grew.
+
+Both require compatible singleton `target_info` with the same nonblank instance ID at both endpoints and agreement with explicit resource labels. Missing or ambiguous metadata, incompatible samples, gaps, source breaks, and observed restarts do not establish alignment. A zero change or missing series does not produce context; independently available evidence and findings are retained. These are next checks based on timing, not new rules, budget comparisons, or evidence of cause, loss, or topology.
+
+Inspect JSON v1 optionally adds `queue_context` with `relationship: "co_temporal_only"`, `collector_continuity: "observed_target_info"`, exact capture windows, and separate redacted receiver/pressure or instance-RSS/queue-growth observations. See the [fixture evidence and limitations](testdata/runtime/README.md#co-temporal-queue-context-do-988). No change to `audit`, `diagnose`, MIX001, or severity gates.
 
 ## Static audit
 

@@ -39,20 +39,26 @@ func (p overviewProfile) measuresProcessResources() bool {
 func processResourceLabels(m *dto.Metric) map[string]string {
 	resource := make(map[string]string)
 	for _, l := range m.GetLabel() {
-		switch l.GetName() {
-		case "host_name", "k8s_cluster_name", "k8s_node_name", "signoz_component",
-			"service_instance_id", "service_name", "service_version":
+		if isProcessResourceKey(l.GetName()) {
 			resource[l.GetName()] = l.GetValue()
-		default:
-			if !instanceScopeLabel(l) {
-				return nil
-			}
+		} else if !instanceScopeLabel(l) {
+			return nil
 		}
 	}
 	if strings.TrimSpace(resource["service_instance_id"]) == "" {
 		return nil
 	}
 	return resource
+}
+
+func isProcessResourceKey(key string) bool {
+	switch key {
+	case "host_name", "k8s_cluster_name", "k8s_node_name", "signoz_component",
+		"service_instance_id", "service_name", "service_version":
+		return true
+	default:
+		return false
+	}
 }
 
 func readProcessResource(f overviewFrame, kind OverviewKind, metric *dto.Metric) (map[string]string, string) {
@@ -89,7 +95,7 @@ func processTargetGap(f overviewFrame, resource map[string]string) string {
 	// include only a subset. Every copied dimension must agree.
 	labels := labelMap(target.Metric[0])
 	for name, value := range resource {
-		if observed, ok := labels[name]; !ok || observed != value {
+		if !resourceLabelMatches(labels, name, value) {
 			return "conflicting_instance_identity"
 		}
 	}

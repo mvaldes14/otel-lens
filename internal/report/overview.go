@@ -21,6 +21,7 @@ type InspectOverview struct {
 	ExporterFailureRules   []inspectCounterRule         `json:"exporter_failure_rules"`
 	ReceiverRefusalRules   []inspectCounterRule         `json:"receiver_refusal_rules"`
 	ExporterInvestigations []exporterInvestigation      `json:"exporter_investigations,omitempty"`
+	QueueContext           *queueContext                `json:"queue_context,omitempty"`
 
 	queueFindingSeries map[queueFindingKey]overviewSeries // text-only links
 }
@@ -181,7 +182,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 			}
 		}
 		for i, series := range group.Series {
-			s := overviewSeries{Label: fmt.Sprintf("series#%d", i+1), Metrics: []string{series.Metric}, Gaps: series.Gaps}
+			s := overviewSeries{Label: overviewSeriesLabel(i), Metrics: []string{series.Metric}, Gaps: series.Gaps}
 			component := series.Identity.Component()
 			s.Component = labels[component]
 			if showComponentNames && s.Component != "" && validOverviewName(component.ID()) {
@@ -260,8 +261,11 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 	}
 	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), showComponentNames)
 	r.OperationalOverview = o
+	r.QueueContext = projectQueueContext(runtime.queues.CollectorWindows(cadence), groups, labels, pressure, slices.Concat(r.CounterRules, r.ReceiverRefusalRules))
 	return r
 }
+
+func overviewSeriesLabel(index int) string { return fmt.Sprintf("series#%d", index+1) }
 
 func projectOverviewWindow(w *metrics.OverviewWindow) *overviewInterval {
 	if w == nil {

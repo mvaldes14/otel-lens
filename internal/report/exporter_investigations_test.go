@@ -35,7 +35,8 @@ func TestExporterInvestigationPinnedLogs(t *testing.T) {
 					t.Errorf("missing %q in terminal output:\n%s", want, text)
 				}
 			}
-			if strings.Count(text, "Next:") != 2 {
+			findings, _, _ := strings.Cut(text, "\nCO-TEMPORAL QUEUE CONTEXT")
+			if strings.Count(findings, "Next:") != 2 {
 				t.Errorf("want one group recommendation and independent RUN004 recommendation:\n%s", text)
 			}
 			assertInvestigationRedaction(t, r)
