@@ -370,15 +370,24 @@ func validateCodeTask(task codeTask) error {
 }
 
 func normalizeCodeTask(task *codeTask) {
-	task.Type = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(task.Type)), "_", "-")
-	task.State = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(task.State)), "_", "-")
-	switch task.State {
-	case "to-do", "to do", "backlog":
-		task.State = "todo"
-	case "in-progress", "in progress":
-		task.State = "doing"
-	}
+	task.Type = normalizeCodeTaskType(task.Type)
+	task.State = normalizeCodeTaskState(task.State)
 	task.Delivery = strings.ToLower(strings.TrimSpace(task.Delivery))
+}
+
+func normalizeCodeTaskType(value string) string {
+	return strings.NewReplacer("_", "-", " ", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
+}
+
+func normalizeCodeTaskState(value string) string {
+	switch value = normalizeCodeTaskType(value); value {
+	case "to-do", "backlog":
+		return "todo"
+	case "in-progress":
+		return "doing"
+	default:
+		return value
+	}
 }
 
 func validCodeTaskTypeFilter(filter string) bool {
@@ -386,8 +395,9 @@ func validCodeTaskTypeFilter(filter string) bool {
 		return true // default is code
 	}
 	for _, value := range strings.Split(filter, ",") {
-		value = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(value)), "_", "-")
-		if value != "code" && value != "non-code" {
+		switch normalizeCodeTaskType(value) {
+		case "code", "non-code":
+		default:
 			return false
 		}
 	}
@@ -396,14 +406,7 @@ func validCodeTaskTypeFilter(filter string) bool {
 
 func validCodeTaskStateFilter(states []string) bool {
 	for _, state := range states {
-		state = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(state)), "_", "-")
-		switch state {
-		case "to-do", "backlog":
-			state = "todo"
-		case "in-progress":
-			state = "doing"
-		}
-		if !validCodeTaskState(state) {
+		if !validCodeTaskState(normalizeCodeTaskState(state)) {
 			return false
 		}
 	}
@@ -422,9 +425,9 @@ func matchesCodeTaskFilter(value, requested, fallback string) bool {
 	if requested == "" {
 		requested = fallback
 	}
-	normalize := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(value)), "_", "-")
+	normalize := normalizeCodeTaskType(value)
 	for _, candidate := range strings.Split(requested, ",") {
-		candidate = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(candidate)), "_", "-")
+		candidate = normalizeCodeTaskType(candidate)
 		if candidate == "" {
 			continue
 		}
@@ -442,22 +445,9 @@ func matchesCodeTaskState(value string, requested []string) bool {
 	if len(requested) == 0 {
 		return true
 	}
-	normalize := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(value)), "_", "-")
-	switch normalize {
-	case "to-do", "backlog":
-		normalize = "todo"
-	case "in-progress":
-		normalize = "doing"
-	}
+	normalize := normalizeCodeTaskState(value)
 	for _, state := range requested {
-		state = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(state)), "_", "-")
-		switch state {
-		case "to-do", "backlog":
-			state = "todo"
-		case "in-progress":
-			state = "doing"
-		}
-		if state == normalize {
+		if normalizeCodeTaskState(state) == normalize {
 			return true
 		}
 	}
