@@ -233,3 +233,65 @@ func TestInvalidInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestLongWindowBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts Options
+		want error
+	}{
+		{"inspect ten minutes at default cadence", Options{10 * time.Minute, 5 * time.Second, 10 * time.Second}, ErrEndpoint},
+		{"inspect two minutes at one second", Options{2 * time.Minute, time.Second, time.Second}, ErrEndpoint},
+		{"inspect over sample budget", Options{10 * time.Minute, time.Second, time.Second}, ErrSampleBudget},
+		{"inspect over duration", Options{10*time.Minute + time.Second, 5 * time.Second, time.Second}, ErrOptions},
+		{"inspect interval too long", Options{10 * time.Minute, 31 * time.Second, time.Second}, ErrOptions},
+		{"diagnose keeps shorter cap", Options{3 * time.Minute, 5 * time.Second, time.Second}, ErrOptions},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			if tc.name == "diagnose keeps shorter cap" {
+				_, err = Collect(t.Context(), "://invalid", tc.opts)
+			} else {
+				_, err = CollectInspect(t.Context(), "://invalid", tc.opts)
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestInspectLongWindowStarts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", promText)
+		_, _ = w.Write([]byte(exposition))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	result, err := CollectInspect(ctx, srv.URL, Options{10 * time.Minute, 5 * time.Second, time.Second})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("long inspect did not start with bounded context: %v", err)
+	}
+	if len(result.Samples) != 1 {
+		t.Fatalf("expected the immediate sample before cancellation: %+v", result)
+	}
+}
+
+func TestScheduleLongWindowHonorsSlotBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var attempts int
+		result, err := schedule(t.Context(), Options{10 * time.Minute, 5 * time.Second, time.Second}, func(context.Context) (Sample, Status) {
+			attempts++
+			return Sample{CapturedAt: time.Now()}, ""
+		})
+		if err != nil || attempts != MaxSampleSlots || len(result.Samples) != MaxSampleSlots {
+			t.Fatalf("attempts=%d samples=%d error=%v", attempts, len(result.Samples), err)
+		}
+		last := result.Samples[len(result.Samples)-1]
+		if !last.Slot.Equal(start.Add(595*time.Second)) || time.Since(start) != 595*time.Second {
+			t.Fatalf("unexpected long-window slots: last=%v elapsed=%v", last.Slot, time.Since(start))
+		}
+	})
+}

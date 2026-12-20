@@ -258,3 +258,30 @@ func TestInspectComponentNameFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectLongWindowValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, stderr string
+		args         []string
+	}{
+		{"sample budget", "120 sample slots", []string{"inspect", "--endpoint", "http://127.0.0.1:1/metrics", "--duration", "10m", "--interval", "1s"}},
+		{"inspect duration", "invalid metrics collection bounds", []string{"inspect", "--endpoint", "http://127.0.0.1:1/metrics", "--duration", "10m1s"}},
+		{"diagnose duration", "invalid metrics collection bounds", []string{"diagnose", "--config", "../../testdata/audit.yaml", "--endpoint", "http://127.0.0.1:1/metrics", "--duration", "3m"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if code := Run(tc.args, &stdout, &stderr); code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.stderr) {
+				t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+	for _, args := range [][]string{{"inspect", "--help"}, {"diagnose", "--help"}} {
+		var stdout, stderr bytes.Buffer
+		if code := Run(args, &stdout, &stderr); code != 0 {
+			t.Fatal(stderr.String())
+		}
+		if args[0] == "inspect" && !strings.Contains(stdout.String(), "1s–10m") || args[0] == "diagnose" && !strings.Contains(stdout.String(), "1s–2m") {
+			t.Fatalf("wrong bounds in %s help: %s", args[0], stdout.String())
+		}
+	}
+}
