@@ -108,6 +108,24 @@ Both require compatible singleton `target_info` with the same nonblank instance 
 
 Inspect JSON v1 optionally adds `queue_context` with `relationship: "co_temporal_only"`, `collector_continuity: "observed_target_info"`, exact capture windows, and separate redacted receiver/pressure or instance-RSS/queue-growth observations. See the [fixture evidence and limitations](testdata/runtime/README.md#co-temporal-queue-context-do-988). No change to `audit`, `diagnose`, MIX001, or severity gates.
 
+## Code task workflow
+
+`otellens code-task` (also `otellens code task`) validates a bounded local code-task document and invokes an explicitly selected local workflow executable. It does not execute task text, call a model, or contact a repository or cluster itself. This command is separate from the diagnostic runtime contracts.
+
+```sh
+otellens code-task --task task.yaml --state todo --dry-run --format json
+otellens code-task --description task.md --key DO-123 --runner ./workflow
+otellens code task --task task.json --runner ./workflow --format json
+```
+
+- `--task` accepts a JSON or YAML object, either direct (`key`, `type`, `state`, `description`, optional `title`, `repository`, `base_branch`, `delivery`) or under a `task:` key. `--description` accepts a plain Markdown/text file instead; use `--key`, `--title`, `--task-type`, `--task-state`, `--repo`, and `--base-branch` for its context. `--task` and `--description` are mutually exclusive. Files must be regular, at most 1 MiB, with no aliases or custom tags.
+- Filters are exact after case/space normalization: `--type code|non-code` defaults to `code`; `--state todo|doing|blocked|done` can repeat or contain comma-separated values. Filters that do not match produce `outcome: skipped` without invoking the workflow. Invalid filters and malformed input exit 2 with empty stdout.
+- `--dry-run` validates and filters without requiring or invoking a runner. A real invocation requires `--runner <path>` naming a regular executable. There is no shell interpolation and no implicit runner; the child inherits the caller environment, so treat it as trusted local code.
+- The runner receives a JSON request on stdin containing the verified task context (including the description), filter state, runner path, and delivery. It must write one JSON object to stdout within the configured timeout (default 2m, 1s–10m): `{"status":"completed|needs_input|failed","summary":"...","trace":"...","evidence":["relative/path","https://..."]}`. Invalid JSON, additional output, unsafe evidence references, missing status, nonzero exit, or excess output fails the invocation with a generic error.
+- Text and JSON result schemas contain only the task key, outcome, local trace, duration, and sanitized workflow response. Task description, title, repository, raw runner stderr, and source content are not intentionally emitted. Summary/evidence are redacted for exact task values and bounded; review runner trust separately. Exit 0 for completed, dry-run, or skipped; 1 for workflow-reported `needs_input`/`failed`; 2 for input or invocation errors.
+
+Concurrent invocations keep parsing, trace generation, and buffers local to each call. They do not mutate process-global cwd, environment, or workflow state. See `internal/cli/code_task_test.go` for input, redaction, failure, and concurrent invocation coverage.
+
 ## Static audit
 
 Each `audit` run evaluates CFG001–CFG005. Exporter and reference checks run alongside the memory-limiter rules.
