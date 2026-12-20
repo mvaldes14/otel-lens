@@ -85,7 +85,7 @@ func TestBatchObservationsProjection(t *testing.T) {
 			}
 		}
 	}
-	if text := terminalWords(opt.Text()); !strings.Contains(text, `Timeout-path sends (processor#1 series#1 ("batch/fixture"))`) ||
+	if text := terminalWords(opt.TerminalText(80, true)); !strings.Contains(text, `Timeout-path sends (processor#1 series#1 ("batch/fixture"))`) ||
 		!strings.Contains(text, `Metadata cardinality (processor#1 series#1 ("batch/fixture"))`) ||
 		strings.Contains(text, "private") || strings.Contains(text, "fixture-instance") {
 		t.Fatalf("unexpected text opt-in: %s", text)

@@ -37,7 +37,7 @@ func TestInspectBatchSizeDistributions(t *testing.T) {
 			}
 			out := stdout.String()
 			if format == "text" {
-				for _, want := range []string{"Batch size distributions", "P50"} {
+				for _, want := range []string{"BATCH", "P50"} {
 					if !strings.Contains(out, want) {
 						t.Fatalf("missing %q:\n%s", want, out)
 					}

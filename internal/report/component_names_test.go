@@ -44,14 +44,14 @@ func TestInspectComponentNameGoldens(t *testing.T) {
 			if !bytes.Equal(plainJSON, namedJSON) || plain.MeetsThreshold("warning") != named.MeetsThreshold("warning") {
 				t.Fatal("text opt-in changed JSON bytes or severity gate")
 			}
-			text := string(named.Text())
+			text := string(named.TerminalText(0, true))
 			for _, hidden := range []string{"otlphttp/fixture", `"otlp"`} {
-				if bytes.Contains(plain.Text(), []byte(hidden)) || bytes.Contains(namedJSON, []byte(hidden)) || !strings.Contains(text, hidden) {
+				if bytes.Contains(plain.TerminalText(0, true), []byte(hidden)) || bytes.Contains(namedJSON, []byte(hidden)) || !strings.Contains(text, hidden) {
 					t.Errorf("incorrect opt-in boundary for %q", hidden)
 				}
 			}
 			for _, hidden := range []string{"internal-destination.example", "private-pipeline", "fixture-instance", "127.0.0.1", "14318", "/v1/logs", "InvalidArgument"} {
-				if strings.Contains(text, hidden) || bytes.Contains(namedJSON, []byte(hidden)) || bytes.Contains(plain.Text(), []byte(hidden)) {
+				if strings.Contains(text, hidden) || bytes.Contains(namedJSON, []byte(hidden)) || bytes.Contains(plain.TerminalText(0, true), []byte(hidden)) {
 					t.Errorf("leaked unapproved evidence %q", hidden)
 				}
 			}
@@ -122,7 +122,7 @@ func TestInspectComponentNamesRequireProvenIdentity(t *testing.T) {
 				tc.edit(result)
 			}
 			r := NewInspectOverview(result, failureCadence, "", true)
-			text, json := r.Text(), inspectOverviewJSON(t, r)
+			text, json := r.TerminalText(0, true), inspectOverviewJSON(t, r)
 			if tc.id != "" && (bytes.Contains(text, []byte(tc.id)) || bytes.Contains(json, []byte(tc.id))) {
 				t.Fatal("unverified exporter ID appeared in output")
 			}

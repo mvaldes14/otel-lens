@@ -66,11 +66,11 @@ func TestProcessorRateProjectionRedactsAndKeepsLegacyFields(t *testing.T) {
 		}
 	}
 	for _, forbidden := range []string{"resource/fixture", "unsafe.private", "private-route", "fixture-instance"} {
-		if strings.Contains(string(plain.Text()), forbidden) {
+		if strings.Contains(string(plain.TerminalText(0, true)), forbidden) {
 			t.Fatalf("default text leaks %q", forbidden)
 		}
 	}
-	if text := string(opt.Text()); !strings.Contains(text, `logs incoming (processor#1 series#1 ("resource/fixture")): 0.8 log records/s`) || strings.Contains(text, "private") {
+	if text := string(opt.TerminalText(0, true)); !strings.Contains(text, `logs incoming (processor#1 series#1 ("resource/fixture")): 0.8 log records/s`) || strings.Contains(text, "private") {
 		t.Fatalf("opt-in failed allowlist/redaction:\n%s", text)
 	}
 	data, err := opt.JSON()
@@ -136,7 +136,7 @@ func TestProcessorRateProjectionKeepsIndependentWindows(t *testing.T) {
 		!out.Rate.Through.Equal(third.CapturedAt) || out.stale() || len(out.Gaps) != 0 {
 		t.Fatalf("expected fresh independent outgoing rate: %+v", out)
 	}
-	text := string(report.Text())
+	text := string(report.TerminalText(0, true))
 	if !strings.Contains(text, "logs incoming (processor#1 series#1): 0.8 log records/s*") ||
 		!strings.Contains(text, "logs outgoing (processor#1 series#1): 4 log records/s ·") {
 		t.Fatalf("text did not distinguish stale from fresh processor evidence:\n%s", text)
@@ -145,7 +145,7 @@ func TestProcessorRateProjectionKeepsIndependentWindows(t *testing.T) {
 
 func TestProcessorRateProjectionShowsNonEmittingCoverage(t *testing.T) {
 	r := NewInspectOverview(processorReportFixture(t, "batch"), 5*time.Second, "", true)
-	text := string(r.Text())
+	text := string(r.TerminalText(0, true))
 	if !strings.Contains(text, "Processor helper rates unknown (missing metric family)") || strings.Contains(text, "Processor helper rates\n") {
 		t.Fatalf("expected unavailable coverage, not a batch attribution:\n%s", text)
 	}

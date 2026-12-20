@@ -52,7 +52,7 @@ func TestInspectOverviewProjectsNonLogInFlightWithoutJoiningSeries(t *testing.T)
 	}
 	redacted := NewInspectOverview(result, cadence, "", false)
 	named := NewInspectOverview(result, cadence, "", true)
-	text := string(redacted.Text())
+	text := string(redacted.TerminalText(0, true))
 	for _, line := range []string{
 		"Separate gauge; includes retry backoff.",
 		"exporter#1 series#1 [logs]: 1 request",
@@ -60,12 +60,12 @@ func TestInspectOverviewProjectsNonLogInFlightWithoutJoiningSeries(t *testing.T)
 		"exporter#2 series#2 [metrics]: 0 requests",
 		"exporter#2 series#1 [traces]: 1 request",
 	} {
-		if !strings.Contains(text, line+"\n") {
+		if !strings.Contains(text, line) {
 			t.Errorf("missing %q in:\n%s", line, text)
 		}
 	}
 	if strings.Contains(text, privateExporter) || strings.Contains(text, privateRoute) ||
-		!strings.Contains(string(named.Text()), privateExporter) || strings.Contains(string(named.Text()), privateRoute) {
+		!strings.Contains(string(named.TerminalText(0, true)), privateExporter) || strings.Contains(string(named.TerminalText(0, true)), privateRoute) {
 		t.Fatal("non-log in-flight output violates name opt-in or label redaction")
 	}
 	jsonFor := func(r InspectOverview) []byte {

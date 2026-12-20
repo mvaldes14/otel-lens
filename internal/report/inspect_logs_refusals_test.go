@@ -225,10 +225,10 @@ func TestInspectLogsRefusalSeriesStayIndependentAndRedacted(t *testing.T) {
 			t.Fatalf("wrong independent delta: %+v", s)
 		}
 	}
-	if strings.Contains(string(redacted.Text()), safe) || !strings.Contains(string(named.Text()), `series#1 ("`+safe+`")`) {
+	if strings.Contains(string(redacted.TerminalText(0, true)), safe) || !strings.Contains(string(named.TerminalText(0, true)), `series#1 ("`+safe+`")`) {
 		t.Fatal("validated receiver visibility must be text opt-in only")
 	}
-	for _, output := range [][]byte{redacted.Text(), named.Text(), inspectOverviewJSON(t, redacted), inspectOverviewJSON(t, named)} {
+	for _, output := range [][]byte{redacted.TerminalText(0, true), named.TerminalText(0, true), inspectOverviewJSON(t, redacted), inspectOverviewJSON(t, named)} {
 		for _, private := range []string{unsafe, transport, route, "fixture-instance"} {
 			if bytes.Contains(output, []byte(private)) {
 				t.Fatalf("leaked %q", private)

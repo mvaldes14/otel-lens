@@ -24,7 +24,7 @@ func projectBatchObservations(groups []metrics.OverviewGroup, names *metrics.Com
 			Series: make([]overviewSeries, 0, len(group.Series)), Gaps: group.Gaps}
 		for i, series := range group.Series {
 			s := overviewSeries{Label: overviewSeriesLabel(i), Component: labels[series.Identity.Component()],
-				Metrics: []string{series.Metric}, Gaps: series.Gaps, State: "unknown"}
+				Metrics: []string{series.Metric}, Gaps: series.Gaps, State: "unknown", stats: summarizeOverviewSeries(series, group.Kind)}
 			if group.Kind == metrics.BatchMetadataCardinality {
 				if p := series.Latest; p != nil {
 					s.Instant = &overviewInstant{At: p.At, Value: p.Value}

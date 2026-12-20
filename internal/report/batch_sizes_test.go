@@ -45,7 +45,7 @@ func TestBatchSizeReportIndependentAndRedacted(t *testing.T) {
 					t.Fatalf("missing measured distributions: %+v", group)
 				}
 			}
-			text := string(r.Text())
+			text := string(r.TerminalText(0, true))
 			normalized := strings.Join(strings.Fields(text), " ")
 			for _, want := range []string{"Batch size distributions", "P50", "batches", "wire sizes"} {
 				if !strings.Contains(normalized, want) {
@@ -57,7 +57,7 @@ func TestBatchSizeReportIndependentAndRedacted(t *testing.T) {
 				if format == "json" {
 					out, _ = r.JSON()
 				} else {
-					out = r.Text()
+					out = r.TerminalText(0, true)
 				}
 				for _, private := range []string{"batch/fixture", "batch/immediate", "fixture-instance", "otel_scope_name", "service_instance_id"} {
 					if bytes.Contains(out, []byte(private)) {
@@ -65,7 +65,7 @@ func TestBatchSizeReportIndependentAndRedacted(t *testing.T) {
 					}
 				}
 			}
-			named := string(batchSizeReport(t, release, true).Text())
+			named := string(batchSizeReport(t, release, true).TerminalText(0, true))
 			if !strings.Contains(named, `("batch/fixture")`) || !strings.Contains(named, `("batch/immediate")`) {
 				t.Fatalf("opt-in names missing:\n%s", named)
 			}

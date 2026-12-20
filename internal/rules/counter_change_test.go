@@ -83,3 +83,18 @@ func TestCounterIntervals(t *testing.T) {
 		}
 	}
 }
+
+func TestCounterTargetObservedIncrease(t *testing.T) {
+	target := CounterTarget{intervals: []CounterDelta{{Delta: 2}, {Delta: 0}, {Delta: 3.5}}}
+	total, ok := target.ObservedIncrease()
+	if !ok || total != 5.5 {
+		t.Fatalf("total=%v ok=%v", total, ok)
+	}
+	zero, ok := (CounterTarget{intervals: []CounterDelta{{Delta: 0}}}).ObservedIncrease()
+	if !ok || zero != 0 {
+		t.Fatalf("zero total=%v ok=%v", zero, ok)
+	}
+	if _, ok := (CounterTarget{}).ObservedIncrease(); ok {
+		t.Fatal("missing intervals must not look like observed zero")
+	}
+}

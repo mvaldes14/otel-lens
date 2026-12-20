@@ -116,7 +116,7 @@ func TestInspectNonLogQueuePressure(t *testing.T) {
 					if r.MeetsThreshold("warning") != finding || r.MeetsThreshold("info") != finding || r.MeetsThreshold("") || r.MeetsThreshold("critical") {
 						t.Fatal("incorrect severity gate for signal evidence")
 					}
-					text := string(r.Text())
+					text := string(r.TerminalText(0, true))
 					detail := string(r.TerminalText(80, true))
 					if !strings.Contains(detail, "Queue pressure [logs] (RUN001): unknown") ||
 						!strings.Contains(detail, "Queue pressure ["+signal+"] (RUN001): "+string(tc.want)) {

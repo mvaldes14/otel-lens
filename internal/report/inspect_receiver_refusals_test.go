@@ -68,7 +68,7 @@ func TestInspectPinnedReceiverRefusals(t *testing.T) {
 						(rule.Severity == "warning") != (want == rules.Finding) {
 						t.Fatalf("want %s, got %+v", want, rule)
 					}
-					text := string(r.Text())
+					text := string(r.TerminalText(0, true))
 					if want == rules.Unknown {
 						if len(rule.Series) != 0 || !slices.Contains(rule.Gaps, "missing_counter_family") ||
 							!strings.Contains(string(r.TerminalText(80, true)), "Receiver refusals ["+tc.signal+"] (RUN004): unknown; missing counter family") {
@@ -252,10 +252,10 @@ func TestInspectReceiverRefusalIdentityAndRedaction(t *testing.T) {
 			}
 		}
 	}
-	if !bytes.Contains(named.Text(), []byte(safeID)) || bytes.Contains(redacted.Text(), []byte(safeID)) {
+	if !bytes.Contains(named.TerminalText(0, true), []byte(safeID)) || bytes.Contains(redacted.TerminalText(0, true), []byte(safeID)) {
 		t.Fatal("receiver name must be visible only with opt-in text")
 	}
-	for _, output := range [][]byte{redacted.Text(), named.Text(), inspectOverviewJSON(t, redacted), inspectOverviewJSON(t, named)} {
+	for _, output := range [][]byte{redacted.TerminalText(0, true), named.TerminalText(0, true), inspectOverviewJSON(t, redacted), inspectOverviewJSON(t, named)} {
 		for _, private := range []string{unsafeID, pipeline, route, "fixture-instance", "grpc"} {
 			if bytes.Contains(output, []byte(private)) {
 				t.Fatalf("revealed unapproved label %q", private)
