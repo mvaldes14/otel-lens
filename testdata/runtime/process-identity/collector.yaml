@@ -1,0 +1,30 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+exporters:
+  debug: {}
+service:
+  telemetry:
+    resource:
+      host.name: fixture-node
+      k8s.node.name: fixture-node
+      k8s.cluster.name: fixture-cluster
+      signoz.component: fixture-agent
+    metrics:
+      readers:
+      - pull:
+          exporter:
+            prometheus:
+              host: 127.0.0.1
+              port: 8888
+              without_scope_info: true
+              without_type_suffix: true
+              without_units: true
+              with_resource_constant_labels:
+                included: [host.name, k8s.node.name, k8s.cluster.name, signoz.component, service.instance.id, service.name, service.version]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      exporters: [debug]

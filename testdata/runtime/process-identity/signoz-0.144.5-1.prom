@@ -1,0 +1,13 @@
+# Captured at 2026-12-20T06:27:52.196241+00:00
+# HELP otelcol_process_cpu_seconds Total CPU user and system time in seconds [Alpha]
+# TYPE otelcol_process_cpu_seconds counter
+otelcol_process_cpu_seconds{host_name="fixture-node",k8s_cluster_name="fixture-cluster",k8s_node_name="fixture-node",service_instance_id="fixture-instance",service_name="/signoz-otel-collector",service_version="dev",signoz_component="fixture-agent"} 0.09000000000000001
+# HELP otelcol_process_memory_rss Total physical memory (resident set size) [Alpha]
+# TYPE otelcol_process_memory_rss gauge
+otelcol_process_memory_rss{host_name="fixture-node",k8s_cluster_name="fixture-cluster",k8s_node_name="fixture-node",service_instance_id="fixture-instance",service_name="/signoz-otel-collector",service_version="dev",signoz_component="fixture-agent"} 1.65937152e+08
+# HELP otelcol_process_uptime Uptime of the process [Alpha]
+# TYPE otelcol_process_uptime counter
+otelcol_process_uptime{host_name="fixture-node",k8s_cluster_name="fixture-cluster",k8s_node_name="fixture-node",service_instance_id="fixture-instance",service_name="/signoz-otel-collector",service_version="dev",signoz_component="fixture-agent"} 0.424994981
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{host_name="fixture-node",k8s_cluster_name="fixture-cluster",k8s_node_name="fixture-node",service_instance_id="fixture-instance",service_name="/signoz-otel-collector",service_version="dev",signoz_component="fixture-agent"} 1
