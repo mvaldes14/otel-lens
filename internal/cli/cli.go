@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -48,9 +49,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	failOn := flags.String("fail-on", "", "optional finding severity gate: info, warning, or critical")
 	var configPath, endpoint, collectorVersion *string
 	var duration, interval, timeout *time.Duration
-	var showComponentNames, verbose bool
+	var showComponentNames, verbose, watch bool
 	var budgets report.ProcessBudgets
 	if command == "inspect" {
+		flags.BoolVar(&watch, "watch", false, "continuously refresh runtime evidence in text")
 		flags.BoolVar(&verbose, "verbose", false, "show exact windows, coverage gaps, and per-series detail in text only")
 		flags.BoolVar(&showComponentNames, "show-component-names", false, "show validated component IDs in text only; review before sharing")
 		registerProcessBudgetFlags(flags, &budgets)
@@ -62,7 +64,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		defaults := metrics.DefaultOptions()
 		windowHelp := "metrics collection window (1s–2m)"
 		if command == "inspect" {
-			windowHelp = "metrics collection window (1s–10m, at most 120 samples)"
+			windowHelp = "observation window; with --watch, rolling history (1s–10m, at most 120 samples)"
 		}
 		duration = flags.Duration("duration", defaults.Duration, windowHelp)
 		interval = flags.Duration("interval", defaults.Interval, "desired scrape cadence (1s–30s)")
@@ -82,7 +84,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if *format == "json" {
 		var textOnlyFlag string
 		flags.Visit(func(f *flag.Flag) {
-			if textOnlyFlag == "" && (f.Name == "show-component-names" || f.Name == "verbose") {
+			if textOnlyFlag == "" && (f.Name == "show-component-names" || f.Name == "verbose" || f.Name == "watch") {
 				textOnlyFlag = f.Name
 			}
 		})
@@ -109,6 +111,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return audit(*configPath, *format, *failOn, stdout, stderr)
 	case "inspect":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
+		if watch {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			defer stop()
+			return inspectWatch(ctx, *endpoint, *collectorVersion, opts, *failOn, showComponentNames, verbose, budgets, stdout, stderr, metrics.Watch)
+		}
 		return inspect(*endpoint, *collectorVersion, opts, *format, *failOn, showComponentNames, verbose, budgets, stdout, stderr)
 	case "diagnose":
 		opts := metrics.Options{Duration: *duration, Interval: *interval, Timeout: *timeout}
@@ -145,6 +152,71 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 		return exitFinding
 	}
 	return exitOK
+}
+
+type inspectWatchFunc func(context.Context, string, metrics.Options, func(metrics.Result) bool) error
+
+// inspectWatch renders each rolling snapshot as a complete standalone report.
+// Non-TTY output appends snapshots; a terminal refreshes in place.
+func inspectWatch(ctx context.Context, endpoint, claim string, opts metrics.Options, threshold string, showComponentNames, verbose bool, budgets report.ProcessBudgets, stdout, stderr io.Writer, watchFn inspectWatchFunc) int {
+	tty := watchTerminal(stdout)
+	first := true
+	sawSample := false
+	writeFailed := false
+	exitCode := exitOK
+	emit := func(result metrics.Result) bool {
+		if len(result.Samples) == 0 {
+			return false
+		}
+		sawSample = true
+		r := report.NewInspectOverviewWithBudgets(result, opts.Interval, claim, showComponentNames, budgets)
+		data := r.TerminalText(inspectTerminalWidth(stdout), verbose)
+		if err := writeWatchFrame(stdout, data, tty, first); err != nil {
+			writeFailed = true
+			return true
+		}
+		first = false
+		if r.MeetsThreshold(threshold) {
+			exitCode = exitFinding
+			return true
+		}
+		return false
+	}
+	err := watchFn(ctx, endpoint, opts, emit)
+	if writeFailed {
+		return fail(stderr, "cannot write inspect report")
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
+		switch err {
+		case metrics.ErrOptions, metrics.ErrSampleBudget, metrics.ErrEndpoint:
+			return fail(stderr, err.Error())
+		default:
+			return fail(stderr, "cannot collect metrics")
+		}
+	}
+	if !sawSample {
+		return fail(stderr, metrics.ErrNoSamples.Error())
+	}
+	return exitCode
+}
+
+func watchTerminal(out io.Writer) bool {
+	f, ok := out.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+func writeWatchFrame(out io.Writer, data []byte, tty, first bool) error {
+	if tty {
+		if _, err := io.WriteString(out, "\x1b[H\x1b[2J"); err != nil {
+			return err
+		}
+	} else if !first {
+		if _, err := io.WriteString(out, "\n"); err != nil {
+			return err
+		}
+	}
+	_, err := out.Write(data)
+	return err
 }
 
 // Files redirected to pipes or regular files fall back to the report's fixed width.
