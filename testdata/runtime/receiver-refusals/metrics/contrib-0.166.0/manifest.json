@@ -1,0 +1,63 @@
+{
+  "distribution": "opentelemetry-collector-contrib",
+  "release": "0.166.0",
+  "image": "docker.io/otel/opentelemetry-collector-contrib@sha256:3a457b435f530121ad979771bc23d11f7ddd2cc7be219d27db0e6c3751750118",
+  "platform": "linux/amd64",
+  "signal": "metrics",
+  "exposition": "Prometheus text 0.0.4",
+  "scenarios": {
+    "idle": {
+      "samples": [
+        {
+          "file": "idle-1.prom",
+          "captured_at_utc": "2026-12-20T00:40:02.150+00:00",
+          "elapsed_seconds": 2.002
+        },
+        {
+          "file": "idle-2.prom",
+          "captured_at_utc": "2026-12-20T00:40:07.151+00:00",
+          "elapsed_seconds": 7.003
+        }
+      ],
+      "harness_counts": {}
+    },
+    "healthy": {
+      "samples": [
+        {
+          "file": "healthy-1.prom",
+          "captured_at_utc": "2026-12-20T00:40:09.153+00:00",
+          "elapsed_seconds": 9.005
+        },
+        {
+          "file": "healthy-2.prom",
+          "captured_at_utc": "2026-12-20T00:40:14.154+00:00",
+          "elapsed_seconds": 14.006
+        }
+      ],
+      "harness_counts": {
+        "otlp_http_200": 139,
+        "sink_accepted": 139
+      }
+    },
+    "failed": {
+      "samples": [
+        {
+          "file": "failed-1.prom",
+          "captured_at_utc": "2026-12-20T00:40:16.156+00:00",
+          "elapsed_seconds": 16.008
+        },
+        {
+          "file": "failed-2.prom",
+          "captured_at_utc": "2026-12-20T00:40:21.158+00:00",
+          "elapsed_seconds": 21.01
+        }
+      ],
+      "harness_counts": {
+        "otlp_http_200": 13,
+        "otlp_http_non_200": 125,
+        "sink_rejected": 9
+      }
+    }
+  },
+  "profile": "receiver-refusals"
+}

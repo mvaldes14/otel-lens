@@ -99,6 +99,27 @@ The two pinned logs failure pairs show a flat **4/4** queue with independent **+
 
 Metrics and traces grouping tests put the pinned queue and failure family shapes on one synthetic timeline for each release and signal, without deriving signal from a destination label or aggregating series. These tests verify label and interval compatibility, **not** simultaneous non-log outage, queue growth, or retry behavior in a live capture. The standalone investigation supports these measured families, not arbitrary queue sizers, signals, other failure families, or cross-component joins. Synthetics cover positive growth below the pressure threshold, exact multi-pair coverage, alias ambiguity, missing or reset counters, exporter/signal/label conflicts, capacity changes, and scrape/source breaks. Unsupported joins are omitted; independent valid evidence, severity gates, and the existing logs trend deltas are retained. No fixture membership gates runtime measurements.
 
+### Standalone receiver refusals (DO-981)
+
+The [metrics-only](receiver-refusals/metrics/) and [traces-only](receiver-refusals/traces/) excerpts were captured separately from the exporter fixtures, using the same Linux amd64 Collector digests, pinned worker, and network-disabled Collector namespace. No ports were published; the worker shared only the isolated loopback namespace. Each capture has two idle scrapes before any payload, two scrapes with generated OTLP/HTTP traffic and an accepting sink, and two with the bounded queue saturated by the slow, rejecting sink. Each request contains one synthetic metric point or span. Excerpts retain only `target_info` (instance ID replaced by `fixture-instance`) and the receiver refusal families with original HELP, TYPE, and complete series labels. Each manifest records the image, UTC and monotonic capture times, and harness counts.
+
+| Signal | `0.144.0` family | `0.166.0` family | Saved values on both releases |
+|---|---|---|---|
+| Metrics | `otelcol_receiver_refused_metric_points_total` | `otelcol_receiver_refused_metric_points` | Idle absent; accepting `0 → 0`; saturated `33 → 125` |
+| Traces | `otelcol_receiver_refused_spans_total` | `otelcol_receiver_refused_spans` | Idle absent; accepting `0 → 0`; saturated `33 → 125` |
+
+Both releases declare `counter` with HELP `Number of metric points that could not be pushed into the pipeline. [Alpha]` or `Number of spans that could not be pushed into the pipeline. [Alpha]`. The [0.144.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/receiver/receiverhelper/metadata.yaml) and [0.166.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/metadata.yaml) definitions specify monotonic integer sums in `{datapoints}`/`{datapoint}` and `{spans}`/`{span}`; no separate unit or item unit suffix is emitted here. The OTLP [metrics](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/otlpreceiver/internal/metrics/otlp.go) and [traces](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/otlpreceiver/internal/trace/otlp.go) implementations count data points and spans, respectively, and pass the downstream consume result to the receiver helper. The [helper](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/obsreport.go) attaches the configured receiver ID and transport, which may be empty for a receiver using the helper without a transport. The distinction between refused items and other failed receives depends on the helper's [receiver metrics feature gate](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/receiver/receiverhelper/internal/obsreport.go). Neither a failed receive counter nor an HTTP status is a substitute for this family.
+
+The saved receiver is `otlp`, the saved transport `http`, and only 0.144.0 adds `otel_scope_*` labels. The helper instrument and labels, not fixture receiver type or transport, establish eligibility. The family and HELP identify the signal; no explicit signal label is emitted here. Standalone `inspect` keeps complete series separate and uses receiver-scoped ordinals. No exporter or pipeline label is emitted on these counters. Refusal deltas do not establish the cause of a refusal or end-to-end loss.
+
+```sh
+output=$(mktemp -d)
+for signal in metrics traces; do
+  bash testdata/runtime/capture.sh "$output/$signal" "$signal" receiver-refusals
+  python3 testdata/runtime/verify.py --profile receiver-refusals --signal "$signal" "$output/$signal"
+done
+```
+
 ### Metrics and traces in-flight requests (DO-982)
 
 The [backoff](in-flight/contrib-0.166.0-backoff.prom) and [settled](in-flight/contrib-0.166.0-settled.prom) excerpts contain only the gauge HELP/TYPE and the two synthetic series from a separate 2026-12-19 probe. It used both Linux amd64 Collector digests above and the same pinned Python image as `capture.sh`. The Collector ran with `--network none`; the worker shared its loopback namespace, with no published ports or live endpoints. The probe used `collector.yaml` with `metrics/fixture` and `traces/fixture` instead of `logs/fixture`, and `retry_on_failure` enabled with 8s initial/max intervals, randomization factor 0, and a 20s maximum elapsed time. The worker sent one OTLP/HTTP JSON gauge data point and one span. The sink replied immediately with HTTP 503 to each signal's first request and 200 to its retry. A scrape after both 503 responses and before either retry showed **1 request per signal** on 0.166.0. A scrape after both retries succeeded showed **0 per signal**. The 0.144.0 probe exposed both queue pairs (1/4 during backoff, 0/4 after retry) but no in-flight family in either scrape. No source, endpoint or payload labels were retained in the new excerpts.
@@ -119,13 +140,34 @@ DO-977's live inventory reported five of these keys and withheld two; the fixtur
 
 Report tests reuse the DO-978 excerpts with controlled CPU/RSS values and capture times, including an unequal scrape interval and an RSS peak before the last sample. The [budget JSON](inspect-process-budgets.golden.json) and [terminal](inspect-process-budgets.golden.text) goldens show separate elapsed-time-weighted CPU average, sampled CPU interval peak, RSS net change and sampled RSS peak, with arithmetic only against the applicable user-supplied process budget. Other tests exercise competing identities, incomplete and stale observations, reset/skip recovery, exact byte bounds, observed zero, redaction, and CLI validation. No process budget is supplied or inferred by any capture. The Python verifier still checks the original pinned fixture evidence, not budget projections.
 
+### Processor helper item rates (DO-983)
+
+The [processor-item excerpts and manifests](processor-items/) promote the logs-only DO-972 probe into regression coverage and verify metrics and traces separately. The tracked captures were collected on 2026-12-20 on both Linux amd64 Collector digests in the table above. Each validated config used the loopback OTLP/HTTP receiver, debug exporter, and detailed telemetry. The **helper** config uses `resource/fixture` for all three signals; the **batch-only** control substitutes `batch/fixture` for all three. Each Collector ran with `--network none` and the same digest-pinned Python worker as `capture.sh` shared its loopback namespace. No ports were published and no live endpoints were contacted. Each capture phase sent one request per signal with multiple items (one metric with several data points, not several metric names), so requests, batches, and items are distinguishable. Manifests record image, CLI version, UTC and elapsed capture times, and items sent in successful local requests. Excerpts preserve HELP, TYPE, complete labels, and actual values; only the generated `service_instance_id` is replaced with `fixture-instance`.
+
+| Helper signal (`otel_signal`) | Counted by helper | Actual values for each direction, both builds |
+|---|---|---|
+| `logs` | Log records (`LogRecordCount`) | 2 → 6 |
+| `metrics` | Data points (`DataPointCount`) | 3 → 9 |
+| `traces` | Spans (`SpanCount`) | 4 → 12 |
+
+Both declare `counter`. `0.144.0` exposes `otelcol_processor_incoming_items_total` / `otelcol_processor_outgoing_items_total` with `otel_scope_*` labels; `0.166.0` omits the `_total` suffix and scope labels in these captures. HELP is exactly “Number of items passed to the processor. [Alpha]” / “Number of items emitted from the processor. [Alpha]”. Upstream [0.144.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.144.0/processor/processorhelper/metadata.yaml) and [0.166.0](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/metadata.yaml) specify monotonic integer sums in `{items}` / `{item}`; neither Prometheus capture encodes a unit suffix. The [helper observer](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/obsreport.go) sets the processor ID and `otel.signal` (Prometheus `otel_signal`) without a pipeline label. The [logs](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/logs.go), [metrics](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/metrics.go), and [traces](https://github.com/open-telemetry/opentelemetry-collector/blob/v0.166.0/processor/processorhelper/traces.go) helpers count input around the processing callback and record output before invoking the next consumer. Callback error/skip paths can record zero output; the counters themselves do not identify such paths or their causes. Neither input nor output implies downstream success.
+
+In both batch-only controls, the batch-send-size histogram count went 3 → 6 and its sum 9 → 27, while both processor-helper counters were completely absent. The histogram only corroborates active processing in this control; it is not a substitute for either directional rate. An endpoint without the helper counters cannot identify which processors are non-emitting from their absence. Logs, metrics, and traces are verified; profiles and other signals aren't mapped. No release/distribution eligibility gate applies. The Go tests exercise these real excerpts and synthetic zero, reset, alias/label changes, ambiguity, and scrape/source gaps. The baseline Python verifier still checks the earlier runtime captures, not processor rates.
+
+To replay with the three pinned images already cached locally:
+
+```sh
+output=$(mktemp -d)
+bash testdata/runtime/processor-items/capture.sh "$output/processor-items"
+```
+
 ### Live compatibility checks and remaining gaps
 
 A read-only five-workload check on 2026-12-19 (two Contrib, three SigNoz) produced accepted/sent log rates and logs queue readings on all five using both naming variants. CPU and RSS were reported on four. These observations are not blanket distribution support or a health test. Existing fixture snapshots were not changed.
 
-| Family observed in the live check | Why the overview does not report it |
+| Family observed in the live check | Overview projection or remaining limit |
 |---|---|
-| `otelcol_processor_incoming_items[_total]` / `otelcol_processor_outgoing_items[_total]` | Component and signal labels observed on all five, but no processor-flow projection. These are item counts, not time, bytes, or a drop calculation. |
+| `otelcol_processor_incoming_items[_total]` / `otelcol_processor_outgoing_items[_total]` | Component and signal labels observed on all five; now projected using the isolated helper evidence above, not rerun live. These are item counts, not time, bytes, or a drop calculation. |
 | `otelcol_processor_batch_batch_send_size` | Histogram observed on all five with processor identity but without an explicit signal label. Batch item counts are not per-log bytes. |
 | `otelcol_receiver_accepted_metric_points[_total]`, `otelcol_receiver_accepted_spans[_total]`, `otelcol_exporter_sent_metric_points[_total]`, `otelcol_exporter_sent_spans[_total]` | Observed in the earlier live inventory; now mapped in the overview using the supplemental isolated evidence above. The new report projection was not yet rerun on live endpoints. |
 | `otelcol_process_cpu_seconds` and `otelcol_process_memory_rss` on the SigNoz node agent | Present in live inventory but rejected by the original scalar matcher. DO-978 adds the verified resource-label mapping above; it was not rerun on live endpoints. |

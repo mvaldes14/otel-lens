@@ -72,10 +72,12 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	overview, hasOverview := fields["operational_overview"]
 	_, hasExporterFailures := fields["exporter_failure_rules"]
 	investigations, hasInvestigations := fields["exporter_investigations"]
+	_, hasReceiverRefusals := fields["receiver_refusal_rules"]
 	delete(fields, "operational_overview")
 	delete(fields, "exporter_failure_rules")
 	delete(fields, "exporter_investigations")
-	if !hasOverview || !hasExporterFailures || !hasInvestigations || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+	delete(fields, "receiver_refusal_rules")
+	if !hasOverview || !hasExporterFailures || !hasReceiverRefusals || !hasInvestigations || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
 		t.Fatal("expected only additive standalone inspect JSON fields")
 	}
 	prettyJSON := func(raw json.RawMessage) []byte {

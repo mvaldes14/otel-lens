@@ -56,6 +56,8 @@ type OverviewIdentity struct {
 type OverviewComponent struct {
 	segment  int
 	role, id string
+	// A processor row may explicitly name its source independently of target_info.
+	processorInstance string
 }
 
 func (id OverviewIdentity) Component() OverviewComponent { return id.component }
@@ -68,12 +70,15 @@ func (c OverviewComponent) Compare(other OverviewComponent) int {
 	if n := strings.Compare(c.id, other.id); n != 0 {
 		return n
 	}
-	return cmp.Compare(c.segment, other.segment)
+	if n := cmp.Compare(c.segment, other.segment); n != 0 {
+		return n
+	}
+	return strings.Compare(c.processorInstance, other.processorInstance)
 }
 
 type OverviewGroup struct {
 	Kind   OverviewKind
-	Role   string // receiver, exporter, or instance
+	Role   string // receiver, processor, exporter, or instance
 	Signal string // logs, metrics, or traces for component evidence; empty for instance evidence
 	Series []OverviewSeries
 	Gaps   []string
@@ -479,10 +484,25 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 	spelling := family.GetName()
 	series := make(map[OverviewIdentity]overviewReading)
 	for _, m := range family.Metric {
-		var component string
+		component := OverviewComponent{segment: f.segment, role: p.role}
 		var resource map[string]string
 		labels, valid := labelIdentity(m.GetLabel())
-		if p.role == "instance" {
+		if p.role == "processor" {
+			signal := labelValue(m, "otel_signal")
+			if signal != p.signal {
+				if !processorSignal(signal) {
+					gaps["unsupported_or_unattributed_series"] = true
+				}
+				continue
+			}
+			component.id = labelValue(m, "processor")
+			component.processorInstance = labelValue(m, "service_instance_id")
+			valid = valid && validProcessorLabels(m, component.id, signal)
+			if valid && component.processorInstance != "" && f.instance != "" && component.processorInstance != f.instance {
+				gaps["conflicting_source_identity"] = true
+				continue
+			}
+		} else if p.role == "instance" {
 			if valid && p.measuresProcessResources() && !instanceLabels(m) {
 				resource, gap = readProcessResource(f, p.kind, m)
 				if gap != "" {
@@ -500,8 +520,8 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 				}
 				continue
 			}
-			component = labelValue(m, p.role)
-			valid = valid && validOverviewComponent(component)
+			component.id = labelValue(m, p.role)
+			valid = valid && validOverviewComponent(component.id)
 			if p.kind == ExporterMetricsInFlight || p.kind == ExporterTracesInFlight {
 				// Reject conflicting component roles on the new signal profiles.
 				valid = valid && labelValue(m, "receiver") == "" && labelValue(m, "processor") == ""
@@ -521,7 +541,7 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 			gaps["unsupported_or_unattributed_series"] = true
 			continue
 		}
-		id := OverviewIdentity{OverviewComponent{f.segment, p.role, component}, spelling, labels}
+		id := OverviewIdentity{component, spelling, labels}
 		v := overviewNumber(m, p.valueType)
 		switch _, duplicate := series[id]; {
 		case duplicate:
@@ -531,6 +551,9 @@ func readOverviewSeries(f overviewFrame, p overviewProfile, gaps map[string]bool
 		default:
 			series[id] = overviewReading{value: *v, processResource: resource}
 		}
+	}
+	if p.role == "processor" && len(series) == 0 {
+		gaps["missing_signal_series"] = true
 	}
 	return series
 }
@@ -550,7 +573,8 @@ func readOverviewQueues(f overviewFrame, queues QueueFrame, p overviewProfile, g
 		if q.Signal != p.signal {
 			continue
 		}
-		id := OverviewIdentity{OverviewComponent{f.segment, p.role, q.ExporterID}, QueueSizeFamily, key}
+		component := OverviewComponent{segment: f.segment, role: p.role, id: q.ExporterID}
+		id := OverviewIdentity{component, QueueSizeFamily, key}
 		gap := q.Gap
 		switch gap {
 		case "ambiguous_queue_pair":
@@ -582,6 +606,15 @@ func ObserveOverview(result Result, cadence time.Duration) []OverviewGroup {
 
 // ObserveOverviewWithQueues projects the same queue pairs used by RUN001.
 func ObserveOverviewWithQueues(result Result, cadence time.Duration, queues QueueData) []OverviewGroup {
+	lastSlot := overviewLastSlot(result)
+	groups := make([]OverviewGroup, 0, len(overviewProfiles))
+	for _, p := range overviewProfiles {
+		groups = append(groups, observeOverviewGroup(p, queues, cadence, lastSlot, len(result.Diagnostics) != 0))
+	}
+	return groups
+}
+
+func overviewLastSlot(result Result) time.Time {
 	var lastSlot time.Time
 	for _, s := range result.Samples {
 		if s.Slot.After(lastSlot) {
@@ -593,11 +626,7 @@ func ObserveOverviewWithQueues(result Result, cadence time.Duration, queues Queu
 			lastSlot = d.Slot
 		}
 	}
-	groups := make([]OverviewGroup, 0, len(overviewProfiles))
-	for _, p := range overviewProfiles {
-		groups = append(groups, observeOverviewGroup(p, queues, cadence, lastSlot, len(result.Diagnostics) != 0))
-	}
-	return groups
+	return lastSlot
 }
 
 func overviewFrames(samples []Sample) []overviewFrame {
@@ -652,6 +681,10 @@ func observeOverviewGroup(p overviewProfile, queues QueueData, cadence time.Dura
 	var processSource string
 	processRestarts := 0
 	for i, frame := range queues.frames {
+		if frame.gap == "" && p.role == "processor" && len(frame.Families["target_info"].GetMetric()) > 1 {
+			// Multiple target rows do not identify a single processor source.
+			frame.gap = "ambiguous_source_identity"
+		}
 		var current map[OverviewIdentity]overviewReading
 		switch {
 		case frame.gap != "":

@@ -48,6 +48,7 @@ func (r InspectOverview) Text() []byte {
 	}
 	writeTerminalExporters(&out, groups)
 	writeTerminalThroughput(&out, groups)
+	writeTerminalProcessors(&out, r.OperationalOverview.ProcessorItemRates)
 	writeTerminalProcess(&out, groups, r.OperationalOverview.ProcessBudgets)
 	r.writeTerminalCoverage(&out)
 	return out.Bytes()
@@ -62,7 +63,7 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 	for _, check := range r.QueuePressureBySignal {
 		findings = r.appendQueueFindings(findings, check.Rule, check.Exporters)
 	}
-	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules) {
+	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules, r.ReceiverRefusalRules) {
 		for i := range rule.Series {
 			s := &rule.Series[i]
 			if s.Outcome != rules.Finding || s.Evidence == nil {
@@ -75,11 +76,11 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 			case "RUN003":
 				verb = "in failed send attempts"
 			}
-			title, target := rule.Title, s.Label
+			title := rule.Title
 			if rule.Signal != "" {
 				title += " [" + rule.Signal + "]"
-				target = s.Component + " " + target
 			}
+			target := terminalCounterTarget(rule, *s)
 			d := s.Evidence
 			next := rule.Recommendation
 			if r.groupedFailure(s) {
@@ -94,6 +95,17 @@ func (r InspectOverview) terminalFindings() []terminalFinding {
 		}
 	}
 	return findings
+}
+
+func terminalCounterTarget(rule inspectCounterRule, target rules.CounterTarget) string {
+	if rule.Signal == "" {
+		return target.Label
+	}
+	label := target.Component + " " + target.Label
+	if name := rule.componentNames[target.Component]; name != "" {
+		label += fmt.Sprintf(" (%q)", name)
+	}
+	return label
 }
 
 func (r InspectOverview) appendQueueFindings(findings []terminalFinding, rule inspectRule, exporters []inspectExporter) []terminalFinding {
@@ -370,7 +382,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 			writeRuleGaps(out, fmt.Sprintf("%s %s", rule.ID, s.Label), s.Gaps)
 		}
 	}
-	for _, rule := range r.ExporterFailureRules {
+	for _, rule := range slices.Concat(r.ExporterFailureRules, r.ReceiverRefusalRules) {
 		label := fmt.Sprintf("%s [%s]", rule.ID, rule.Signal)
 		fmt.Fprintf(out, "  %s: %s", label, rule.Outcome)
 		if len(rule.Gaps) > 0 {
@@ -378,7 +390,7 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 		}
 		fmt.Fprintln(out, ".")
 		for _, s := range rule.Series {
-			target := fmt.Sprintf("%s %s %s", label, s.Component, s.Label)
+			target := label + " " + terminalCounterTarget(rule, s)
 			if d := s.Evidence; d != nil && d.Delta == 0 {
 				fmt.Fprintf(out, "  %s: observed zero change in %s; %s.\n", target, humanCodes([]string{rule.Units}),
 					terminalWindow(inspectWindow{d.From, d.Through}))
@@ -447,7 +459,14 @@ func (r InspectOverview) writeTerminalCoverage(out io.Writer) {
 	} else {
 		fmt.Fprintln(out, "  — means unavailable, not zero. Queue sizer and enforced resource limits are unknown.")
 	}
-	fmt.Fprintln(out, "  Processor operation and pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
+	fmt.Fprintln(out, "  Pipeline identity unverified. Direct stage latency and request/batch/wire size not measured.")
+	for _, g := range r.OperationalOverview.ProcessorItemRates {
+		for _, s := range g.Series {
+			if s.componentName != "" {
+				names[s.Component] = s.componentName
+			}
+		}
+	}
 	if len(names) > 0 {
 		fmt.Fprintln(out, "  Component names (opt-in; review before sharing):")
 		for _, key := range slices.Sorted(maps.Keys(names)) {

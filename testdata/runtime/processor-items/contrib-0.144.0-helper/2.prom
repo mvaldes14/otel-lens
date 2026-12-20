@@ -1,0 +1,13 @@
+# HELP otelcol_processor_incoming_items_total Number of items passed to the processor. [Alpha]
+# TYPE otelcol_processor_incoming_items_total counter
+otelcol_processor_incoming_items_total{otel_signal="logs",otel_scope_name="go.opentelemetry.io/collector/processor/processorhelper",otel_scope_schema_url="",otel_scope_version="",processor="resource/fixture"} 6
+otelcol_processor_incoming_items_total{otel_signal="metrics",otel_scope_name="go.opentelemetry.io/collector/processor/processorhelper",otel_scope_schema_url="",otel_scope_version="",processor="resource/fixture"} 9
+otelcol_processor_incoming_items_total{otel_signal="traces",otel_scope_name="go.opentelemetry.io/collector/processor/processorhelper",otel_scope_schema_url="",otel_scope_version="",processor="resource/fixture"} 12
+# HELP otelcol_processor_outgoing_items_total Number of items emitted from the processor. [Alpha]
+# TYPE otelcol_processor_outgoing_items_total counter
+otelcol_processor_outgoing_items_total{otel_signal="logs",otel_scope_name="go.opentelemetry.io/collector/processor/processorhelper",otel_scope_schema_url="",otel_scope_version="",processor="resource/fixture"} 6
+otelcol_processor_outgoing_items_total{otel_signal="metrics",otel_scope_name="go.opentelemetry.io/collector/processor/processorhelper",otel_scope_schema_url="",otel_scope_version="",processor="resource/fixture"} 9
+otelcol_processor_outgoing_items_total{otel_signal="traces",otel_scope_name="go.opentelemetry.io/collector/processor/processorhelper",otel_scope_schema_url="",otel_scope_version="",processor="resource/fixture"} 12
+# HELP target_info Target metadata
+# TYPE target_info gauge
+target_info{service_instance_id="fixture-instance",service_name="otelcol-contrib",service_version="0.144.0"} 1

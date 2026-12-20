@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 ]]; then
-  printf 'Usage: bash %s NEW_OUTPUT_DIRECTORY [logs|metrics|traces]\n' "$0" >&2
+if [[ $# -lt 1 || $# -gt 3 ]]; then
+  printf 'Usage: bash %s NEW_OUTPUT_DIRECTORY [logs|metrics|traces] [exporter-failures|receiver-refusals]\n' "$0" >&2
   exit 2
 fi
 signal=${2:-logs}
 case "$signal" in
   logs|metrics|traces) ;;
   *) printf 'Expected logs, metrics, or traces\n' >&2; exit 2 ;;
+esac
+
+profile=${3:-exporter-failures}
+case "$profile:$signal" in
+  exporter-failures:*|receiver-refusals:metrics|receiver-refusals:traces) ;;
+  *) printf 'Expected exporter-failures or receiver-refusals (metrics or traces only)\n' >&2; exit 2 ;;
 esac
 
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -55,7 +61,7 @@ capture() {
   if ! docker run --rm --network "container:$cid" "${restricted[@]}" --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$here/capture.py,dst=/capture.py,readonly" \
     --mount "type=bind,src=$target,dst=/out" \
-    "$worker" python /capture.py "$release" "$image" "$platform" /out "$signal"; then
+    "$worker" python /capture.py "$release" "$image" "$platform" /out "$signal" "$profile"; then
     docker logs --tail 25 "$cid" >&2 || true
     return 1
   fi

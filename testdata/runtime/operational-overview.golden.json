@@ -351,5 +351,79 @@
       "state": "not_measured",
       "next": "Verify a direct duration histogram with component and signal identity; HTTP request duration is not Collector stage timing."
     }
+  ],
+  "processor_item_rates": [
+    {
+      "kind": "processor_incoming_items",
+      "scope": "component",
+      "role": "processor",
+      "signal": "logs",
+      "unit": "log_records/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "processor_outgoing_items",
+      "scope": "component",
+      "role": "processor",
+      "signal": "logs",
+      "unit": "log_records/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "processor_incoming_items",
+      "scope": "component",
+      "role": "processor",
+      "signal": "metrics",
+      "unit": "metric_points/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "processor_outgoing_items",
+      "scope": "component",
+      "role": "processor",
+      "signal": "metrics",
+      "unit": "metric_points/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "processor_incoming_items",
+      "scope": "component",
+      "role": "processor",
+      "signal": "traces",
+      "unit": "spans/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    },
+    {
+      "kind": "processor_outgoing_items",
+      "scope": "component",
+      "role": "processor",
+      "signal": "traces",
+      "unit": "spans/s",
+      "series": [],
+      "gaps": [
+        "missing_metric_family",
+        "no_compatible_series"
+      ]
+    }
   ]
 }

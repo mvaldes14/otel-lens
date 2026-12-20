@@ -19,6 +19,7 @@ type InspectOverview struct {
 	OperationalOverview    operationalOverview          `json:"operational_overview"`
 	QueuePressureBySignal  []inspectSignalQueuePressure `json:"queue_pressure_by_signal,omitempty"`
 	ExporterFailureRules   []inspectCounterRule         `json:"exporter_failure_rules"`
+	ReceiverRefusalRules   []inspectCounterRule         `json:"receiver_refusal_rules"`
 	ExporterInvestigations []exporterInvestigation      `json:"exporter_investigations,omitempty"`
 
 	queueFindingSeries map[queueFindingKey]overviewSeries // text-only links
@@ -37,6 +38,7 @@ type operationalOverview struct {
 	ResourceLimits     string                  `json:"resource_limits"`
 	ProcessBudgets     *overviewProcessBudgets `json:"process_budgets,omitempty"`
 	MeasurementGaps    []measurementGap        `json:"measurement_gaps"`
+	ProcessorItemRates []overviewGroup         `json:"processor_item_rates"`
 }
 
 type measurementGap struct {
@@ -130,6 +132,19 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		check := rules.EvaluateCounterChange(data, cadence)
 		failures[data.Signal] = append(failures[data.Signal], investigationCounter{check, data.Unit})
 		r.ExporterFailureRules = append(r.ExporterFailureRules, projectCounterRule(check, data.Signal, data.Unit))
+	}
+	for _, data := range metrics.NormalizeNonLogReceiverRefusals(runtime.queues) {
+		check := rules.EvaluateCounterChange(data, cadence)
+		rule := projectCounterRule(check, data.Signal, data.Unit)
+		if showComponentNames {
+			rule.componentNames = make(map[string]string)
+			for _, target := range rule.Series {
+				if id := target.ReceiverID(); target.Component != "" && validOverviewName(id) {
+					rule.componentNames[target.Component] = id
+				}
+			}
+		}
+		r.ReceiverRefusalRules = append(r.ReceiverRefusalRules, rule)
 	}
 	groups := metrics.ObserveOverviewWithQueues(result, cadence, runtime.queues)
 	labels := overviewComponentLabels(groups)
@@ -243,6 +258,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		}
 		o.Groups = append(o.Groups, g)
 	}
+	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), showComponentNames)
 	r.OperationalOverview = o
 	return r
 }
@@ -339,9 +355,11 @@ func (r InspectOverview) MeetsThreshold(threshold string) bool {
 	}
 	return slices.ContainsFunc(r.QueuePressureBySignal, func(check inspectSignalQueuePressure) bool {
 		return check.Rule.Outcome == rules.Finding
-	}) || slices.ContainsFunc(r.ExporterFailureRules, func(rule inspectCounterRule) bool {
-		return rule.Outcome == rules.Finding
-	})
+	}) || slices.ContainsFunc(r.ExporterFailureRules, counterFinding) || slices.ContainsFunc(r.ReceiverRefusalRules, counterFinding)
+}
+
+func counterFinding(rule inspectCounterRule) bool {
+	return rule.Outcome == rules.Finding
 }
 
 func (r InspectOverview) JSON() ([]byte, error) {
