@@ -36,6 +36,7 @@ type operationalOverview struct {
 	ProcessBudgets     *overviewProcessBudgets `json:"process_budgets,omitempty"`
 	MeasurementGaps    []measurementGap        `json:"measurement_gaps"`
 	ProcessorItemRates []overviewGroup         `json:"processor_item_rates"`
+	BatchObservations  []overviewGroup         `json:"batch_observations,omitempty"`
 }
 
 type measurementGap struct {
@@ -60,6 +61,7 @@ type overviewSeries struct {
 	Metrics    []string          `json:"metrics"`
 	State      string            `json:"state"`
 	Rate       *overviewInterval `json:"rate,omitempty"`
+	Delta      *overviewInterval `json:"delta,omitempty"`
 	Instant    *overviewInstant  `json:"instant,omitempty"`
 	Queue      *overviewQueue    `json:"queue,omitempty"`
 	CPUAverage *overviewInterval `json:"average,omitempty"`
@@ -250,6 +252,7 @@ func NewInspectOverviewWithBudgets(result metrics.Result, cadence time.Duration,
 		o.Groups = append(o.Groups, g)
 	}
 	o.ProcessorItemRates = projectProcessorRates(metrics.ObserveProcessorRates(result, cadence, runtime.queues), r.componentNames)
+	o.BatchObservations = projectBatchObservations(metrics.ObserveBatch(result, cadence, runtime.queues), r.componentNames)
 	r.OperationalOverview = o
 	r.QueueContext = projectQueueContext(runtime.queues.CollectorWindows(cadence), groups, labels, pressure,
 		slices.Concat(r.CounterRules, r.ReceiverRefusalRules), r.componentNames)
@@ -269,7 +272,7 @@ func overviewComponentLabels(groups []metrics.OverviewGroup) map[metrics.Overvie
 	byRole := make(map[string][]metrics.OverviewComponent)
 	additional := make(map[metrics.OverviewComponent]bool)
 	for _, group := range groups {
-		if group.Signal == "" {
+		if group.Signal == "" && group.Role != "processor" {
 			continue
 		}
 		newGroup := group.Kind == metrics.ExporterMetricsInFlight || group.Kind == metrics.ExporterTracesInFlight

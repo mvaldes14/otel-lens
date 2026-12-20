@@ -165,6 +165,29 @@ The [two process excerpts](process-identity/) come from an isolated Linux amd64 
 
 DO-977's live inventory reported five of these keys and withheld two; the fixture demonstrates the public-source profile without identifying the withheld live keys or asserting matching live values/configuration. Other shapes remain unknown. The original snapshot verifier does not exercise these excerpts; the Go metrics and report regressions do.
 
+### Batch trigger observations and cardinality (DO-986)
+
+The [batch observation excerpts](batch-observations/) come from both pinned Linux amd64 images above, with a local OTLP/HTTP receiver, detailed telemetry and a debug consumer. The worker uses a separately pinned Python image and shares the Collector's network-disabled namespace. No ports are published and no live endpoints are contacted. The filter retains `target_info` and batch trigger, fallback and cardinality names; the instance ID is replaced with `fixture-instance`. Manifests record digests, UTC/elapsed capture times and synthetic item counts sent in HTTP 200 requests; request counts are not the trigger counter denominator.
+
+| Metric (`otelcol_processor_batch_` prefix) | Prometheus type and HELP (before `[Development]`) | Upstream units, 0.144.0 / 0.166.0 |
+|---|---|---|
+| `timeout_trigger_send[_total]` | Counter: Number of times the batch was sent due to a timeout trigger | `{times}` / `{time}`; recorded sends, not time units |
+| `batch_size_trigger_send[_total]` | Counter: Number of times the batch was sent due to a size trigger | `{times}` / `{time}`; recorded sends, not items |
+| `metadata_cardinality` | Gauge: Number of distinct metadata value combinations being processed | `{combinations}` / `{combination}` |
+
+The trigger counters have `_total` in the 0.144.0 capture and no suffix in 0.166.0. Neither capture declares a separate Prometheus unit. Rows carry `processor` and, in 0.144.0, `otel_scope_*`; no metadata values, signal or pipeline identity are emitted. In both releases `batch/fixture` shows size `absent → 1 → 1 → 2`, timeout `absent → absent → 1 → 2`, and cardinality `0 → 1 → 2 → 2`. The timer-disabled `batch/immediate` sends one item below the configured size threshold and shows size `absent → 1 → 1 → 1`, no timeout series, and cardinality `1` throughout. The pinned no-batch logs controls have neither counters nor gauge. Missing samples are not values of zero.
+
+Upstream definitions and recording: [`v0.144.0`](https://github.com/open-telemetry/opentelemetry-collector/tree/v0.144.0/processor/batchprocessor) and [`v0.166.0`](https://github.com/open-telemetry/opentelemetry-collector/tree/v0.166.0/processor/batchprocessor), `metadata.yaml`, `metrics.go`, and `batch_processor.go`. The two trigger codes increment once per split batch only after the downstream `Consume*` call returns nil, not for failed attempts or as proof of delivery. The timer path and the nonempty residual flush on shutdown both use `triggerTimeout`; shutdown is source-verified, not captured after shutdown. The size path includes no-timer sends and does not prove threshold attainment. No separate fallback trigger family is defined or observed. The pinned source records a batch-size histogram at the same code boundary, but this projection does not use histogram counts or assume timeout plus size covers all comparable flushes on an inspected endpoint. No complete denominator is validated, so no percentage is emitted. The gauge callback reports the number of tracked metadata shards, or one with no metadata keys. A shard count does not measure currently buffered items, bytes, or memory pressure.
+
+```sh
+python3 -B testdata/runtime/batch-observations/verify.py
+output=$(mktemp -d)
+bash testdata/runtime/batch-observations/capture.sh "$output/snapshots"
+python3 -B testdata/runtime/batch-observations/verify.py "$output/snapshots"
+```
+
+Runtime admission depends on family spelling, declared type, compatible HELP, units and complete identity, not the image release. The Go regressions independently check gaps, resets, aliases, ambiguous source/series and redacted projections. This verifies only the isolated telemetry behavior, not production workload patterns or delivery.
+
 ### Explicit process budgets (DO-993)
 
 Report tests reuse the DO-978 excerpts with controlled CPU/RSS values and capture times, including an unequal scrape interval and an RSS peak before the last sample. The [budget JSON](inspect-process-budgets.golden.json) and [terminal](inspect-process-budgets.golden.text) goldens show separate elapsed-time-weighted CPU average, sampled CPU interval peak, RSS net change and sampled RSS peak, with arithmetic only against the applicable user-supplied process budget. Other tests exercise competing identities, incomplete and stale observations, reset/skip recovery, exact byte bounds, observed zero, redaction, and CLI validation. No process budget is supplied or inferred by any capture. The Python verifier still checks the original pinned fixture evidence, not budget projections.

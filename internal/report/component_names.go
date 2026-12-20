@@ -37,6 +37,8 @@ func (s *overviewSeries) addComponentName(series metrics.OverviewSeries, names *
 	switch {
 	case s.Rate != nil:
 		w = s.Rate.inspectWindow
+	case s.Delta != nil:
+		w = s.Delta.inspectWindow
 	case s.Queue != nil && s.Queue.NetRate != nil:
 		w = s.Queue.NetRate.inspectWindow
 	case s.Queue != nil:
