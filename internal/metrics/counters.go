@@ -65,6 +65,14 @@ type CounterFrame struct {
 	SourceBreak      string
 	CaptureGap       string
 	Spelling         string
+
+	uniqueExporters map[string]bool
+}
+
+// UniqueExporterSeries reports whether this observed series is the only one
+// for its exporter in the frame. Unattributed rows can conceal a competitor.
+func (f CounterFrame) UniqueExporterSeries(id string) bool {
+	return f.uniqueExporters[f.ExporterIDs[id]]
 }
 
 // NormalizeCounters maps only known log-record counter semantics, independently
@@ -120,7 +128,7 @@ func normalizeCounterFrames(samples []overviewFrame, gap string, profiles []coun
 					frame.Gaps = []string{"incompatible_counter_type_or_unit"}
 				} else {
 					frame.Spelling = spelling
-					frame.Series, frame.ExporterIDs, frame.Labels, frame.Gaps = readCounterSeries(f.Metric, p)
+					readCounterSeries(f.Metric, p, &frame)
 				}
 			}
 			data.Frames = append(data.Frames, frame)
@@ -135,20 +143,30 @@ func matchesCounterHelp(help string, p counterProfile) bool {
 	return help == p.help+stability || (p.kind == SendFailures && help == p.help+detailedSendFailureHelp+stability)
 }
 
-func readCounterSeries(rows []*dto.Metric, p counterProfile) (map[string]float64, map[string]string, map[string]map[string]string, []string) {
-	out := make(map[string]float64)
-	exporterIDs := make(map[string]string)
-	labelsByID := make(map[string]map[string]string)
+func readCounterSeries(rows []*dto.Metric, p counterProfile, f *CounterFrame) {
+	f.Series = make(map[string]float64)
+	f.ExporterIDs = make(map[string]string)
+	f.Labels = make(map[string]map[string]string)
+	f.uniqueExporters = make(map[string]bool)
 	seen := make(map[string]bool)
-	var invalidLabels, invalidSample, duplicates bool
+	var invalidLabels, invalidSample, duplicates, unattributed bool
 	for _, m := range rows {
 		id, ok := labelIdentity(m.GetLabel())
+		exporter := labelValue(m, "exporter")
+		if p.kind != ReceiverRefusals {
+			if !ok || !validOverviewComponent(exporter) {
+				unattributed = true
+			} else {
+				_, competing := f.uniqueExporters[exporter]
+				f.uniqueExporters[exporter] = !competing
+			}
+		}
 		if !ok || !matchesCounterLabels(m, p) {
 			invalidLabels = true
 			continue
 		}
 		if seen[id] {
-			delete(out, id)
+			delete(f.Series, id)
 			duplicates = true
 			continue
 		}
@@ -158,21 +176,22 @@ func readCounterSeries(rows []*dto.Metric, p counterProfile) (map[string]float64
 			invalidSample = true
 			continue
 		}
-		out[id] = c.GetValue()
-		exporterIDs[id] = labelValue(m, "exporter")
-		labelsByID[id] = labelMap(m)
+		f.Series[id] = c.GetValue()
+		f.ExporterIDs[id] = exporter
+		f.Labels[id] = labelMap(m)
 	}
-	var gaps []string
+	if unattributed {
+		f.uniqueExporters = nil
+	}
 	if invalidLabels {
-		gaps = append(gaps, "incompatible_counter_labels")
+		f.Gaps = append(f.Gaps, "incompatible_counter_labels")
 	}
 	if invalidSample {
-		gaps = append(gaps, "incompatible_counter_sample")
+		f.Gaps = append(f.Gaps, "incompatible_counter_sample")
 	}
 	if duplicates {
-		gaps = append(gaps, "ambiguous_counter_series")
+		f.Gaps = append(f.Gaps, "ambiguous_counter_series")
 	}
-	return out, exporterIDs, labelsByID, gaps
 }
 
 func isExactCount(v float64) bool {

@@ -17,6 +17,9 @@ type CounterReport struct {
 	Outcome        Outcome
 	Gaps           []string
 	Targets        []CounterTarget
+
+	kind   metrics.CounterKind
+	signal string
 }
 
 type CounterTarget struct {
@@ -27,9 +30,10 @@ type CounterTarget struct {
 	Evidence       *CounterDelta `json:"evidence,omitempty"`
 	Gaps           []string      `json:"gaps"`
 
-	exporterID string
-	labels     map[string]string
-	intervals  []CounterDelta
+	exporterID             string
+	labels                 map[string]string
+	intervals              []CounterDelta
+	investigationIntervals []CounterDelta
 }
 
 // ReceiverID returns the private label used for receiver ordinals and text opt-in.
@@ -68,6 +72,31 @@ func (r CounterReport) ExporterInterval(queue metrics.OverviewSeries, from, thro
 	return nil
 }
 
+type ExporterDelta struct {
+	Target *CounterTarget
+	CounterDelta
+}
+
+// ExporterInvestigationDeltas returns independently valid deltas for the same
+// emitter and signal, with no competing counter at either endpoint. Callers
+// still need to match both timestamps to an eligible queue pair.
+func (r CounterReport) ExporterInvestigationDeltas(queue metrics.OverviewSeries, signal string) []ExporterDelta {
+	if r.Scope != "exporter" || r.signal != signal {
+		return nil
+	}
+	var deltas []ExporterDelta
+	for i := range r.Targets {
+		target := &r.Targets[i]
+		if !queue.MatchesExporterFailure(target.labels, signal, r.kind) {
+			continue
+		}
+		for _, interval := range target.investigationIntervals {
+			deltas = append(deltas, ExporterDelta{Target: target, CounterDelta: interval})
+		}
+	}
+	return deltas
+}
+
 func ambiguousCounterEvidence(gaps []string) bool {
 	for _, gap := range gaps {
 		switch gap {
@@ -85,12 +114,16 @@ type counterTrack struct {
 	slot, at    time.Time
 	value       float64
 	spelling    string
+	unique      bool
 }
 
 // EvaluateCounterChange reports independently observed deltas. It never
 // bridges missing slots or resets, sums unrelated series, or infers delivery.
 func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) CounterReport {
-	r := CounterReport{Family: data.Family, Outcome: Unknown, Gaps: []string{}, Targets: []CounterTarget{}}
+	r := CounterReport{Family: data.Family, Outcome: Unknown, Gaps: []string{}, Targets: []CounterTarget{}, kind: data.Kind, signal: data.Signal}
+	if r.signal == "" && data.Kind != metrics.ReceiverRefusals {
+		r.signal = "logs"
+	}
 	switch data.Kind {
 	case metrics.EnqueueFailures:
 		r.ID, r.Title, r.Scope = "RUN002", "Exporter enqueue failures", "exporter"
@@ -120,7 +153,7 @@ func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) Cou
 				}, gaps: make(map[string]bool), index: -1}
 				tracks[id] = t
 			}
-			t.observe(i, interval, frame, value)
+			t.observe(i, interval, frame, value, frame.UniqueExporterSeries(id))
 		}
 	}
 	r.Gaps = sortedGapCodes(frameGaps)
@@ -171,7 +204,7 @@ func EvaluateCounterChange(data metrics.CounterData, interval time.Duration) Cou
 	return r
 }
 
-func (t *counterTrack) observe(index int, interval time.Duration, f metrics.CounterFrame, value float64) {
+func (t *counterTrack) observe(index int, interval time.Duration, f metrics.CounterFrame, value float64, unique bool) {
 	t.seen++
 	if f.CaptureGap != "" || f.Slot.IsZero() || f.CapturedAt.Before(f.Slot) {
 		t.gaps["incompatible_counter_sample"] = true
@@ -195,6 +228,9 @@ func (t *counterTrack) observe(index int, interval time.Duration, f metrics.Coun
 			delta := value - t.value
 			interval := CounterDelta{From: t.at.UTC(), Through: f.CapturedAt.UTC(), Delta: delta}
 			t.intervals = append(t.intervals, interval)
+			if t.unique && unique {
+				t.investigationIntervals = append(t.investigationIntervals, interval)
+			}
 			if t.Evidence == nil || delta > t.Evidence.Delta {
 				t.Evidence = &interval
 			}
@@ -205,5 +241,5 @@ func (t *counterTrack) observe(index int, interval time.Duration, f metrics.Coun
 			}
 		}
 	}
-	t.index, t.slot, t.at, t.value, t.spelling = index, f.Slot, f.CapturedAt, value, f.Spelling
+	t.index, t.slot, t.at, t.value, t.spelling, t.unique = index, f.Slot, f.CapturedAt, value, f.Spelling, unique
 }

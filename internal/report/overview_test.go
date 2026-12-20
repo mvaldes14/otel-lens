@@ -71,28 +71,37 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 	fields := decode(data)
 	overview, hasOverview := fields["operational_overview"]
 	_, hasExporterFailures := fields["exporter_failure_rules"]
+	investigations, hasInvestigations := fields["exporter_investigations"]
 	_, hasReceiverRefusals := fields["receiver_refusal_rules"]
 	delete(fields, "operational_overview")
 	delete(fields, "exporter_failure_rules")
+	delete(fields, "exporter_investigations")
 	delete(fields, "receiver_refusal_rules")
-	if !hasOverview || !hasExporterFailures || !hasReceiverRefusals || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+	if !hasOverview || !hasExporterFailures || !hasReceiverRefusals || !hasInvestigations || !maps.EqualFunc(fields, decode(legacyJSON), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
 		t.Fatal("expected only additive standalone inspect JSON fields")
 	}
-	var pretty bytes.Buffer
-	if err := json.Indent(&pretty, overview, "", "  "); err != nil {
-		t.Fatal(err)
+	prettyJSON := func(raw json.RawMessage) []byte {
+		t.Helper()
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, raw, "", "  "); err != nil {
+			t.Fatal(err)
+		}
+		return append(pretty.Bytes(), '\n')
 	}
-	pretty.WriteByte('\n')
 	for _, out := range []struct {
-		suffix string
-		body   []byte
-	}{{"text", text}, {"json", pretty.Bytes()}} {
+		name string
+		body []byte
+	}{
+		{"operational-overview.golden.text", text},
+		{"operational-overview.golden.json", prettyJSON(overview)},
+		{"exporter-investigations.golden.json", prettyJSON(investigations)},
+	} {
 		for _, private := range []string{"otlphttp/fixture", "fixture-instance", "127.0.0.1", "/v1/logs", "InvalidArgument"} {
 			if bytes.Contains(out.body, []byte(private)) {
 				t.Fatalf("redacted overview leaks %q", private)
 			}
 		}
-		path := filepath.Join("..", "..", "testdata", "runtime", "operational-overview.golden."+out.suffix)
+		path := filepath.Join("..", "..", "testdata", "runtime", out.name)
 		if *updateOverview {
 			if err := os.WriteFile(path, out.body, 0644); err != nil {
 				t.Fatal(err)
@@ -103,7 +112,7 @@ func TestInspectOverviewGoldenAndAdditiveContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(out.body, want) {
-			t.Errorf("%s differs from golden:\n%s", out.suffix, out.body)
+			t.Errorf("report differs from %s:\n%s", out.name, out.body)
 		}
 	}
 }

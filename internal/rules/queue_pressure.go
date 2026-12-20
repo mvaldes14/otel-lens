@@ -43,6 +43,40 @@ func (t QueuePressureTarget) MatchesFindingSeries(s metrics.OverviewSeries) bool
 	return t.Outcome == Finding && t.Window != nil && s.MatchesQueueSample(t.labels, t.Window.Through)
 }
 
+// PressureWindowsForSeries restricts established RUN001 windows to the given
+// eligible queue pairs. A subset must still meet the original duration and
+// observation requirements; gaps split the window rather than shortening time.
+func (t QueuePressureTarget) PressureWindowsForSeries(s metrics.OverviewSeries, pairs []metrics.OverviewWindow) []QueueWindow {
+	var windows []QueueWindow
+	for _, w := range t.pressureWindows {
+		if !s.MatchesQueueSample(t.labels, w.Through) {
+			continue
+		}
+		var run QueueWindow
+		keepRun := func() {
+			if qualifies(run) {
+				windows = append(windows, run)
+			}
+		}
+		add := func(p metrics.OverviewPoint) {
+			growQueueWindow(&run, p.At, metrics.QueuePoint{Size: p.Value, Capacity: p.Capacity})
+		}
+		for _, pair := range pairs {
+			if pair.From.At.Before(w.From) || pair.Through.At.After(w.Through) {
+				continue
+			}
+			if !run.Through.Equal(pair.From.At) {
+				keepRun()
+				run = QueueWindow{}
+				add(pair.From)
+			}
+			add(pair.Through)
+		}
+		keepRun()
+	}
+	return windows
+}
+
 type QueueObservation struct {
 	At       time.Time `json:"at"`
 	Size     float64   `json:"size"`

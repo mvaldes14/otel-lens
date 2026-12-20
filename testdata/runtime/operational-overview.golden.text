@@ -1,16 +1,21 @@
 OTEL LENS / INSPECT    5s observed · 2 usable samples
 4 findings require attention
 
+EXPORTER INVESTIGATIONS
+  exporter#1 series#1 [logs] (exporter scope); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
+    RUN001 sustained queue pressure: 4 / 4 queue units at 2 observations.
+    RUN002: 92 log records failed to enqueue.
+    RUN003: 7 log records in failed send attempts.
+    Next: Check exporter throughput and downstream responsiveness; review exporter logs for enqueue errors and failed send attempts.
+  Matched observations do not establish cause or final delivery.
+
 FINDINGS
   RUN001  exporter#1 series#1 [logs]: sustained queue pressure
     100% occupied at 2 observations over 5s (threshold ≥80% for ≥5s); 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check downstream exporter responsiveness and throughput before changing queue settings.
   RUN002  Exporter enqueue failures (exporter scope; rule-local series#1)
     92 log records failed to enqueue; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check exporter queue pressure, downstream responsiveness, and enqueue errors.
   RUN003  Exporter send failures (exporter scope; rule-local series#1)
     7 log records in failed send attempts; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
-    Next: Check exporter error logs and downstream connectivity or rejections; failed attempts do not establish final delivery.
   RUN004  Receiver refusals (receiver scope; rule-local series#1)
     92 log records refused; 2026-01-01T00:00:00.001Z to 2026-01-01T00:00:05.001Z.
     Next: Check receiver errors and downstream pipeline backpressure before changing receiver limits.
