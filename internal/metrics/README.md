@@ -4,13 +4,15 @@
 
 | Setting | Default | Inclusive bounds |
 |---|---:|---:|
-| Collection window | 30 s | 1 s–2 min |
+| `inspect` collection window | 30 s | 1 s–10 min |
+| `diagnose` collection window | 30 s | 1 s–2 min |
 | Scrape interval | 5 s | 1 s–30 s |
 | Per-scrape timeout | 10 s | 1 s–30 s |
+| Sample-slot budget | 6 at defaults | At most 120 per invocation |
 | Response body | — | 1 MiB per attempt |
 | Response headers | — | 64 KiB per attempt |
 
-Attempt immediately, then at fixed slots measured from collection start. Allow only one in-flight request. Skip and report slots elapsed during an attempt; no backfill or catch-up burst. The final slot starts before the end of the window. Last attempt's deadline is the earlier of the per-attempt timeout and the collection deadline; collection can return early after its last slot. Caller cancellation stops further attempts and returns its context error alongside any earlier samples. Successfully captured data survives failed scrapes; no usable samples returns `ErrNoSamples`. At most 120 slots are possible; raw response bytes are not retained after decoding.
+Attempt immediately, then at fixed slots measured from collection start. Allow only one in-flight request. Skip and report slots elapsed during an attempt; no backfill or catch-up burst. The final slot starts before the end of the window. Last attempt's deadline is the earlier of the per-attempt timeout and the collection deadline; collection can return early after its last slot. Caller cancellation stops further attempts and returns its context error alongside any earlier samples. Successfully captured data survives failed scrapes; no usable samples returns `ErrNoSamples`. The slot count is `ceil(duration / interval)` and may not exceed 120. Thus `inspect --duration 10m` uses the default 5 s cadence (120 slots); a 1 s cadence is accepted through 2 min, but a longer 1 s window is rejected before scraping rather than silently sampled or truncated. This keeps retained sample memory bounded. Raw response bytes are not retained after decoding; parsed samples remain for the window. `diagnose` keeps its 2 min cap.
 
 One direct GET per attempt to the supplied HTTP(S) URL. System TLS verification stays enabled; no proxy, redirect following, or discovery. Request and require Prometheus text `0.0.4` with an identity body; reject OpenMetrics, protobuf, unversioned text, and compressed responses. Detect oversized bodies both from declared length and while reading (including chunked responses). Endpoint, raw status text, body, parser errors, and label values do not enter diagnostics. Parsed labels are source evidence, not safe diagnostic strings.
 

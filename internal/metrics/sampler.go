@@ -14,7 +14,21 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
-const MaxResponseBytes = 1 << 20
+const (
+	MaxResponseBytes = 1 << 20
+	// MaxSampleSlots bounds retained samples in one observation window.
+	MaxSampleSlots = 120
+)
+
+type collectionBounds struct {
+	maxDuration time.Duration
+	maxSlots    int
+}
+
+var (
+	defaultCollectionBounds = collectionBounds{maxDuration: 2 * time.Minute, maxSlots: MaxSampleSlots}
+	inspectCollectionBounds = collectionBounds{maxDuration: 10 * time.Minute, maxSlots: MaxSampleSlots}
+)
 
 // Options must be within the supported collection bounds. Use DefaultOptions
 // for the default window, cadence, and per-attempt timeout.
@@ -29,9 +43,10 @@ func DefaultOptions() Options {
 }
 
 var (
-	ErrOptions   = errors.New("invalid metrics collection bounds")
-	ErrEndpoint  = errors.New("metrics endpoint must be an HTTP(S) URL without userinfo or fragment")
-	ErrNoSamples = errors.New("no usable metrics samples")
+	ErrOptions      = errors.New("invalid metrics collection bounds")
+	ErrSampleBudget = errors.New("collection window exceeds 120 sample slots")
+	ErrEndpoint     = errors.New("metrics endpoint must be an HTTP(S) URL without userinfo or fragment")
+	ErrNoSamples    = errors.New("no usable metrics samples")
 )
 
 type Status string
@@ -67,25 +82,36 @@ type Result struct {
 	Diagnostics []Diagnostic
 }
 
-// Collect samples one endpoint. Partial success retains observations and
-// diagnostics; caller cancellation returns its sentinel error with any data.
+// Collect samples one endpoint using the diagnose bounds. Partial success
+// retains observations and diagnostics; caller cancellation returns its error.
 func Collect(ctx context.Context, endpoint string, opts Options) (Result, error) {
-	return collect(ctx, endpoint, opts, parse)
+	return collectWithBounds(ctx, endpoint, opts, parse, defaultCollectionBounds)
 }
 
-// CollectInspect uses the same scrape bounds and scheduler, preserving classic
-// histogram constituents needed by standalone inspect before they can be folded.
+// CollectInspect preserves classic histogram constituents and permits the
+// standalone inspect-only longer window, still bounded to MaxSampleSlots.
 func CollectInspect(ctx context.Context, endpoint string, opts Options) (Result, error) {
-	return collect(ctx, endpoint, opts, ParseInspect)
+	return collectWithBounds(ctx, endpoint, opts, ParseInspect, inspectCollectionBounds)
 }
 
 type scrapeParser func([]byte) (map[string]*dto.MetricFamily, Status)
 
 func collect(ctx context.Context, endpoint string, opts Options, parser scrapeParser) (Result, error) {
-	if opts.Duration < time.Second || opts.Duration > 2*time.Minute ||
+	return collectWithBounds(ctx, endpoint, opts, parser, defaultCollectionBounds)
+}
+
+func collectWithBounds(ctx context.Context, endpoint string, opts Options, parser scrapeParser, bounds collectionBounds) (Result, error) {
+	if opts.Duration < time.Second || opts.Duration > bounds.maxDuration ||
 		opts.Interval < time.Second || opts.Interval > 30*time.Second ||
 		opts.Timeout < time.Second || opts.Timeout > 30*time.Second {
 		return Result{}, ErrOptions
+	}
+	slots := opts.Duration / opts.Interval
+	if opts.Duration%opts.Interval != 0 {
+		slots++
+	}
+	if slots > time.Duration(bounds.maxSlots) {
+		return Result{}, ErrSampleBudget
 	}
 	u, err := url.Parse(endpoint)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||

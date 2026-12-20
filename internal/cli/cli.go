@@ -69,7 +69,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if command != "audit" {
 		endpoint = flags.String("endpoint", "", "Collector Prometheus metrics URL")
 		defaults := metrics.DefaultOptions()
-		duration = flags.Duration("duration", defaults.Duration, "metrics collection window (1s–2m)")
+		windowHelp := "metrics collection window (1s–2m)"
+		if command == "inspect" {
+			windowHelp = "metrics collection window (1s–10m, at most 120 samples)"
+		}
+		duration = flags.Duration("duration", defaults.Duration, windowHelp)
 		interval = flags.Duration("interval", defaults.Interval, "desired scrape cadence (1s–30s)")
 		timeout = flags.Duration("timeout", defaults.Timeout, "timeout per scrape (1s–30s)")
 		collectorVersion = flags.String("collector-version", "", "claimed Collector release (not verified)")
@@ -127,7 +131,7 @@ func inspect(endpoint, claim string, opts metrics.Options, format, threshold str
 	result, err := metrics.CollectInspect(context.Background(), endpoint, opts)
 	if err != nil {
 		switch err {
-		case metrics.ErrOptions, metrics.ErrEndpoint, metrics.ErrNoSamples:
+		case metrics.ErrOptions, metrics.ErrSampleBudget, metrics.ErrEndpoint, metrics.ErrNoSamples:
 			return fail(stderr, err.Error())
 		default:
 			return fail(stderr, "cannot collect metrics")
