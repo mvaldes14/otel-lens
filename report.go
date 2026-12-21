@@ -31,6 +31,7 @@ func report(r result) string {
 			fmt.Fprintf(&b, "  %-8s %s%s %s %s\n", i.severity, i.component, sig, i.text, i.value)
 		}
 	}
+	writeFailureMeasurements(&b, r.components)
 	b.WriteString("\nRESOURCES\n")
 	if r.hasCPU {
 		fmt.Fprintf(&b, "  CPU       %.0fm avg     %.0fm peak\n", r.cpuAvg*1000, r.cpuPeak*1000)
@@ -68,9 +69,6 @@ func report(r result) string {
 			}
 		}
 		fmt.Fprintf(&b, "\n%-*s %9s %9s %8s", width+2, strings.ToUpper(role)+"S", "Logs/s", "Points/s", "Spans/s")
-		if role == "exporter" {
-			fmt.Fprintf(&b, " %12s", "Queue")
-		}
 		b.WriteByte('\n')
 		if len(rows) == 0 {
 			b.WriteString("  (no supported measurements)\n")
@@ -78,16 +76,10 @@ func report(r result) string {
 		}
 		for i, m := range rows {
 			fmt.Fprintf(&b, "  %-*s %9s %9s %8s", width, names[i], rateCell(m, "logs"), rateCell(m, "metrics"), rateCell(m, "traces"))
-			if role == "exporter" {
-				if m.hasQueue {
-					fmt.Fprintf(&b, " %12s", queueCell(m))
-				} else {
-					fmt.Fprintf(&b, " %12s", "-")
-				}
-			}
 			b.WriteByte('\n')
 		}
 	}
+	writeQueueMeasurements(&b, r.components)
 	if len(r.issues) > 0 {
 		unit := "issues"
 		if len(r.issues) == 1 {
@@ -136,20 +128,98 @@ func uniqueNames(rows []measurement) []string {
 	}
 	return out
 }
-func queueCell(m measurement) string {
-	if !m.hasQueueGrowth || math.Abs(m.queueGrowth) < 0.05 {
-		return fmt.Sprintf("%.0f%%", m.queue)
+func writeFailureMeasurements(out *strings.Builder, components []measurement) {
+	var lines []string
+	for _, role := range []string{"receiver", "exporter"} {
+		rows := rowsForRole(components, role)
+		names := uniqueNames(rows)
+		for i, row := range rows {
+			name := names[i]
+			for _, signal := range []string{"logs", "metrics", "traces"} {
+				seen := row.throughputSignals[signal]
+				if role == "receiver" {
+					seen = seen || row.failureSeen[counterViewKey(signal, "refused")]
+					if seen {
+						lines = append(lines, fmt.Sprintf("  %s %s refused %s", name, signal, counterCell(row, signal, "refused")))
+					}
+					continue
+				}
+				seen = seen || row.failureSeen[counterViewKey(signal, "send")] || row.failureSeen[counterViewKey(signal, "enqueue")]
+				if seen {
+					lines = append(lines, fmt.Sprintf("  %s %s send %s · enqueue %s", name, signal, counterCell(row, signal, "send"), counterCell(row, signal, "enqueue")))
+				}
+			}
+		}
 	}
-	if math.Abs(m.queueGrowth) < 10 {
-		return fmt.Sprintf("%.0f%% (%+.1f/s)", m.queue, m.queueGrowth)
+	if len(lines) == 0 {
+		return
 	}
-	return fmt.Sprintf("%.0f%% (%+.0f/s)", m.queue, m.queueGrowth)
+	fmt.Fprintln(out, "\nFAILURES (rate/s · window total)")
+	for _, line := range lines {
+		fmt.Fprintln(out, line)
+	}
 }
+
+func counterCell(m measurement, signal, kind string) string {
+	failure, ok := m.failures[counterViewKey(signal, kind)]
+	if !ok {
+		return "—"
+	}
+	return fmt.Sprintf("%s/s · %.0f", rateText(failure.rate), failure.total)
+}
+
+func writeQueueMeasurements(out *strings.Builder, components []measurement) {
+	var lines []string
+	rows := rowsForRole(components, "exporter")
+	names := uniqueNames(rows)
+	for i, row := range rows {
+		if row.signal != "" {
+			if row.throughputSignals[row.signal] || row.queueSignals[row.signal] {
+				lines = append(lines, queueLine(row, names[i], row.signal))
+			}
+			continue
+		}
+		for _, signal := range []string{"logs", "metrics", "traces"} {
+			if row.throughputSignals[signal] || row.queueSignals[signal] {
+				lines = append(lines, queueLine(row, names[i], signal))
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "\nQUEUES (current size/capacity · utilization · peak · growth/s)")
+	for _, line := range lines {
+		fmt.Fprintln(out, line)
+	}
+}
+
+func queueLine(m measurement, name, signal string) string {
+	current, utilization, peak, growth := "—", "—", "—", "—"
+	if m.hasQueue {
+		current = fmt.Sprintf("%.0f/%.0f", m.queueSize, m.queueCapacity)
+		utilization = fmt.Sprintf("%.0f%%", m.queue)
+	}
+	if m.hasQueuePeak {
+		peak = fmt.Sprintf("%.0f%%", m.queuePeak)
+	}
+	if m.hasQueueGrowth {
+		growth = fmt.Sprintf("%+.1f", m.queueGrowth)
+		if math.Abs(m.queueGrowth) >= 10 {
+			growth = fmt.Sprintf("%+.0f", m.queueGrowth)
+		}
+	}
+	return fmt.Sprintf("  %s %s %s · %s · %s · %s", name, signal, current, utilization, peak, growth)
+}
+
 func rateCell(m measurement, signal string) string {
 	if !m.available[signal] {
 		return "-"
 	}
-	v := m.rates[signal]
+	return rateText(m.rates[signal])
+}
+
+func rateText(v float64) string {
 	if v > 0 && v < 0.1 {
 		return "<0.1"
 	}

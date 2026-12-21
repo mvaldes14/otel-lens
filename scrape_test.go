@@ -27,6 +27,26 @@ unrelated 2
 		}
 	}
 }
+func TestScrapeRejectsExplicitSignalConflict(t *testing.T) {
+	body := `# TYPE otelcol_receiver_refused_log_records counter
+otelcol_receiver_refused_log_records{receiver="otlp",data_type="traces"} 1
+`
+	_, err := serveMetricsErr(t, body)
+	if err == nil || !strings.Contains(err.Error(), "no supported Collector metrics") {
+		t.Fatalf("conflicting family and data_type signal accepted: %v", err)
+	}
+}
+
+func TestScrapeRejectsConflictingSignalLabels(t *testing.T) {
+	body := `# TYPE otelcol_processor_incoming_items counter
+otelcol_processor_incoming_items{processor="batch",otel_signal="logs",data_type="traces"} 3
+`
+	_, err := serveMetricsErr(t, body)
+	if err == nil || !strings.Contains(err.Error(), "no supported Collector metrics") {
+		t.Fatalf("conflicting explicit signal labels accepted: %v", err)
+	}
+}
+
 func TestScrapeRejectsHTTPAndUnrelatedEndpoints(t *testing.T) {
 	bad := httptest.NewServer(http.NotFoundHandler())
 	defer bad.Close()
