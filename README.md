@@ -10,20 +10,32 @@ otel-lens --endpoint http://localhost:8888/metrics \
 
 Defaults: 30s / 5s / 10s. Prometheus text exposition is parsed with `prometheus/common`. Rates use actual adjacent valid samples, per complete series identity. Queue pressure thresholds are initial defaults: **WARN >80%** and **CRITICAL >95%**, each requiring two consecutive valid observations. Peak occupancy includes isolated elevated samples and stays separate from sustained severity; later recovery does not erase findings. Missing measurements stay `-`; measured zero stays `0.0`; positive rates below 0.1/s render `<0.1`. Throughput and resource measurements do not count as diagnostic evidence. With valid scrape intervals but no evaluable failure counters or paired queue observations, the report says **insufficient diagnostic evidence**; with no valid adjacent scrape interval, it says **insufficient collection intervals**. Measurements remain visible in both cases. No findings is not a health claim.
 
+## Failure and queue measurements
+
+`FAILURES` reports receiver refusals and exporter send/enqueue failures by component and signal. Each cell shows average rate per second and summed observed counter increase during the window. A measured zero renders `0.0/s · 0`; an absent or unusable counter renders `—`. Counter resets, missing series, and scrape gaps are not bridged; totals include only valid adjacent increases. Send failures count failed attempts, not confirmed permanent loss. Refusals and enqueue failures also do not prove end-to-end telemetry loss.
+
+`QUEUES` reports last valid size/capacity, current utilization, peak utilization, and signed average queue-unit growth/drain per second across valid adjacent observations with unchanged capacity. Series are paired by complete identity; queue values are never joined to throughput from a different identity. Existing sustained pressure conditions remain **WARN >80%** and **CRITICAL >95%**, each after two consecutive valid observations.
+
+Processor input rates remain reported. No processor dropped/refused/failed counter family was verified in retained captures or live endpoints tested; input/output differences are not used to infer drops.
+
 ## Fixture terminal output
 
-These outputs came from the sanitized Contrib 0.166.0 healthy and controlled-failure captures under `testdata/runtime/snapshots/`, served over local HTTP at 500ms cadence. Captures were repeated to fill a short test window; throughput values depend on the replay interval.
+These outputs came from the sanitized Contrib 0.166.0 healthy and controlled-failure captures under `testdata/runtime/snapshots/`, served over local HTTP. Throughput values depend on replay interval.
 
 Normal:
 
 ```text
-OTEL LENS                         1s · 3 samples
+OTEL LENS                         1s · 2 samples
 
 ISSUES
   No issues detected in available measurements.
 
+FAILURES (rate/s · window total)
+  otlp logs refused 0.0/s · 0
+  otlphttp/fixture [logs #2] logs send — · enqueue —
+
 RESOURCES
-  CPU       140m avg     275m peak
+  CPU       140m avg     140m peak
   Memory    231 MiB      231 MiB peak
   Heap      42 MiB
   Uptime    0m
@@ -34,14 +46,19 @@ RECEIVERS                 Logs/s  Points/s  Spans/s
 PROCESSORS                Logs/s  Points/s  Spans/s
   (no supported measurements)
 
-EXPORTERS                 Logs/s  Points/s  Spans/s        Queue
-  otlphttp/fixture           99         -        -           0%
+EXPORTERS                       Logs/s  Points/s  Spans/s
+  otlphttp/fixture [logs #1]         -         -        -
+  otlphttp/fixture [logs #2]        99         -        -
+
+QUEUES (current size/capacity · utilization · peak · growth/s)
+  otlphttp/fixture [logs #1] logs 0/4 · 0% · 0% · +0.0
+  otlphttp/fixture [logs #2] logs — · — · — · —
 ```
 
 Controlled failure:
 
 ```text
-OTEL LENS                         1s · 3 samples
+OTEL LENS                         1s · 2 samples
 
 ISSUES
   WARN     otlp logs refused 92
@@ -49,8 +66,14 @@ ISSUES
   CRITICAL otlphttp/fixture logs queue >95% sustained peak 100%
   WARN     otlphttp/fixture logs send failures 7
 
+FAILURES (rate/s · window total)
+  otlp logs refused 92/s · 92
+  otlphttp/fixture [logs #1] logs send 7.0/s · 7 · enqueue —
+  otlphttp/fixture [logs #2] logs send — · enqueue 92/s · 92
+  otlphttp/fixture [logs #3] logs send — · enqueue —
+
 RESOURCES
-  CPU       60m avg     118m peak
+  CPU       60m avg     60m peak
   Memory    232 MiB      232 MiB peak
   Heap      49 MiB
   Uptime    0m
@@ -61,15 +84,20 @@ RECEIVERS                 Logs/s  Points/s  Spans/s
 PROCESSORS                Logs/s  Points/s  Spans/s
   (no supported measurements)
 
-EXPORTERS                 Logs/s  Points/s  Spans/s        Queue
-  otlphttp/fixture          0.0         -        -         100%
+EXPORTERS                       Logs/s  Points/s  Spans/s
+  otlphttp/fixture [logs #1]         -         -        -
+  otlphttp/fixture [logs #2]         -         -        -
+  otlphttp/fixture [logs #3]       0.0         -        -
+
+QUEUES (current size/capacity · utilization · peak · growth/s)
+  otlphttp/fixture [logs #2] logs 4/4 · 100% · 100% · +0.0
 
 4 issues detected.
 ```
 
 ## Scope and limitations
 
-Single-package CLI; no JSON, watch mode, static audit, pipeline reconstruction, process budgets, histograms, processor duration, or automatic remediation. It reports supported receiver accepted rates, processor incoming rates, exporter sent rates, process CPU/RSS/heap/uptime, refusal/send/enqueue increases, and paired exporter queue utilization. Throughput and resource measurements remain visible when diagnostic evidence is unavailable; diagnostic evidence comes from evaluable refusal/send/enqueue counters or paired queue observations, not measurement availability. Missing or ambiguous series are not combined. Processor rates require `processor` and `otel_signal` labels. Queues require matching `exporter`, signal and remaining labels for size/capacity. Queue output includes signed net units/s when nonzero and capacity is unchanged across adjacent valid samples.
+Single-package CLI; no JSON, watch mode, static audit, pipeline reconstruction, process budgets, histograms, processor duration, or automatic remediation. It reports supported receiver accepted/refused rates, exporter sent/send-failed/enqueue-failed rates, processor incoming rates, process CPU/RSS/heap/uptime, and exporter queue state. Missing and ambiguous series remain distinct; series are not summed across identities. Processor rates require `processor` and `otel_signal` labels. Queue gauges require matching exporter, signal, and remaining labels for size/capacity.
 
 Read-only live validation succeeded against Contrib and SigNoz gateways with 60s windows, 5s cadence, and 13 samples. Actual output is attached to PR #46. Use a stable, single-Collector endpoint for per-process rates. For Kubernetes, port-forward one named pod, not a Service VIP:
 

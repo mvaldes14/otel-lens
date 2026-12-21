@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,160 @@ func TestFailureCountersCreateIndependentWarnings(t *testing.T) {
 	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{send: 0, enqueue: 0}), sampleAt(3, map[seriesKey]float64{send: 4, enqueue: 6})})
 	if len(r.issues) != 2 {
 		t.Fatalf("issues=%+v", r.issues)
+	}
+}
+
+func TestFailureRatesAndWindowTotalsPreserveSignalAndKind(t *testing.T) {
+	refusedLogs := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp,transport=http"}
+	refusedMetrics := seriesKey{name: "receiver_refused_metric_points", component: "otlp", signal: "metrics", labels: "receiver=otlp,transport=http"}
+	send := seriesKey{name: "exporter_send_failed_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	enqueue := seriesKey{name: "exporter_enqueue_failed_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{refusedLogs: 10, refusedMetrics: 4, send: 5, enqueue: 20}),
+		sampleAt(6, map[seriesKey]float64{refusedLogs: 25, refusedMetrics: 24, send: 5, enqueue: 30}),
+	})
+	var receiver, exporter measurement
+	for _, m := range r.components {
+		if m.component == "otlp" {
+			receiver = m
+		}
+		if m.component == "exp" {
+			exporter = m
+		}
+	}
+	for key, want := range map[string]failureMeasurement{
+		counterViewKey("logs", "refused"):    {rate: 3, total: 15},
+		counterViewKey("metrics", "refused"): {rate: 4, total: 20},
+	} {
+		if got := receiver.failures[key]; got != want {
+			t.Errorf("receiver failure %q = %+v, want %+v", key, got, want)
+		}
+	}
+	for key, want := range map[string]failureMeasurement{
+		counterViewKey("logs", "send"):    {rate: 0, total: 0},
+		counterViewKey("logs", "enqueue"): {rate: 2, total: 10},
+	} {
+		if got := exporter.failures[key]; got != want {
+			t.Errorf("exporter failure %q = %+v, want %+v", key, got, want)
+		}
+	}
+	out := report(r)
+	for _, want := range []string{"otlp logs refused 3.0/s · 15", "otlp metrics refused 4.0/s · 20", "exp logs send 0.0/s · 0 · enqueue 2.0/s · 10"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in report:\n%s", want, out)
+		}
+	}
+}
+
+func TestFailureTotalsSkipCounterResetsAndScrapeGaps(t *testing.T) {
+	key := seriesKey{name: "receiver_refused_spans", component: "otlp", signal: "traces", labels: "receiver=otlp"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{key: 10}),
+		sampleAt(3, map[seriesKey]float64{key: 20}),
+		sampleAt(4, map[seriesKey]float64{key: 2}),
+		sampleAt(6, map[seriesKey]float64{key: 7}),
+		{at: time.Unix(7, 0), err: "offline"},
+		sampleAt(9, map[seriesKey]float64{key: 15}),
+		sampleAt(11, map[seriesKey]float64{key: 19}),
+	})
+	for _, m := range r.components {
+		if m.component == "otlp" {
+			got := m.failures[counterViewKey("traces", "refused")]
+			if got.total != 19 || got.rate != 19.0/6 {
+				t.Fatalf("counter intervals were bridged or reset values included: %+v", got)
+			}
+			return
+		}
+	}
+	t.Fatalf("receiver failure measurement missing: %+v", r.components)
+}
+
+func TestMissingFailureCounterIsNotPrintedAsZero(t *testing.T) {
+	accepted := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	refused := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	out := report(analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{accepted: 10, refused: 0, sent: 20}),
+		sampleAt(2, map[seriesKey]float64{accepted: 20, refused: 0, sent: 30}),
+	}))
+	if !strings.Contains(out, "otlp logs refused 0.0/s · 0") || !strings.Contains(out, "send — · enqueue —") {
+		t.Fatalf("zero and absent counters not distinguished:\n%s", out)
+	}
+}
+
+func TestQueueIsNotJoinedToThroughputWithDifferentSeriesIdentity(t *testing.T) {
+	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	queue := []sample{
+		sampleAt(1, map[seriesKey]float64{sent: 10, {name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}: 2, {name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}: 10}),
+		sampleAt(2, map[seriesKey]float64{sent: 20, {name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}: 3, {name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}: 10}),
+	}
+	r := analyze(queue)
+	rows := rowsForRole(r.components, "exporter")
+	if len(rows) != 2 {
+		t.Fatalf("different queue and throughput identities were joined: %+v", rows)
+	}
+	for _, m := range rows {
+		if m.identity == sent.labels && m.hasQueue || m.identity != sent.labels && m.available["logs"] {
+			t.Fatalf("queue was attached across identity boundary: %+v", rows)
+		}
+	}
+}
+
+func TestQueueWindowSummaryIncludesSizeCapacityPeakAndAverageGrowth(t *testing.T) {
+	r := analyze([]sample{qsample(1, 20, true, true), qsample(6, 30, true, true), qsample(11, 35, true, true)})
+	for _, m := range r.components {
+		if m.role == "exporter" && m.hasQueue && m.hasQueuePeak && m.hasQueueGrowth {
+			if m.queueSize != 35 || m.queueCapacity != 100 || m.queue != 35 || m.queuePeak != 35 || m.queueGrowth != 1.5 {
+				t.Fatalf("queue summary=%+v", m)
+			}
+			if out := report(r); !strings.Contains(out, "exp logs 35/100 · 35% · 35% · +1.5") {
+				t.Fatalf("queue summary not rendered:\n%s", out)
+			}
+			return
+		}
+	}
+	t.Fatalf("queue summary unavailable: %+v", r.components)
+}
+
+func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T) {
+	readCapture := func(path string, sec int) sample {
+		t.Helper()
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := serveMetrics(t, string(body))
+		result.at = time.Unix(int64(sec), 0)
+		return result
+	}
+
+	healthy := analyze([]sample{
+		readCapture("testdata/runtime/snapshots/contrib-0.144.0/healthy-1.prom", 1),
+		readCapture("testdata/runtime/snapshots/contrib-0.144.0/healthy-2.prom", 6),
+	})
+	healthyText := report(healthy)
+	if !strings.Contains(healthyText, "refused 0.0/s · 0") || !strings.Contains(healthyText, "send 0.0/s · 0") || !strings.Contains(healthyText, "enqueue —") {
+		t.Fatalf("healthy zero and absent counters not distinguished:\n%s", healthyText)
+	}
+
+	failed := analyze([]sample{
+		readCapture("testdata/runtime/snapshots/contrib-0.166.0/failed-1.prom", 1),
+		readCapture("testdata/runtime/snapshots/contrib-0.166.0/failed-2.prom", 6),
+	})
+	var refused, send, enqueue bool
+	for _, m := range failed.components {
+		refused = refused || m.failures[counterViewKey("logs", "refused")] == (failureMeasurement{rate: 18.4, total: 92})
+		send = send || m.failures[counterViewKey("logs", "send")] == (failureMeasurement{rate: 1.4, total: 7})
+		enqueue = enqueue || m.failures[counterViewKey("logs", "enqueue")] == (failureMeasurement{rate: 18.4, total: 92})
+	}
+	if !refused || !send || !enqueue {
+		t.Fatalf("controlled fixture counters incorrect: %+v", failed.components)
+	}
+	failureText := report(failed)
+	for _, want := range []string{"refused 18/s · 92", "send 1.4/s · 7", "enqueue 18/s · 92", "4/4 · 100% · 100% · +0.0"} {
+		if !strings.Contains(failureText, want) {
+			t.Errorf("missing %q in controlled failure report:\n%s", want, failureText)
+		}
 	}
 }
 

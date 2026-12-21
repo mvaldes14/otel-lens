@@ -50,7 +50,8 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 		}
 		for _, metric := range family.GetMetric() {
 			labels := make([]string, 0, len(metric.GetLabel()))
-			component, signal := "", def.signal
+			component, signal, signalMismatch := "", def.signal, false
+			signalSeen := def.signal != ""
 			for _, pair := range metric.GetLabel() {
 				if pair.GetName() != "otel_signal" && pair.GetName() != "data_type" {
 					labels = append(labels, fmt.Sprintf("%s=%q", pair.GetName(), pair.GetValue()))
@@ -59,10 +60,19 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 					component = pair.GetValue()
 				}
 				if pair.GetName() == "otel_signal" || pair.GetName() == "data_type" {
-					signal = normalizeSignal(pair.GetValue())
+					observed := normalizeSignal(pair.GetValue())
+					if signalSeen && observed != signal {
+						signalMismatch = true
+					} else {
+						signal = observed
+						signalSeen = true
+					}
 				}
 			}
 			sort.Strings(labels)
+			if signalMismatch {
+				continue
+			}
 			if def.role != "process" && component == "" {
 				component = "unknown"
 			}

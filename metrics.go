@@ -48,12 +48,17 @@ type sample struct {
 	values map[seriesKey]float64
 	err    string
 }
+type failureMeasurement struct{ rate, total float64 }
+
 type measurement struct {
-	component, role, signal, identity                           string
-	rates                                                       map[string]float64
-	available                                                   map[string]bool
-	queue, queueGrowth                                          float64
-	hasQueue, hasQueueGrowth, queueObserved, throughputObserved bool
+	component, role, signal, identity                       string
+	rates                                                   map[string]float64
+	available                                               map[string]bool
+	throughputSignals, failureSeen, queueSignals            map[string]bool
+	failures                                                map[string]failureMeasurement
+	queue, queueSize, queueCapacity, queuePeak, queueGrowth float64
+	hasQueue, hasQueuePeak, hasQueueGrowth, queueObserved   bool
+	throughputObserved                                      bool
 }
 type issue struct{ severity, component, signal, text, value string }
 type result struct {
