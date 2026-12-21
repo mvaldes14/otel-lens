@@ -18,10 +18,17 @@ func main() {
 		os.Exit(2)
 	}
 	samples := collect(*endpoint, *duration, *interval, *timeout)
-	if len(samples) == 0 {
-		fmt.Fprintln(os.Stderr, "no usable metrics samples")
+	result := analyze(samples)
+	if result.samples == 0 {
+		lastError := "no supported Collector metrics were collected"
+		for i := len(samples) - 1; i >= 0; i-- {
+			if samples[i].err != "" {
+				lastError = samples[i].err
+				break
+			}
+		}
+		fmt.Fprintln(os.Stderr, lastError)
 		os.Exit(2)
 	}
-	result := analyze(samples)
 	fmt.Print(report(result))
 }

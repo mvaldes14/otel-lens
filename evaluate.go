@@ -2,235 +2,422 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
+	"time"
 )
 
+type viewKey struct{ role, component, signal, labels string }
+type intervalValue struct{ delta, seconds float64 }
+type counterKey struct{ name, component, signal, labels string }
+type findingKey struct{ component, signal, kind string }
+type queueState struct {
+	component, signal string
+	consecutive       int
+	highest           string
+	peak              float64
+}
+
 func analyze(samples []sample) result {
-	r := result{samples: len(samples)}
-	if len(samples) == 0 {
-		return r
-	}
-	r.elapsed = samples[len(samples)-1].at.Sub(samples[0].at).Seconds()
-	cpuTotal, cpuTime := 0.0, 0.0
-	for i := 1; i < len(samples); i++ {
-		elapsed := samples[i].at.Sub(samples[i-1].at).Seconds()
-		if elapsed <= 0 {
+	r := result{attempted: len(samples)}
+	previous := map[seriesKey]float64(nil)
+	previousAt := time.Time{}
+	series := map[seriesKey]intervalValue{}
+	counterDeltas := map[counterKey]float64{}
+	queues := map[seriesKey]*queueState{}
+	views := map[viewKey]*measurement{}
+	first, last := time.Time{}, time.Time{}
+	for _, s := range samples {
+		for _, m := range views {
+			if m.role == "exporter" {
+				m.queueObserved = false
+				m.hasQueue = false
+				m.queue = 0
+				m.hasQueueGrowth = false
+				m.queueGrowth = 0
+			}
+		}
+		if s.err != "" || len(s.values) == 0 {
+			previous = nil
+			for _, q := range queues {
+				q.consecutive = 0
+			}
 			continue
 		}
-		for id, current := range samples[i].values {
-			if !strings.Contains(id, "process_cpu_seconds") {
+		r.samples++
+		if first.IsZero() {
+			first = s.at
+		}
+		last = s.at
+		if previous != nil {
+			elapsed := s.at.Sub(previousAt).Seconds()
+			if elapsed > 0 {
+				for k, value := range s.values {
+					old, ok := previous[k]
+					if !ok || value < old {
+						continue
+					}
+					def, ok := lookupMetric(k.name)
+					if !ok || !def.counter {
+						continue
+					}
+					stat := series[k]
+					stat.delta += value - old
+					stat.seconds += elapsed
+					series[k] = stat
+					if isFailureMetric(k.name) {
+						counterDeltas[counterKey{k.name, k.component, k.signal, k.labels}] += value - old
+					}
+				}
+			}
+		}
+		// Match queue gauges by component, signal, complete labels, and scrape.
+		gaugePairs := map[seriesKey]map[string]float64{}
+		for k, v := range s.values {
+			if k.name != "exporter_queue_size" && k.name != "exporter_queue_capacity" {
 				continue
 			}
-			if previous, ok := samples[i-1].values[id]; ok && current >= previous {
-				rate := (current - previous) / elapsed
-				cpuTotal += rate * elapsed
-				cpuTime += elapsed
-				if !r.hasCPU || rate > r.cpuPeak {
-					r.cpuPeak = rate
+			id := seriesKey{component: k.component, signal: k.signal, labels: k.labels}
+			if gaugePairs[id] == nil {
+				gaugePairs[id] = map[string]float64{}
+			}
+			gaugePairs[id][k.name] = v
+		}
+		for id, q := range queues {
+			if _, ok := gaugePairs[id]; !ok {
+				q.consecutive = 0
+			}
+		}
+		for id, pair := range gaugePairs {
+			q := queues[id]
+			if q == nil {
+				q = &queueState{component: id.component, signal: id.signal}
+				queues[id] = q
+			}
+			size, okSize := pair["exporter_queue_size"]
+			capacity, okCap := pair["exporter_queue_capacity"]
+			vk := viewKey{role: "exporter", component: id.component, signal: id.signal, labels: id.labels}
+			m := getView(views, vk)
+			m.queueObserved = true
+			if id.component == "" || id.component == "unknown" || id.signal == "" || !okSize || !okCap || capacity <= 0 || size < 0 || math.IsNaN(size) || math.IsInf(size, 0) || math.IsNaN(capacity) || math.IsInf(capacity, 0) {
+				q.consecutive = 0
+				continue
+			}
+			pct := size / capacity * 100
+			m.queue = pct
+			m.hasQueue = true
+			sizeKey := seriesKey{name: "exporter_queue_size", component: id.component, signal: id.signal, labels: id.labels}
+			capacityKey := seriesKey{name: "exporter_queue_capacity", component: id.component, signal: id.signal, labels: id.labels}
+			if previous != nil && s.at.After(previousAt) {
+				oldSize, okSize := previous[sizeKey]
+				oldCapacity, okCapacity := previous[capacityKey]
+				elapsed := s.at.Sub(previousAt).Seconds()
+				if okSize && okCapacity && oldCapacity == capacity && elapsed > 0 {
+					m.queueGrowth = (size - oldSize) / elapsed
+					m.hasQueueGrowth = true
 				}
+			}
+			if pct > 80 {
+				q.consecutive++
+				if q.consecutive >= 2 {
+					severity := "WARN"
+					if pct > 95 {
+						severity = "CRITICAL"
+					}
+					if severityRank(severity) > severityRank(q.highest) {
+						q.highest = severity
+					}
+					if pct > q.peak {
+						q.peak = pct
+					}
+				}
+			} else {
+				q.consecutive = 0
+			}
+		}
+		for k := range s.values {
+			def, ok := lookupMetric(k.name)
+			if !ok || def.role == "process" {
+				continue
+			}
+			if !isThroughputMetric(k.name, def.role) {
+				continue
+			}
+			signal := def.signal
+			if def.role == "processor" {
+				signal = k.signal
+			}
+			if signal == "" {
+				continue
+			}
+			rowSignal := ""
+			if def.role == "exporter" {
+				rowSignal = signal
+			}
+			getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels}).throughputObserved = true
+		}
+		previous = s.values
+		previousAt = s.at
+	}
+	if !first.IsZero() {
+		r.elapsed = last.Sub(first).Seconds()
+	}
+	// Rates average only valid adjacent intervals for each full series identity.
+	for k, stat := range series {
+		if stat.seconds <= 0 {
+			continue
+		}
+		def, ok := lookupMetric(k.name)
+		if !ok {
+			continue
+		}
+		if k.name == "process_cpu_seconds" {
+			if !r.hasCPU {
+				r.cpuAvg = stat.delta / stat.seconds
 				r.hasCPU = true
 			}
+			continue
+		}
+		if !isThroughputMetric(k.name, def.role) {
+			continue
+		}
+		signal := def.signal
+		if def.role == "processor" {
+			signal = k.signal
+		}
+		rowSignal := ""
+		if def.role == "exporter" {
+			rowSignal = signal
+		}
+		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
+		if def.role == "processor" && k.name == "processor_outgoing_items" {
+			m.outgoingRates[signal] = stat.delta / stat.seconds
+			m.outgoingAvailable[signal] = true
+		} else {
+			m.rates[signal] = stat.delta / stat.seconds
+			m.available[signal] = true
 		}
 	}
-	if cpuTime > 0 {
-		r.cpuAvg = cpuTotal / cpuTime
+	processResources(&r, samples, series)
+	// Counter findings show largest independent series delta, never a sum across series.
+	largest := map[findingKey]float64{}
+	for key, delta := range counterDeltas {
+		if delta <= 0 {
+			continue
+		}
+		kind := ""
+		switch {
+		case strings.Contains(key.name, "refused_"):
+			kind = "refused"
+		case strings.Contains(key.name, "send_failed_"):
+			kind = "send failures"
+		case strings.Contains(key.name, "enqueue_failed_"):
+			kind = "enqueue failures"
+		}
+		if kind == "" {
+			continue
+		}
+		id := findingKey{key.component, key.signal, kind}
+		if delta > largest[id] {
+			largest[id] = delta
+		}
 	}
-	type agg struct {
-		measurement
-		counters map[string]float64
-		previous map[string]float64
+	for key, delta := range largest {
+		r.issues = append(r.issues, issue{"WARN", key.component, key.signal, key.kind, fmt.Sprintf("%.0f", delta)})
 	}
-	groups := map[string]*agg{}
-	for _, s := range samples {
-		for id, v := range s.values {
-			parts := strings.SplitN(id, "|", 3)
-			name := parts[0]
-			d := definition(name)
-			if d.role == "process" {
-				processValue(&r, name, v)
+	// Preserve highest sustained severity even after a queue later recovers.
+	queueFindings := map[findingKey]issue{}
+	queuePeaks := map[findingKey]float64{}
+	for _, q := range queues {
+		if q.highest == "" {
+			continue
+		}
+		id := findingKey{q.component, q.signal, "queue reached"}
+		old, ok := queueFindings[id]
+		if !ok || severityRank(q.highest) > severityRank(old.severity) || q.peak > queuePeaks[id] {
+			queueFindings[id] = issue{q.highest, q.component, q.signal, "queue reached", fmt.Sprintf("%.0f%%", q.peak)}
+			queuePeaks[id] = q.peak
+		}
+	}
+	for _, v := range queueFindings {
+		r.issues = append(r.issues, v)
+	}
+	for _, m := range views {
+		r.components = append(r.components, *m)
+	}
+	// Queue labels include signal and exporter identity but omit destination labels. Join only when exactly one throughput row can receive it.
+	remove := map[int]bool{}
+	for i := range r.components {
+		q := r.components[i]
+		if q.role != "exporter" || !q.queueObserved || hasRate(q) {
+			continue
+		}
+		candidate, count, queueCount := -1, 0, 0
+		for j := range r.components {
+			m := r.components[j]
+			if m.role != "exporter" || m.component != q.component || m.signal != q.signal {
 				continue
 			}
-			component := "unknown"
-			if len(parts) > 1 && parts[1] != "" {
-				component = parts[1]
+			if m.queueObserved {
+				queueCount++
 			}
-			key := d.role + "|" + component + "|" + d.signal
-			a := groups[key]
-			if a == nil {
-				a = &agg{measurement: measurement{component: component, role: d.role, signal: d.signal, rates: map[string]float64{}, values: map[string]float64{}}, counters: map[string]float64{}, previous: map[string]float64{}}
-				groups[key] = a
+			if m.throughputObserved {
+				candidate = j
+				count++
 			}
-			base := strings.TrimPrefix(name, "otelcol_")
-			base = strings.TrimSuffix(base, "_total")
-			if d.counter {
-				if prev, ok := a.previous[id]; ok && v >= prev && r.elapsed > 0 {
-					a.rates[id] += (v - prev) / r.elapsed
-					a.counters[id] += v - prev
-				}
-				a.previous[id] = v
-			} else {
-				a.values[base] = v
-			}
+		}
+		if count == 1 && queueCount == 1 {
+			r.components[candidate].queue = q.queue
+			r.components[candidate].hasQueue = q.hasQueue
+			r.components[candidate].queueGrowth = q.queueGrowth
+			r.components[candidate].hasQueueGrowth = q.hasQueueGrowth
+			remove[i] = true
 		}
 	}
-	for _, a := range groups {
-		a.hasQueue = a.values["exporter_queue_capacity"] > 0
-		if a.hasQueue {
-			a.queue = a.values["exporter_queue_size"] / a.values["exporter_queue_capacity"] * 100
+	if len(remove) > 0 {
+		kept := r.components[:0]
+		for i, m := range r.components {
+			if !remove[i] {
+				kept = append(kept, m)
+			}
 		}
-		r.components = append(r.components, a.measurement)
-		evaluateCounters(&r, a.counters, a.measurement)
+		r.components = kept
 	}
-	r.issues = append(r.issues, queueIssues(samples)...)
-	sort.Slice(r.issues, func(i, j int) bool {
-		if r.issues[i].component == r.issues[j].component {
-			return r.issues[i].text < r.issues[j].text
-		}
-		return r.issues[i].component < r.issues[j].component
-	})
 	sort.Slice(r.components, func(i, j int) bool {
-		if r.components[i].role == r.components[j].role {
-			return r.components[i].component < r.components[j].component
+		a, b := r.components[i], r.components[j]
+		if a.role != b.role {
+			return a.role < b.role
 		}
-		return r.components[i].role < r.components[j].role
+		if a.component != b.component {
+			return a.component < b.component
+		}
+		if a.signal != b.signal {
+			return a.signal < b.signal
+		}
+		return a.identity < b.identity
+	})
+	sort.Slice(r.issues, func(i, j int) bool {
+		a, b := r.issues[i], r.issues[j]
+		if a.component != b.component {
+			return a.component < b.component
+		}
+		if a.text != b.text {
+			return a.text < b.text
+		}
+		return a.signal < b.signal
 	})
 	return r
 }
-func queueIssues(samples []sample) []issue {
-	type state struct {
-		consecutive       int
-		peak              float64
-		component, signal string
+func hasRate(m measurement) bool {
+	for _, ok := range m.available {
+		if ok {
+			return true
+		}
 	}
-	states := map[string]*state{}
+	return false
+}
+func getView(views map[viewKey]*measurement, k viewKey) *measurement {
+	m := views[k]
+	if m == nil {
+		m = &measurement{component: k.component, role: k.role, signal: k.signal, identity: k.labels, rates: map[string]float64{}, available: map[string]bool{}, outgoingRates: map[string]float64{}, outgoingAvailable: map[string]bool{}}
+		views[k] = m
+	}
+	return m
+}
+func isThroughputMetric(name, role string) bool {
+	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && (name == "processor_incoming_items" || name == "processor_outgoing_items") || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
+}
+func isFailureMetric(name string) bool {
+	return strings.Contains(name, "refused_") || strings.Contains(name, "send_failed_") || strings.Contains(name, "enqueue_failed_")
+}
+func severityRank(s string) int {
+	if s == "CRITICAL" {
+		return 2
+	}
+	if s == "WARN" {
+		return 1
+	}
+	return 0
+}
+func processResources(r *result, samples []sample, series map[seriesKey]intervalValue) {
+	cpuCount := 0
+	for k, stat := range series {
+		if k.name == "process_cpu_seconds" && stat.seconds > 0 {
+			cpuCount++
+			if stat.delta/stat.seconds > r.cpuAvg {
+				r.cpuAvg = stat.delta / stat.seconds
+			}
+		}
+	}
+	r.hasCPU = cpuCount == 1
+	prev := map[seriesKey]float64(nil)
+	prevAt := time.Time{}
+	rssPeakSet := false
+	ambiguous := map[string]bool{}
 	for _, s := range samples {
-		current := map[string]float64{}
-		for id, value := range s.values {
-			parts := strings.SplitN(id, "|", 3)
-			if len(parts) != 3 {
-				continue
-			}
-			name := strings.TrimPrefix(parts[0], "otelcol_")
-			name = strings.TrimSuffix(name, "_total")
-			if name != "exporter_queue_size" && name != "exporter_queue_capacity" {
-				continue
-			}
-			current[name+"|"+parts[2]] = value
-		}
-		seen := map[string]bool{}
-		for key, size := range current {
-			if !strings.HasPrefix(key, "exporter_queue_size|") {
-				continue
-			}
-			identity := strings.TrimPrefix(key, "exporter_queue_size|")
-			cap, ok := current["exporter_queue_capacity|"+identity]
-			st := states[identity]
-			if st == nil {
-				st = &state{}
-				states[identity] = st
-			}
-			if !ok || cap <= 0 || size < 0 {
-				st.consecutive = 0
-				continue
-			}
-			pct := size / cap * 100
-			if pct > 80 {
-				st.consecutive++
-				if pct > st.peak {
-					st.peak = pct
-				}
-			} else {
-				st.consecutive = 0
-				st.peak = 0
-			}
-			st.component = "unknown"
-			st.signal = ""
-			for _, part := range strings.Split(identity, ",") {
-				pair := strings.SplitN(part, "=", 2)
-				if len(pair) != 2 {
-					continue
-				}
-				if pair[0] == "exporter" {
-					st.component = pair[1]
-				}
-				if pair[0] == "data_type" {
-					st.signal = pair[1]
-				}
-			}
-			seen[identity] = true
-		}
-		for identity, st := range states {
-			if !seen[identity] {
-				st.consecutive = 0
-				st.peak = 0
-			}
-		}
-	}
-	byComponent := map[string]issue{}
-	for _, st := range states {
-		if st.consecutive < 2 {
+		if s.err != "" {
+			prev = nil
 			continue
 		}
-		sev := "WARN"
-		if st.peak > 95 {
-			sev = "CRITICAL"
+		current := map[seriesKey]float64{}
+		resources := map[string][]struct {
+			k seriesKey
+			v float64
+		}{}
+		for k, v := range s.values {
+			switch k.name {
+			case "process_cpu_seconds":
+				current[k] = v
+			case "process_memory_rss", "process_runtime_heap_alloc_bytes", "process_uptime":
+				resources[k.name] = append(resources[k.name], struct {
+					k seriesKey
+					v float64
+				}{k, v})
+			}
 		}
-		key := st.component + "|" + st.signal
-		old, ok := byComponent[key]
-		if !ok || (sev == "CRITICAL" && old.severity != "CRITICAL") {
-			byComponent[key] = issue{severity: sev, component: st.component, signal: st.signal, text: "queue reached", value: fmt.Sprintf("%.0f%%", st.peak)}
+		for name, points := range resources {
+			if len(points) != 1 {
+				ambiguous[name] = true
+				continue
+			}
+			v := points[0].v
+			switch name {
+			case "process_memory_rss":
+				if !rssPeakSet || v > r.rssPeak {
+					r.rssPeak = v
+				}
+				r.rss = v
+				r.hasRSS = true
+				rssPeakSet = true
+			case "process_runtime_heap_alloc_bytes":
+				r.heap = v
+				r.hasHeap = true
+			case "process_uptime":
+				r.uptime = v
+				r.hasUptime = true
+			}
 		}
+		if r.hasCPU && len(current) == 1 && prev != nil && s.at.After(prevAt) {
+			for k, v := range current {
+				if old, ok := prev[k]; ok && v >= old {
+					rate := (v - old) / s.at.Sub(prevAt).Seconds()
+					if rate > r.cpuPeak {
+						r.cpuPeak = rate
+					}
+				}
+			}
+		}
+		prev = current
+		prevAt = s.at
 	}
-	out := make([]issue, 0, len(byComponent))
-	for _, v := range byComponent {
-		out = append(out, v)
+	if ambiguous["process_memory_rss"] {
+		r.hasRSS = false
 	}
-	return out
-}
-
-func processValue(r *result, name string, v float64) {
-	switch {
-	case strings.Contains(name, "cpu_seconds"):
-		// CPU rate and sampled peak are calculated from adjacent scrapes above.
-	case strings.Contains(name, "memory_rss"):
-		r.hasRSS = true
-		r.rss = v
-		if v > r.rssPeak {
-			r.rssPeak = v
-		}
-	case strings.Contains(name, "heap_alloc"):
-		r.hasHeap = true
-		r.heap = v
-	case strings.Contains(name, "uptime"):
-		r.hasUptime = true
-		r.uptime = v
+	if ambiguous["process_runtime_heap_alloc_bytes"] {
+		r.hasHeap = false
 	}
-}
-func evaluateCounters(r *result, deltas map[string]float64, m measurement) {
-	// Keep series deltas separate; show largest matching series rather than inventing a combined total.
-	largest := map[string]float64{}
-	for id, n := range deltas {
-		if n <= 0 {
-			continue
-		}
-		name := strings.SplitN(id, "|", 2)[0]
-		kind := ""
-		switch {
-		case strings.Contains(name, "refused_"):
-			kind = "refused"
-		case strings.Contains(name, "send_failed_"):
-			kind = "send failures"
-		case strings.Contains(name, "enqueue_failed_"):
-			kind = "enqueue failures"
-		}
-		if n > largest[kind] {
-			largest[kind] = n
-		}
-	}
-	for kind, n := range largest {
-		if kind != "" {
-			r.issues = append(r.issues, issue{"WARN", m.component, m.signal, kind, fmt.Sprintf("%.0f", n)})
-		}
+	if ambiguous["process_uptime"] {
+		r.hasUptime = false
 	}
 }

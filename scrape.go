@@ -10,23 +10,19 @@ import (
 	"strings"
 	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 )
 
-type sample struct {
-	at     time.Time
-	values map[string]float64
-}
-
 func scrape(client *http.Client, endpoint string) (sample, error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, nil)
 	if err != nil {
-		return sample{}, err
+		return sample{}, fmt.Errorf("invalid metrics endpoint URL")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return sample{}, err
+		return sample{}, fmt.Errorf("metrics endpoint request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -34,41 +30,78 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
-		return sample{}, err
+		return sample{}, fmt.Errorf("failed reading metrics endpoint")
 	}
 	parser := expfmt.NewTextParser(model.UTF8Validation)
 	families, err := parser.TextToMetricFamilies(bytes.NewReader(body))
 	if err != nil {
-		return sample{}, err
+		return sample{}, fmt.Errorf("invalid Prometheus exposition")
 	}
-	out := sample{at: time.Now(), values: map[string]float64{}}
+	out := sample{at: time.Now(), values: map[seriesKey]float64{}}
+	seen, ambiguous := map[seriesKey]bool{}, map[seriesKey]bool{}
 	for name, family := range families {
-		if !supported(name) {
+		def, ok := lookupMetric(name)
+		if !ok {
+			continue
+		}
+		if def.counter && family.GetType() != dto.MetricType_COUNTER || !def.counter && family.GetType() != dto.MetricType_GAUGE {
 			continue
 		}
 		for _, metric := range family.GetMetric() {
 			labels := make([]string, 0, len(metric.GetLabel()))
-			component := ""
+			component, signal := "", def.signal
 			for _, pair := range metric.GetLabel() {
-				labels = append(labels, pair.GetName()+"="+pair.GetValue())
-				if pair.GetName() == componentLabel(name) {
+				if pair.GetName() != "otel_signal" && pair.GetName() != "data_type" {
+					labels = append(labels, fmt.Sprintf("%s=%q", pair.GetName(), pair.GetValue()))
+				}
+				if pair.GetName() == def.role {
 					component = pair.GetValue()
+				}
+				if pair.GetName() == "otel_signal" || pair.GetName() == "data_type" {
+					signal = normalizeSignal(pair.GetValue())
 				}
 			}
 			sort.Strings(labels)
-			id := name + "|" + component + "|" + strings.Join(labels, ",")
-			var v float64
-			if metric.Counter != nil {
-				v = metric.GetCounter().GetValue()
-			} else if metric.Gauge != nil {
-				v = metric.GetGauge().GetValue()
-			} else {
+			if def.role != "process" && component == "" {
+				component = "unknown"
+			}
+			var value float64
+			switch {
+			case metric.Counter != nil:
+				value = metric.GetCounter().GetValue()
+			case metric.Gauge != nil:
+				value = metric.GetGauge().GetValue()
+			default:
 				continue
 			}
-			out.values[id] = v
+			key := seriesKey{name: normalizeMetric(name), component: component, signal: signal, labels: strings.Join(labels, ",")}
+			if ambiguous[key] {
+				continue
+			}
+			if seen[key] {
+				delete(out.values, key)
+				ambiguous[key] = true
+				continue
+			}
+			seen[key] = true
+			out.values[key] = value
 		}
 	}
+	if len(out.values) == 0 {
+		return sample{}, fmt.Errorf("endpoint returned no supported Collector metrics")
+	}
 	return out, nil
+}
+func normalizeSignal(s string) string {
+	switch s {
+	case "log_records", "logs":
+		return "logs"
+	case "metric_points", "metric_data_points", "metrics":
+		return "metrics"
+	case "spans", "traces":
+		return "traces"
+	}
+	return s
 }
 
 func collect(endpoint string, duration, interval, timeout time.Duration) []sample {
@@ -76,7 +109,10 @@ func collect(endpoint string, duration, interval, timeout time.Duration) []sampl
 	end := time.Now().Add(duration)
 	var samples []sample
 	for {
-		if s, err := scrape(client, endpoint); err == nil {
+		s, err := scrape(client, endpoint)
+		if err != nil {
+			samples = append(samples, sample{at: time.Now(), err: err.Error()})
+		} else {
 			samples = append(samples, s)
 		}
 		if !time.Now().Before(end) {

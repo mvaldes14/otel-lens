@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 type metricDef struct {
 	name, role, signal string
@@ -18,50 +21,43 @@ var catalog = []metricDef{
 	{"process_cpu_seconds", "process", "", true}, {"process_memory_rss", "process", "", false}, {"process_runtime_heap_alloc_bytes", "process", "", false}, {"process_uptime", "process", "", true},
 }
 
-func supported(name string) bool {
+func normalizeMetric(name string) string {
 	name = strings.TrimPrefix(name, "otelcol_")
 	name = strings.TrimSuffix(name, "_total")
+	if name == "process_memory_rss_bytes" {
+		return "process_memory_rss"
+	}
+	if name == "process_uptime_seconds" {
+		return "process_uptime"
+	}
+	return name
+}
+func lookupMetric(name string) (metricDef, bool) {
+	name = normalizeMetric(name)
 	for _, d := range catalog {
 		if name == d.name {
-			return true
+			return d, true
 		}
 	}
-	return false
-}
-func componentLabel(name string) string {
-	name = strings.TrimPrefix(name, "otelcol_")
-	if strings.HasPrefix(name, "receiver_") {
-		return "receiver"
-	}
-	if strings.HasPrefix(name, "exporter_") {
-		return "exporter"
-	}
-	if strings.HasPrefix(name, "processor_") {
-		return "processor"
-	}
-	return ""
-}
-func definition(name string) metricDef {
-	name = strings.TrimPrefix(name, "otelcol_")
-	name = strings.TrimSuffix(name, "_total")
-	for _, d := range catalog {
-		if name == d.name {
-			return d
-		}
-	}
-	return metricDef{}
+	return metricDef{}, false
 }
 
+type seriesKey struct{ name, component, signal, labels string }
+type sample struct {
+	at     time.Time
+	values map[seriesKey]float64
+	err    string
+}
 type measurement struct {
-	component, role, signal string
-	rates                   map[string]float64
-	values                  map[string]float64
-	queue                   float64
-	hasQueue                bool
+	component, role, signal, identity                           string
+	rates, outgoingRates                                        map[string]float64
+	available, outgoingAvailable                                map[string]bool
+	queue, queueGrowth                                          float64
+	hasQueue, hasQueueGrowth, queueObserved, throughputObserved bool
 }
 type issue struct{ severity, component, signal, text, value string }
 type result struct {
-	samples                                     int
+	attempted, samples                          int
 	elapsed                                     float64
 	components                                  []measurement
 	issues                                      []issue

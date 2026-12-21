@@ -1,43 +1,78 @@
-# OtelLens (minimal rewrite)
+# OtelLens — minimal rewrite
 
-Small, read-only CLI for sampling OpenTelemetry Collector Prometheus metrics. It reports observed receiver refusals, exporter failures, queue pressure, and process measurements; no configuration file or pipeline inference.
+Read-only Collector metrics sampler. No config file, topology inference, or runtime writes.
 
 ```sh
 go install .
-otel-lens --endpoint http://localhost:8888/metrics --duration 30s --interval 5s --timeout 10s
+otel-lens --endpoint http://localhost:8888/metrics \
+  --duration 30s --interval 5s --timeout 10s
 ```
 
-Defaults: 30s duration, 5s interval, 10s timeout. Findings are observational; absence of findings is not a Collector health claim. Queue warning/critical defaults are >80% and >95%; sustained queue pressure means two consecutive valid samples above threshold. Counter resets do not produce positive deltas.
+Defaults: 30s / 5s / 10s. Prometheus text exposition is parsed with `prometheus/common`. Rates use actual adjacent valid samples, per complete series identity. Queue pressure thresholds are initial defaults: **WARN >80%** and **CRITICAL >95%**, sustained for two consecutive valid observations. A later recovery does not erase finding. Missing measurements stay `-`; no findings is not a health claim.
 
-Example normal output:
+## Fixture terminal output
 
-```text
-OTEL LENS  30s · 6 samples
-No issues detected; measurements are observational, not a health check.
-```
+These outputs came from the sanitized Contrib 0.166.0 healthy and controlled-failure captures under `testdata/runtime/snapshots/`, served over local HTTP at 500ms cadence. Captures were repeated to fill a short test window; throughput values depend on the replay interval.
 
-Example failing output:
+Normal:
 
 ```text
-OTEL LENS                        30s · 6 samples
+OTEL LENS                         1s · 3 samples
 
 ISSUES
-  WARN     otlp logs refused 120
-  CRITICAL clickhouselogs logs queue reached 96%
+  No issues detected in available measurements.
 
 RESOURCES
-  CPU       116m avg     176m peak
-  Memory    382 MiB      429 MiB peak
+  CPU       140m avg     275m peak
+  Memory    231 MiB      231 MiB peak
+  Heap      42 MiB
+  Uptime    0m
 
-2 issues detected.
+RECEIVERS                 Logs/s  Points/s  Spans/s
+  otlp                        99         -        -
+
+PROCESSORS                Logs/s  Points/s  Spans/s
+  (no supported measurements)
+
+EXPORTERS                 Logs/s  Points/s  Spans/s        Queue
+  otlphttp/fixture           99         -        -           0%
 ```
 
-## Scope and comparison
+Controlled failure:
 
-This rewrite drops static configuration audit, pipeline correlation, inspect/diagnose JSON contracts, watch mode, histogram/batch analysis, budgets, detailed evidence and compatibility behavior. It starts from a small independent code path at repository root. Existing test fixtures and docs stay available as reference material.
+```text
+OTEL LENS                         1s · 3 samples
+
+ISSUES
+  WARN     otlp logs refused 92
+  WARN     otlphttp/fixture logs enqueue failures 92
+  CRITICAL otlphttp/fixture logs queue reached 100%
+  WARN     otlphttp/fixture logs send failures 7
+
+RESOURCES
+  CPU       60m avg     118m peak
+  Memory    232 MiB      232 MiB peak
+  Heap      49 MiB
+  Uptime    0m
+
+RECEIVERS                 Logs/s  Points/s  Spans/s
+  otlp                       6.9         -        -
+
+PROCESSORS                Logs/s  Points/s  Spans/s
+  (no supported measurements)
+
+EXPORTERS                 Logs/s  Points/s  Spans/s        Queue
+  otlphttp/fixture          0.0         -        -         100%
+
+4 issues detected.
+```
+
+## Scope
+
+Single-package CLI; no JSON, watch mode, static audit, pipeline reconstruction, process budgets, histograms, processor duration, or automatic remediation. It reports supported receiver accepted rates, processor incoming rates, exporter sent rates, process CPU/RSS/heap/uptime, refusal/send/enqueue increases, and paired exporter queue utilization. Missing or ambiguous series are not combined. Processor rates require `processor` and `otel_signal` labels. Queues require matching `exporter`, signal and remaining labels for size/capacity. Queue output includes signed net units/s when nonzero and capacity is unchanged across adjacent valid samples.
+
+Read-only live validation succeeded against one Contrib service and one SigNoz service: 4s window, 2s cadence, 3 samples each. Actual output is attached to PR #46. These samples verify endpoint parsing and reporting for those live instances only, not a distribution-wide compatibility claim.
 
 ## Size and dependencies
 
-`origin/main`: 10,208 production Go LOC across existing commands and internal packages. Rewrite path: 489 production Go LOC across five files. Main `go.mod` has 5 direct and 3 indirect modules; root rewrite uses existing `github.com/prometheus/common` parser and adds no module dependency. The repository retains old implementation on this branch; rewrite is an independent root command, not a removal.
-
-Deferred in this first pass: full throughput tables, per-signal processor attribution, accurate CPU interval summaries, and broader fixture-driven coverage. It is not yet feature-complete against the full proposed inventory. Existing main's config audit, pipeline correlation, JSON contracts, watch mode, histogram/batch analysis and budgets are intentionally not ported.
+At this revision: **827 production Go LOC** in the five root files (excluding tests), versus **10,208** on `main` at PR creation. No module dependencies added; the rewrite uses the existing Prometheus exposition parser. Legacy implementation remains untouched on this branch.
