@@ -43,13 +43,13 @@ func projectBatchObservations(groups []metrics.OverviewGroup, names *metrics.Com
 	return out
 }
 
-func writeTerminalBatch(out io.Writer, label string, s overviewSeries, verbose bool) {
+func writeTerminalBatch(out io.Writer, label string, s overviewSeries) {
 	if p := s.Instant; p != nil {
 		fmt.Fprintf(out, "  %s (%s): %.0f metadata combinations%s%s\n", label, terminalSeriesLabel(s),
-			p.Value, staleMark(s), terminalAt(p.At, true))
+			p.Value, staleMark(s), terminalAt(p.At))
 	} else if d := s.Delta; d != nil {
 		fmt.Fprintf(out, "  %s (%s): %.0f recorded sends%s%s\n", label, terminalSeriesLabel(s),
-			d.Value, staleMark(s), terminalIntervalSpan(d.inspectWindow, verbose))
+			d.Value, staleMark(s), terminalIntervalSpan(d.inspectWindow))
 	}
 }
 

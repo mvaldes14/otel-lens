@@ -84,7 +84,7 @@ func (s batchSizeSeries) terminalLabel() string {
 	return withComponentName(s.Component+" "+s.Label, s.componentName)
 }
 
-func writeTerminalBatchSizes(out io.Writer, groups []batchSizeGroup, verbose bool) bool {
+func writeTerminalBatchSizes(out io.Writer, groups []batchSizeGroup) bool {
 	wrote := false
 	for _, group := range groups {
 		for _, s := range group.Series {
@@ -96,17 +96,12 @@ func writeTerminalBatchSizes(out io.Writer, groups []batchSizeGroup, verbose boo
 				fmt.Fprintln(out, "\n"+batchSizeScope)
 				wrote = true
 			}
-			unit := "items"
-			if group.Unit == "bytes" {
-				unit = "bytes"
-			}
+			unit := group.Unit
 			fmt.Fprintf(out, "  %s [%s]: P50 %s; P95 %s; %s%s · %s\n",
 				s.terminalLabel(), group.Unit, terminalBatchEstimate(w.EstimatedP50, unit),
 				terminalBatchEstimate(w.EstimatedP95, unit), terminalBatchCount(w.Batches), batchSizeStaleMark(s),
 				terminalWindow(w.inspectWindow))
-			if verbose {
-				fmt.Fprintf(out, "    Source: %s (classic histogram, batch boundary)\n", s.Metric)
-			}
+			fmt.Fprintf(out, "    Source: %s (classic histogram, batch boundary)\n", s.Metric)
 		}
 	}
 	if wrote {

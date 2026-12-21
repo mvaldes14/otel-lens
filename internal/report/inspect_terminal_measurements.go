@@ -55,7 +55,7 @@ func measurementScope(g overviewGroup) (scope, label string) {
 	}
 }
 
-func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) bool {
+func (r InspectOverview) writeTerminalMeasurements(out io.Writer) bool {
 	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates, r.OperationalOverview.BatchObservations)
 	hasObservation := r.QueueContext != nil || len(r.ExporterInvestigations) != 0
 	for _, scope := range []string{queueScope, inFlightScope, throughputScope, processorScope, batchScope, processScope} {
@@ -71,7 +71,7 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 			}
 			switch scope {
 			case throughputScope, processorScope:
-				writeTerminalRates(out, g, label, verbose)
+				writeTerminalRates(out, g, label)
 			default:
 				for _, s := range g.Series {
 					if !observedTerminalSeries(s) {
@@ -79,18 +79,16 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 					}
 					switch scope {
 					case queueScope:
-						writeTerminalQueue(out, g, s, verbose)
+						writeTerminalQueue(out, g, s)
 					case inFlightScope:
 						fmt.Fprintf(out, "  %s [%s]: %s%s\n", terminalSeriesLabel(s), g.Signal,
-							formatOverviewValue(s.Instant.Value, g.Unit)+staleMark(s), terminalAt(s.Instant.At, verbose))
+							formatOverviewValue(s.Instant.Value, g.Unit)+staleMark(s), terminalAt(s.Instant.At))
 					case batchScope:
-						writeTerminalBatch(out, label, s, verbose)
+						writeTerminalBatch(out, label, s)
 					case processScope:
 						name := label
-						if len(g.Series) > 1 || verbose {
-							name += " " + s.Label
-						}
-						writeTerminalProcess(out, name, g, s, verbose, r.OperationalOverview.ProcessBudgets != nil)
+						name += " " + s.Label
+						writeTerminalProcess(out, name, g, s)
 					}
 				}
 			}
@@ -110,13 +108,10 @@ func (r InspectOverview) writeTerminalMeasurements(out io.Writer, verbose bool) 
 			}
 		}
 		if scope == processorScope {
-			hasObservation = writeTerminalProcessorDuration(out, r.OperationalOverview.ProcessorDuration, verbose) || hasObservation
+			hasObservation = writeTerminalProcessorDuration(out, r.OperationalOverview.ProcessorDuration) || hasObservation
 		}
 	}
-	hasObservation = writeTerminalBatchSizes(out, r.OperationalOverview.BatchSizeDistributions, verbose) || hasObservation
-	if !verbose && r.writeTerminalZeroCounters(out) {
-		hasObservation = true
-	}
+	hasObservation = writeTerminalBatchSizes(out, r.OperationalOverview.BatchSizeDistributions) || hasObservation
 	if b := r.OperationalOverview.ProcessBudgets; b != nil {
 		if b.CPUCores > 0 {
 			writeTerminalBudgetInput(out, "CPU", formatOverviewValue(b.CPUCores, "cores"), b.CPUGap)
@@ -132,26 +127,20 @@ func observedTerminalSeries(s overviewSeries) bool {
 	return s.Queue != nil || s.Instant != nil || s.Rate != nil || s.Delta != nil
 }
 
-func writeTerminalQueue(out io.Writer, g overviewGroup, s overviewSeries, verbose bool) {
+func writeTerminalQueue(out io.Writer, g overviewGroup, s overviewSeries) {
 	q := s.Queue
 	fmt.Fprintf(out, "  %s [%s]: %s (%s/%s)%s%s", terminalSeriesLabel(s), g.Signal, terminalPercent(q.OccupancyPercent),
-		terminalNumber(q.Size), terminalNumber(q.Capacity), staleMark(s), terminalAt(q.At, verbose))
-	if !verbose {
-		if q.NetRate != nil {
-			fmt.Fprintf(out, "; net %s queue units/s%s\n", terminalSigned(q.NetRate.Value), staleMark(s))
-		} else {
-			fmt.Fprintf(out, "; net change %s\n", unavailable)
-		}
-	} else if q.NetRate != nil {
+		terminalNumber(q.Size), terminalNumber(q.Capacity), staleMark(s), terminalAt(q.At))
+	if q.NetRate != nil {
 		fmt.Fprintln(out)
 		fmt.Fprintf(out, "    Net change: %s queue units/s%s%s\n", terminalSigned(q.NetRate.Value), staleMark(s),
-			terminalIntervalSpan(q.NetRate.inspectWindow, verbose))
+			terminalIntervalSpan(q.NetRate.inspectWindow))
 	} else {
 		fmt.Fprintf(out, "\n    Net change: %s\n", unavailable)
 	}
-	if verbose && q.Trend != nil {
+	if q.Trend != nil {
 		fmt.Fprintf(out, "    Occupancy change: %s percentage points%s%s\n", terminalSigned(q.Trend.Value), staleMark(s),
-			terminalIntervalSpan(q.Trend.inspectWindow, true))
+			terminalIntervalSpan(q.Trend.inspectWindow))
 	}
 	if f := q.Failures; f != nil {
 		fmt.Fprintf(out, "    Log records in same interval: %s enqueue failed; %s in failed sends\n", terminalDelta(f.Enqueue), terminalDelta(f.Send))
@@ -161,82 +150,39 @@ func writeTerminalQueue(out io.Writer, g overviewGroup, s overviewSeries, verbos
 	}
 }
 
-func writeTerminalRates(out io.Writer, g overviewGroup, label string, verbose bool) {
-	if !verbose && len(g.Series) > 1 && !slices.ContainsFunc(g.Series, func(s overviewSeries) bool { return s.componentName != "" }) {
-		// Counts describe evidence availability, not combined rates. Do not
-		// choose a representative series or combine independent observations.
-		var measured, zero, stale int
-		for _, s := range g.Series {
-			if s.Rate != nil {
-				measured++
-				if s.Rate.Value == 0 {
-					zero++
-				}
-				if s.stale() {
-					stale++
-				}
-			}
-		}
-		fmt.Fprintf(out, "  %s: %d measured series (%d with zero rate", label, measured, zero)
-		if stale > 0 {
-			fmt.Fprintf(out, "; %d older*", stale)
-		}
-		fmt.Fprintln(out, "); see --verbose")
-		return
-	}
+func writeTerminalRates(out io.Writer, g overviewGroup, label string) {
 	for _, s := range g.Series {
 		if s.Rate == nil {
 			continue
 		}
 		fmt.Fprintf(out, "  %s (%s): %s %s%s%s\n", label, terminalSeriesLabel(s), terminalNumber(s.Rate.Value), humanCodes([]string{g.Unit}),
-			staleMark(s), terminalIntervalSpan(s.Rate.inspectWindow, verbose))
+			staleMark(s), terminalIntervalSpan(s.Rate.inspectWindow))
 	}
 }
 
-func writeTerminalProcess(out io.Writer, name string, g overviewGroup, s overviewSeries, verbose, hasBudgets bool) {
+func writeTerminalProcess(out io.Writer, name string, g overviewGroup, s overviewSeries) {
 	mark := staleMark(s)
-	if !verbose && !hasBudgets && (g.Kind == metrics.ProcessCPU || g.Kind == metrics.ProcessRSS) {
-		if g.Kind == metrics.ProcessCPU {
-			fmt.Fprintf(out, "  %s: %s%s latest", name, formatOverviewValue(s.Rate.Value, g.Unit), mark)
-			if avg := s.CPUAverage; avg != nil {
-				fmt.Fprintf(out, "; %s%s average", formatOverviewValue(avg.Value, g.Unit), mark)
-			}
-			if peak := s.CPUPeak; peak != nil {
-				fmt.Fprintf(out, "; %s%s sampled interval peak", formatOverviewValue(peak.Value, g.Unit), mark)
-			}
-		} else {
-			fmt.Fprintf(out, "  %s: %s%s", name, formatOverviewValue(s.Instant.Value, g.Unit), mark)
-			if change := s.RSSGrowth; change != nil {
-				fmt.Fprintf(out, "; %s%s net change over %s", terminalSignedResource(change.Value, g.Unit), mark, terminalSpan(change.inspectWindow))
-			}
-			if peak := s.RSSPeak; peak != nil {
-				fmt.Fprintf(out, "; %s%s sampled peak", formatOverviewValue(peak.Value, g.Unit), mark)
-			}
-		}
-		fmt.Fprintln(out)
-		return
-	}
 	latest := ""
 	if g.Kind == metrics.ProcessCPU {
 		latest = " latest"
 	}
 	if s.Rate != nil {
-		fmt.Fprintf(out, "  %s: %s%s%s%s\n", name, formatOverviewValue(s.Rate.Value, g.Unit), mark, latest, terminalIntervalSpan(s.Rate.inspectWindow, verbose))
+		fmt.Fprintf(out, "  %s: %s%s%s%s\n", name, formatOverviewValue(s.Rate.Value, g.Unit), mark, latest, terminalIntervalSpan(s.Rate.inspectWindow))
 	} else {
-		fmt.Fprintf(out, "  %s: %s%s%s\n", name, formatOverviewValue(s.Instant.Value, g.Unit), mark, terminalAt(s.Instant.At, verbose))
+		fmt.Fprintf(out, "  %s: %s%s%s\n", name, formatOverviewValue(s.Instant.Value, g.Unit), mark, terminalAt(s.Instant.At))
 	}
-	writeTerminalProcessWindow(out, "Average", s.CPUAverage, g.Unit, mark, false, verbose)
-	writeTerminalProcessWindow(out, "Sampled interval peak", s.CPUPeak, g.Unit, mark, false, verbose)
-	writeTerminalProcessWindow(out, "Change", s.RSSGrowth, g.Unit, mark, true, verbose)
+	writeTerminalProcessWindow(out, "Average", s.CPUAverage, g.Unit, mark, false)
+	writeTerminalProcessWindow(out, "Sampled interval peak", s.CPUPeak, g.Unit, mark, false)
+	writeTerminalProcessWindow(out, "Change", s.RSSGrowth, g.Unit, mark, true)
 	if s.RSSPeak != nil {
-		writeTerminalProcessWindow(out, "Sampled peak", &s.RSSPeak.overviewInterval, g.Unit, mark, false, verbose)
-		if verbose && !s.RSSPeak.From.Equal(s.RSSPeak.Through) {
+		writeTerminalProcessWindow(out, "Sampled peak", &s.RSSPeak.overviewInterval, g.Unit, mark, false)
+		if !s.RSSPeak.From.Equal(s.RSSPeak.Through) {
 			fmt.Fprintf(out, "      Peak captured at %s\n", overviewTime(s.RSSPeak.At))
 		}
 	}
 }
 
-func writeTerminalProcessWindow(out io.Writer, name string, observation *overviewInterval, unit, mark string, signed, verbose bool) {
+func writeTerminalProcessWindow(out io.Writer, name string, observation *overviewInterval, unit, mark string, signed bool) {
 	if observation == nil {
 		return
 	}
@@ -244,7 +190,7 @@ func writeTerminalProcessWindow(out io.Writer, name string, observation *overvie
 	if signed {
 		value = terminalSignedResource(observation.Value, unit)
 	}
-	fmt.Fprintf(out, "    %s: %s%s%s\n", name, value, mark, terminalIntervalSpan(observation.inspectWindow, verbose))
+	fmt.Fprintf(out, "    %s: %s%s%s\n", name, value, mark, terminalIntervalSpan(observation.inspectWindow))
 	if budget := observation.Budget; budget != nil {
 		percent, headroom := unavailable, unavailable
 		if budget.UsedPercent != nil {
@@ -289,35 +235,15 @@ func terminalDelta(delta *rules.CounterDelta) string {
 	return terminalNumber(delta.Delta)
 }
 
-func terminalAt(at time.Time, verbose bool) string {
-	if verbose {
-		return " · at " + overviewTime(at)
-	}
-	return ""
+func terminalAt(at time.Time) string {
+	return " · at " + overviewTime(at)
 }
 
-func terminalIntervalSpan(w inspectWindow, verbose bool) string {
+func terminalIntervalSpan(w inspectWindow) string {
 	if w.From.Equal(w.Through) {
-		return terminalAt(w.Through, verbose)
+		return terminalAt(w.Through)
 	}
-	if verbose {
-		return " · " + terminalWindow(w)
-	}
-	return " · over " + terminalSpan(w)
-}
-
-func (r InspectOverview) writeTerminalZeroCounters(out io.Writer) bool {
-	var zero []coverageTarget
-	for _, c := range slices.Concat(r.CounterRules, r.ExporterFailureRules, r.ReceiverRefusalRules) {
-		if slices.ContainsFunc(c.Series, func(s rules.CounterTarget) bool { return s.Evidence != nil && s.Evidence.Delta == 0 }) {
-			zero = append(zero, coverageTarget{strings.ToLower(c.Title), counterSignal(c)})
-		}
-	}
-	if len(zero) == 0 {
-		return false
-	}
-	fmt.Fprintf(out, "\n  Zero counter change (some series): %s.\n", formatCoverageTargets(zero))
-	return true
+	return " · " + terminalWindow(w)
 }
 
 func (r InspectOverview) writeTerminalCheckEvidence(out io.Writer) bool {

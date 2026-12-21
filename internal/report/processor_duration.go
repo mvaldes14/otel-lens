@@ -77,7 +77,7 @@ func (s processorDurationSeries) terminalLabel() string {
 	return withComponentName(s.Component+" "+s.Label, s.componentName)
 }
 
-func writeTerminalProcessorDuration(out io.Writer, groups []processorDurationGroup, verbose bool) bool {
+func writeTerminalProcessorDuration(out io.Writer, groups []processorDurationGroup) bool {
 	wrote := false
 	for _, g := range groups {
 		for _, s := range g.Series {
@@ -96,9 +96,7 @@ func writeTerminalProcessorDuration(out io.Writer, groups []processorDurationGro
 			fmt.Fprintf(out, "  %s [%s]: P50 %s; P95 %s; %d %s%s · %s\n", s.terminalLabel(), g.Signal,
 				terminalDurationEstimate(w.EstimatedP50), terminalDurationEstimate(w.EstimatedP95), w.Operations,
 				noun, durationStaleMark(s), terminalWindow(w.inspectWindow))
-			if verbose {
-				fmt.Fprintf(out, "    Source: %s (classic histogram)\n", s.Metric)
-			}
+			fmt.Fprintf(out, "    Source: %s (classic histogram)\n", s.Metric)
 		}
 	}
 	return wrote

@@ -56,10 +56,8 @@ func (r InspectOverview) terminalVerbose(width int) []byte {
 	fmt.Fprintln(&out, "\nMEASURED OBSERVATIONS")
 	writeTerminalInvestigations(&out, r.ExporterInvestigations)
 	writeTerminalQueueContext(&out, r.QueueContext)
-	hasObservations := r.writeTerminalMeasurements(&out, true)
-	if true {
-		hasObservations = r.writeTerminalCheckEvidence(&out) || hasObservations
-	}
+	hasObservations := r.writeTerminalMeasurements(&out)
+	hasObservations = r.writeTerminalCheckEvidence(&out) || hasObservations
 	if !hasObservations {
 		fmt.Fprintln(&out, "  No separate runtime observations available; see coverage below.")
 	}
