@@ -216,7 +216,7 @@ func TestLastMissingResourceIsNotReportedAsCurrent(t *testing.T) {
 func TestSingleSampleReportsInsufficientEvidence(t *testing.T) {
 	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	out := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{counter: 0})}))
-	if !strings.Contains(out, "Insufficient collection intervals: need at least two valid scrapes.") || strings.Contains(out, "No issues detected in available measurements.") {
+	if !strings.Contains(out, "Insufficient collection intervals: need two consecutive valid scrapes.") || strings.Contains(out, "No issues detected in available measurements.") {
 		t.Fatalf("single sample was overstated:\n%s", out)
 	}
 }
@@ -235,7 +235,7 @@ func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
 		t.Fatal("failed scrape gap bridged for diagnosis")
 	}
 	out := report(r)
-	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient collection intervals: need at least two valid scrapes.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient collection intervals: need two consecutive valid scrapes.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
