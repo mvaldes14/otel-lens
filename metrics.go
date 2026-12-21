@@ -54,7 +54,7 @@ type measurement struct {
 	component, role, signal, identity                       string
 	rates                                                   map[string]float64
 	available                                               map[string]bool
-	throughputSignals, failureSeen, queueSignals            map[string]bool
+	queueSignals                                            map[string]bool
 	failures                                                map[string]failureMeasurement
 	queue, queueSize, queueCapacity, queuePeak, queueGrowth float64
 	hasQueue, hasQueuePeak, hasQueueGrowth, queueObserved   bool
@@ -64,6 +64,10 @@ type issue struct{ severity, component, signal, text, value string }
 type result struct {
 	attempted, samples                             int
 	hasValidInterval, hasDiagnosticEvidence        bool
+	hasReceiverRefusalEvaluation                   bool
+	hasExporterSendFailureEvaluation               bool
+	hasExporterEnqueueFailureEvaluation            bool
+	hasQueueEvaluation                             bool
 	elapsed                                        float64
 	components                                     []measurement
 	issues                                         []issue
