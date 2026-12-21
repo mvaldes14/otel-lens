@@ -67,9 +67,9 @@ EXPORTERS                 Logs/s  Points/s  Spans/s        Queue
 4 issues detected.
 ```
 
-## Scope
+## Scope and limitations
 
-Single-package CLI; no JSON, watch mode, static audit, pipeline reconstruction, process budgets, histograms, processor duration, or automatic remediation. It reports supported receiver accepted rates, processor incoming rates, exporter sent rates, process CPU/RSS/heap/uptime, refusal/send/enqueue increases, and paired exporter queue utilization. Missing or ambiguous series are not combined. Processor rates require `processor` and `otel_signal` labels. Queues require matching `exporter`, signal and remaining labels for size/capacity. Queue output includes signed net units/s when nonzero and capacity is unchanged across adjacent valid samples.
+Single-package CLI; no JSON, watch mode, static audit, pipeline reconstruction, process budgets, histograms, processor duration, or automatic remediation. It reports supported receiver accepted rates, processor incoming rates, exporter sent rates, process CPU/RSS/heap/uptime, refusal/send/enqueue increases, and paired exporter queue utilization. Throughput measurements can remain available when diagnostic evidence is insufficient; the report says so rather than implying no issues. Missing or ambiguous series are not combined. Processor rates require `processor` and `otel_signal` labels. Queues require matching `exporter`, signal and remaining labels for size/capacity. Queue output includes signed net units/s when nonzero and capacity is unchanged across adjacent valid samples.
 
 Read-only live validation succeeded against Contrib and SigNoz gateways with 60s windows, 5s cadence, and 13 samples. Actual output is attached to PR #46. Use a stable, single-Collector endpoint for per-process rates. For Kubernetes, port-forward one named pod, not a Service VIP:
 
@@ -80,11 +80,3 @@ otel-lens --endpoint http://127.0.0.1:18888/metrics \
 ```
 
 A load-balanced Service may route separate or reconnected HTTP connections to different Collector processes. Their counters, queues, and resource values have different histories; comparing or joining them can create apparent resets, jumps, or misleading per-instance rates. The CLI does not aggregate replicas. `target_info{service_instance_id=...}` was available on live endpoints, but it is optional and the value is currently ignored. A reliable identity guard would have to scope counters, queue streaks, CPU/resource peaks, and partial metadata consistently; that is more than a cheap local check, so implementation is deferred. This is not a distribution-wide compatibility claim.
-
-## Legacy retirement inventory
-
-The rewritten root CLI is primary; legacy implementation remains intact for this PR. See [legacy retirement plan](docs/legacy-retirement.md) for exact code, fixtures, dependencies, docs, Taskfile/CI, Docker, and release-workflow cleanup. No legacy code is deleted here. Sanitized Collector exposition captures remain preserved.
-
-## Size and dependencies
-
-At this revision: production Go LOC is below 1,000 in the five root files (excluding tests), versus 10,208 on `main` at PR creation. No module dependencies added; the rewrite uses the existing Prometheus exposition parser. Legacy implementation remains untouched on this branch.

@@ -1,7 +1,0 @@
-# Synthetic exposition; names and labels are illustrative, NOT verified for any Collector release.
-# TYPE otelcol_exporter_queue_size gauge
-otelcol_exporter_queue_size{exporter="otlp/backend"} 8
-# TYPE otelcol_exporter_queue_capacity gauge
-otelcol_exporter_queue_capacity{exporter="otlp/backend"} 10
-# TYPE otelcol_exporter_enqueue_failed_spans counter
-otelcol_exporter_enqueue_failed_spans{exporter="otlp/backend"} 3
