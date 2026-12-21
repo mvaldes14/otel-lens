@@ -16,9 +16,13 @@ jobs:
         uses: mvaldes14/gh-actions/go-ci@3e3706e3d0ef87725a7c2a48ccf421d059d53979
         with:
           go-version-file: go.mod
+      - name: Build rewritten CLI
+        run: |
+          mkdir -p .build
+          go build -o .build/otel-lens .
       - name: Check formatting
         run: |
-          unformatted=$(gofmt -l cmd internal)
+          unformatted=$(gofmt -l *.go cmd internal)
           if [ -n "$unformatted" ]; then
             printf 'Unformatted Go files:\n%s\n' "$unformatted"
             exit 1

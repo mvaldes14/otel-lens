@@ -1,0 +1,275 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func sampleAt(sec int, values map[seriesKey]float64) sample {
+	return sample{at: time.Unix(int64(sec), 0), values: values}
+}
+func qsample(sec int, size float64, includeSize, includeCap bool) sample {
+	values := map[seriesKey]float64{}
+	k := seriesKey{component: "exp", signal: "logs", labels: "exporter=exp"}
+	if includeSize {
+		k.name = "exporter_queue_size"
+		values[k] = size
+	}
+	if includeCap {
+		k.name = "exporter_queue_capacity"
+		values[k] = 100
+	}
+	return sampleAt(sec, values)
+}
+func TestQueueSustainedSeverityAndRecovery(t *testing.T) {
+	tests := []struct {
+		name     string
+		samples  []sample
+		severity string
+	}{
+		{"96 then 82 is warn", []sample{qsample(1, 96, true, true), qsample(2, 82, true, true)}, "WARN"},
+		{"82 then 96 remains warn", []sample{qsample(1, 82, true, true), qsample(2, 96, true, true)}, "WARN"},
+		{"96 then 97 critical", []sample{qsample(1, 96, true, true), qsample(2, 97, true, true)}, "CRITICAL"},
+		{"warning retained after recovery", []sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}, "WARN"},
+		{"critical retained after recovery", []sample{qsample(1, 96, true, true), qsample(2, 97, true, true), qsample(3, 0, true, true)}, "CRITICAL"},
+		{"critical streak reset by failed scrape", []sample{qsample(1, 96, true, true), {at: time.Unix(2, 0), err: "offline"}, qsample(3, 97, true, true)}, ""},
+		{"warning persists but critical streak is one", []sample{qsample(1, 96, true, true), qsample(2, 82, true, true), qsample(3, 96, true, true)}, "WARN"},
+		{"failed scrape breaks run", []sample{qsample(1, 90, true, true), {at: time.Unix(2, 0), err: "offline"}, qsample(3, 90, true, true)}, ""},
+		{"one high then recovery", []sample{qsample(1, 96, true, true), qsample(2, 0, true, true)}, ""},
+		{"missing size unavailable", []sample{qsample(1, 0, false, true), qsample(2, 0, false, true)}, ""},
+		{"zero capacity unavailable", []sample{sampleAt(1, map[seriesKey]float64{{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}: 99, {name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}: 0}), sampleAt(2, map[seriesKey]float64{{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}: 99, {name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}: 0})}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := analyze(tt.samples)
+			got := ""
+			for _, i := range r.issues {
+				if strings.HasPrefix(i.text, "queue ") {
+					got = i.severity
+				}
+			}
+			if got != tt.severity {
+				t.Fatalf("severity=%q want %q; issues=%+v", got, tt.severity, r.issues)
+			}
+		})
+	}
+}
+
+func TestQueueSeverityAndPeakAggregateIndependentlyAcrossSeries(t *testing.T) {
+	values := func(sec int, a, b float64) sample {
+		m := map[seriesKey]float64{}
+		for _, x := range []struct {
+			label string
+			size  float64
+		}{{"a", a}, {"b", b}} {
+			base := seriesKey{component: "exp", signal: "logs", labels: "exporter=exp,queue=" + x.label}
+			size := base
+			size.name = "exporter_queue_size"
+			capacity := base
+			capacity.name = "exporter_queue_capacity"
+			m[size] = x.size
+			m[capacity] = 100
+		}
+		return sampleAt(sec, m)
+	}
+	r := analyze([]sample{values(1, 96, 82), values(2, 97, 82), values(3, 0, 99)})
+	for _, i := range r.issues {
+		if strings.HasPrefix(i.text, "queue ") {
+			if i.severity != "CRITICAL" || i.value != "peak 99%" {
+				t.Fatalf("finding=%+v", i)
+			}
+			return
+		}
+	}
+	t.Fatalf("queue finding missing: %+v", r.issues)
+}
+
+func TestQueuePeakIncludesFirstElevatedSample(t *testing.T) {
+	r := analyze([]sample{qsample(1, 96, true, true), qsample(2, 82, true, true)})
+	for _, i := range r.issues {
+		if strings.HasPrefix(i.text, "queue ") {
+			if i.severity != "WARN" || i.value != "peak 96%" {
+				t.Fatalf("finding=%+v", i)
+			}
+			return
+		}
+	}
+	t.Fatalf("queue issue missing: %+v", r.issues)
+}
+
+func TestQueueGrowthUsesMatchingCapacityAndActualTime(t *testing.T) {
+	r := analyze([]sample{qsample(1, 20, true, true), qsample(6, 30, true, true)})
+	if !r.hasDiagnosticEvidence {
+		t.Fatal("two valid queue observations should permit a queue assessment")
+	}
+	for _, m := range r.components {
+		if m.role == "exporter" && m.hasQueueGrowth {
+			if m.queueGrowth != 2 {
+				t.Fatalf("growth=%v want 2 queue units/s", m.queueGrowth)
+			}
+			return
+		}
+	}
+	t.Fatalf("queue growth unavailable: %+v", r.components)
+}
+
+func TestQueueGrowthStopsAtCapacityChangesAndFailedScrapes(t *testing.T) {
+	changed := analyze([]sample{qsample(1, 20, true, true), sampleAt(6, map[seriesKey]float64{{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}: 30, {name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}: 200})})
+	failed := analyze([]sample{qsample(1, 20, true, true), {at: time.Unix(3, 0), err: "offline"}, qsample(6, 30, true, true)})
+	for _, r := range []result{changed, failed} {
+		for _, m := range r.components {
+			if m.hasQueueGrowth {
+				t.Fatalf("invalid growth bridged: %+v", m)
+			}
+		}
+	}
+}
+
+func TestRatesUseActualValidSeriesIntervals(t *testing.T) {
+	k := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	reset := seriesKey{name: "exporter_sent_spans", component: "exp", signal: "traces", labels: "exporter=exp"}
+	samples := []sample{sampleAt(1, map[seriesKey]float64{k: 100, reset: 10}), sampleAt(3, map[seriesKey]float64{k: 120, reset: 2}), {at: time.Unix(4, 0), err: "failed"}, sampleAt(9, map[seriesKey]float64{k: 180, reset: 12}), sampleAt(11, map[seriesKey]float64{k: 200, reset: 16})}
+	r := analyze(samples)
+	var recv, exp float64
+	for _, m := range r.components {
+		if m.component == "otlp" {
+			recv = m.rates["logs"]
+		}
+		if m.component == "exp" {
+			exp = m.rates["traces"]
+		}
+	}
+	if recv != 10 {
+		t.Fatalf("receiver rate=%v want 10", recv)
+	}
+	if exp != 2 {
+		t.Fatalf("exporter rate=%v want 2 after reset and gap", exp)
+	}
+}
+func TestCPUAverageAndSampledPeakUseElapsedIntervals(t *testing.T) {
+	k := seriesKey{name: "process_cpu_seconds"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{k: 1}), sampleAt(3, map[seriesKey]float64{k: 1.2}), sampleAt(8, map[seriesKey]float64{k: 1.4})})
+	if !r.hasCPU || r.cpuAvg < 0.057 || r.cpuAvg > 0.058 || r.cpuPeak < 0.099 || r.cpuPeak > 0.101 {
+		t.Fatalf("cpu avg=%v peak=%v available=%v", r.cpuAvg, r.cpuPeak, r.hasCPU)
+	}
+}
+
+func TestProcessorSignalsAndFanoutStaySeparate(t *testing.T) {
+	pLogs := seriesKey{name: "processor_incoming_items", component: "attrs", signal: "logs", labels: "processor=attrs"}
+	pMetrics := seriesKey{name: "processor_incoming_items", component: "attrs", signal: "metrics", labels: "processor=attrs"}
+	e1 := seriesKey{name: "exporter_sent_spans", component: "one", signal: "traces", labels: "exporter=one"}
+	e2 := seriesKey{name: "exporter_sent_spans", component: "two", signal: "traces", labels: "exporter=two"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{pLogs: 1, pMetrics: 2, e1: 10, e2: 20}), sampleAt(3, map[seriesKey]float64{pLogs: 5, pMetrics: 8, e1: 14, e2: 28})})
+	if len(rowsForRole(r.components, "processor")) != 1 {
+		t.Fatalf("processor signals did not share row: %+v", r.components)
+	}
+	var processor measurement
+	for _, m := range r.components {
+		if m.role == "processor" {
+			processor = m
+		}
+	}
+	if processor.rates["logs"] != 2 || processor.rates["metrics"] != 3 {
+		t.Fatalf("processor rates=%v", processor.rates)
+	}
+	if len(rowsForRole(r.components, "exporter")) != 2 {
+		t.Fatalf("exporters combined: %+v", r.components)
+	}
+}
+func TestExporterSignalsShareRowOnlyWhenUnambiguous(t *testing.T) {
+	logs := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	metrics := seriesKey{name: "exporter_sent_metric_points", component: "exp", signal: "metrics", labels: "exporter=exp"}
+	combined := analyze([]sample{sampleAt(1, map[seriesKey]float64{logs: 0, metrics: 0}), sampleAt(2, map[seriesKey]float64{logs: 1, metrics: 2})})
+	rows := rowsForRole(combined.components, "exporter")
+	if len(rows) != 1 || rows[0].rates["logs"] != 1 || rows[0].rates["metrics"] != 2 {
+		t.Fatalf("expected one row with both signals: %+v", rows)
+	}
+	a := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp,stream=a"}
+	b := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp,stream=b"}
+	ambiguous := analyze([]sample{sampleAt(1, map[seriesKey]float64{a: 0, b: 0}), sampleAt(2, map[seriesKey]float64{a: 1, b: 1})})
+	if len(rowsForRole(ambiguous.components, "exporter")) != 2 {
+		t.Fatalf("ambiguous series collapsed: %+v", ambiguous.components)
+	}
+}
+
+func TestFailureCountersCreateIndependentWarnings(t *testing.T) {
+	send := seriesKey{name: "exporter_send_failed_spans", component: "exp", signal: "traces", labels: "exporter=exp"}
+	enqueue := seriesKey{name: "exporter_enqueue_failed_metric_points", component: "exp", signal: "metrics", labels: "exporter=exp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{send: 0, enqueue: 0}), sampleAt(3, map[seriesKey]float64{send: 4, enqueue: 6})})
+	if len(r.issues) != 2 {
+		t.Fatalf("issues=%+v", r.issues)
+	}
+}
+
+func TestLastMissingResourceIsNotReportedAsCurrent(t *testing.T) {
+	rss := seriesKey{name: "process_memory_rss"}
+	heap := seriesKey{name: "process_runtime_heap_alloc_bytes"}
+	uptime := seriesKey{name: "process_uptime"}
+	other := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{rss: 100 << 20, heap: 40 << 20, uptime: 3600}), sampleAt(2, map[seriesKey]float64{other: 0})})
+	if r.hasRSS || !r.hasRSSPeak || r.hasHeap || r.hasUptime {
+		t.Fatalf("stale resource flags: %+v", r)
+	}
+}
+
+func TestSingleSampleReportsInsufficientEvidence(t *testing.T) {
+	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	out := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{counter: 0})}))
+	if !strings.Contains(out, "Insufficient evidence: no valid adjacent measurement intervals.") || strings.Contains(out, "No issues detected in available measurements.") {
+		t.Fatalf("single sample was overstated:\n%s", out)
+	}
+}
+
+func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
+	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	rss := seriesKey{name: "process_memory_rss"}
+	heap := seriesKey{name: "process_runtime_heap_alloc_bytes"}
+	uptime := seriesKey{name: "process_uptime"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{counter: 0, rss: 100 << 20, heap: 40 << 20, uptime: 3600}),
+		{at: time.Unix(2, 0), err: "offline"},
+		sampleAt(3, map[seriesKey]float64{counter: 10, rss: 120 << 20, heap: 60 << 20, uptime: 7200}),
+	})
+	if r.hasDiagnosticEvidence {
+		t.Fatal("failed scrape gap bridged for diagnosis")
+	}
+	out := report(r)
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient evidence: no valid adjacent measurement intervals.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in report:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "No issues detected in available measurements.") {
+		t.Fatalf("misleading no-issues message:\n%s", out)
+	}
+}
+
+func TestRateCellPreservesZeroSmallPositiveAndUnavailable(t *testing.T) {
+	m := measurement{rates: map[string]float64{"zero": 0, "small": 0.04, "boundary": 0.1}, available: map[string]bool{"zero": true, "small": true, "boundary": true}}
+	for signal, want := range map[string]string{"zero": "0.0", "small": "<0.1", "boundary": "0.1", "missing": "-"} {
+		if got := rateCell(m, signal); got != want {
+			t.Errorf("%s: got %q want %q", signal, got, want)
+		}
+	}
+}
+
+func TestReportAlwaysShowsMeasurementsAndIsStable(t *testing.T) {
+	r := result{attempted: 2, samples: 2, hasDiagnosticEvidence: true, elapsed: 30, components: []measurement{{component: "otlp", role: "receiver", rates: map[string]float64{"logs": 191}, available: map[string]bool{"logs": true}}}, hasRSS: true, rss: 382 << 20, rssPeak: 429 << 20, hasHeap: true, heap: 170 << 20, hasUptime: true, uptime: 2*86400 + 19*3600}
+	out := report(r)
+	for _, want := range []string{"No issues detected in available measurements.", "RECEIVERS", "otlp", "191", "Memory", "Uptime    2d 19h"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in report:\n%s", want, out)
+		}
+	}
+	if out != report(r) {
+		t.Fatal("report is not deterministic")
+	}
+}
+func TestAnalyzeCounterResetStillFindsLaterIncrease(t *testing.T) {
+	k := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{k: 8}), sampleAt(3, map[seriesKey]float64{k: 2}), sampleAt(5, map[seriesKey]float64{k: 5})})
+	if len(r.issues) != 1 || r.issues[0].value != "3" {
+		t.Fatalf("issues=%+v", r.issues)
+	}
+}

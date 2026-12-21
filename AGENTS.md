@@ -8,8 +8,9 @@ Current CLI is a prototype, not production-troubleshooting-ready. Read `README.m
 
 ## Runtime product priorities
 
-The primary product is runtime troubleshooting through
-`otellens inspect`.
+The primary product is runtime troubleshooting through the standalone
+`otel-lens` CLI in the repository root. It samples one running Collector's
+metrics endpoint without requiring configuration.
 
 - Prioritize useful measurements from running Collectors.
 - Runtime inspection must work without Collector configuration.
@@ -38,13 +39,13 @@ The primary product is runtime troubleshooting through
 - Verify metric interpretations against source documentation and tested evidence. Verify family type, units, semantics, and identity labels before using them; treat version as provenance, not eligibility.
 - Do not infer processor trouble from ingress/egress differences, map component metrics to pipelines from config names alone, or claim root cause/end-to-end telemetry loss without evidence.
 - Keep output deterministic and redacted. Do not emit raw config IDs/settings, endpoint credentials, scrape bodies, or sensitive labels.
-- Preserve audit JSON v1. Treat inspect/diagnose report changes as compatibility-sensitive; stop and ask before a breaking contract change.
+- Preserve legacy audit JSON v1 and legacy `inspect`/`diagnose` contracts while those packages remain. Root `otel-lens` has a separate terminal-only contract; do not imply legacy report schemas apply to it.
 
 ## Code and tests
 
-- Go project. Keep business logic in `internal/`; CLI entrypoint is `cmd/otellens`.
-- Follow existing package patterns and favor focused changes with tests and deterministic golden output where applicable.
-- Run `gofmt` on changed Go files. Standard verification: `task check` (format check, vet, tests, build, CLI help smoke test). Run targeted tests while iterating.
+- Primary rewrite is a single Go package in root (`main.go`, `scrape.go`, `metrics.go`, `evaluate.go`, `report.go`); root tests target this CLI. Legacy `cmd/otellens` and `internal/` packages remain preserved pending retirement and are not the primary runtime path.
+- Keep changes in the root package unless a task explicitly targets legacy code. Do not introduce packages or dependencies for the minimal rewrite.
+- Run `gofmt` on changed Go files. Standard verification: `task check` (format check, vet, rewrite and legacy tests, rewritten CLI build, help smoke test). `go install .` installs rewritten `otel-lens` CLI.
 - Runtime regression fixtures are documented in `testdata/runtime/README.md`; do not treat them as blanket support for all Collector distributions.
 
 ## Execution and Delivery

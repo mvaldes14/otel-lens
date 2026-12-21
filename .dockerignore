@@ -3,5 +3,6 @@
 coverage.out
 .build
 otellens
+otel-lens
 testdata
 *.md

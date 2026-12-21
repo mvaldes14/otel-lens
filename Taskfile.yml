@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  BIN: .build/otellens
+  BIN: .build/otel-lens
 
 tasks:
   default:
@@ -13,7 +13,7 @@ tasks:
     desc: Check Go formatting without modifying files
     cmds:
       - |
-        unformatted=$(gofmt -l cmd internal)
+        unformatted=$(gofmt -l *.go cmd internal)
         if [ -n "$unformatted" ]; then
           printf 'Unformatted Go files:\n%s\n' "$unformatted"
           exit 1
@@ -25,15 +25,20 @@ tasks:
       - go vet ./...
 
   test:
-    desc: Run unit tests
+    desc: Test rewritten single-package CLI
     cmds:
-      - go test ./...
+      - go test .
+
+  test-legacy:
+    desc: Test preserved legacy packages pending retirement
+    cmds:
+      - go test ./cmd/... ./internal/...
 
   build:
     desc: Build the CLI locally
     cmds:
       - mkdir -p .build
-      - go build -o {{.BIN}} ./cmd/otellens
+      - go build -o {{.BIN}} .
 
   smoke:
     desc: Build and print CLI help
@@ -47,4 +52,5 @@ tasks:
       - task: fmt
       - task: vet
       - task: test
+      - task: test-legacy
       - task: smoke
