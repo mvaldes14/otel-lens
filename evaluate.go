@@ -54,6 +54,7 @@ func analyze(samples []sample) result {
 		if previous != nil {
 			elapsed := s.at.Sub(previousAt).Seconds()
 			if elapsed > 0 {
+				r.hasValidInterval = true
 				for k, value := range s.values {
 					old, ok := previous[k]
 					if !ok || value < old {
@@ -207,7 +208,6 @@ func analyze(samples []sample) result {
 		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
 		m.rates[signal] = stat.delta / stat.seconds
 		m.available[signal] = true
-		r.hasDiagnosticEvidence = true
 	}
 	processResources(&r, samples, series)
 	// Counter findings show largest independent series delta, never a sum across series.
