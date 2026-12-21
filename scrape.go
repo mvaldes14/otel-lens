@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -84,6 +85,9 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 				continue
 			}
 			seen[key] = true
+			if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+				continue
+			}
 			out.values[key] = value
 		}
 	}

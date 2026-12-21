@@ -8,7 +8,7 @@ otel-lens --endpoint http://localhost:8888/metrics \
   --duration 30s --interval 5s --timeout 10s
 ```
 
-Defaults: 30s / 5s / 10s. Prometheus text exposition is parsed with `prometheus/common`. Rates use actual adjacent valid samples, per complete series identity. Queue pressure thresholds are initial defaults: **WARN >80%** and **CRITICAL >95%**, sustained for two consecutive valid observations. A later recovery does not erase finding. Missing measurements stay `-`; no findings is not a health claim.
+Defaults: 30s / 5s / 10s. Prometheus text exposition is parsed with `prometheus/common`. Rates use actual adjacent valid samples, per complete series identity. Queue pressure thresholds are initial defaults: **WARN >80%** and **CRITICAL >95%**, each requiring two consecutive valid observations. Peak occupancy includes isolated elevated samples and stays separate from sustained severity; later recovery does not erase findings. Missing measurements stay `-`; no findings is not a health claim.
 
 ## Fixture terminal output
 
@@ -46,7 +46,7 @@ OTEL LENS                         1s · 3 samples
 ISSUES
   WARN     otlp logs refused 92
   WARN     otlphttp/fixture logs enqueue failures 92
-  CRITICAL otlphttp/fixture logs queue reached 100%
+  CRITICAL otlphttp/fixture logs queue >95% sustained peak 100%
   WARN     otlphttp/fixture logs send failures 7
 
 RESOURCES
@@ -56,7 +56,7 @@ RESOURCES
   Uptime    0m
 
 RECEIVERS                 Logs/s  Points/s  Spans/s
-  otlp                       6.9         -        -
+  otlp                       7.0         -        -
 
 PROCESSORS                Logs/s  Points/s  Spans/s
   (no supported measurements)
@@ -71,8 +71,8 @@ EXPORTERS                 Logs/s  Points/s  Spans/s        Queue
 
 Single-package CLI; no JSON, watch mode, static audit, pipeline reconstruction, process budgets, histograms, processor duration, or automatic remediation. It reports supported receiver accepted rates, processor incoming rates, exporter sent rates, process CPU/RSS/heap/uptime, refusal/send/enqueue increases, and paired exporter queue utilization. Missing or ambiguous series are not combined. Processor rates require `processor` and `otel_signal` labels. Queues require matching `exporter`, signal and remaining labels for size/capacity. Queue output includes signed net units/s when nonzero and capacity is unchanged across adjacent valid samples.
 
-Read-only live validation succeeded against one Contrib service and one SigNoz service: 4s window, 2s cadence, 3 samples each. Actual output is attached to PR #46. These samples verify endpoint parsing and reporting for those live instances only, not a distribution-wide compatibility claim.
+Read-only live validation succeeded against Contrib and SigNoz gateways with 60s windows, 5s cadence, and 13 samples. Actual output is attached to PR #46. The Contrib service has two Collector backends with different `target_info` instance IDs; independent HTTP connections can land on different processes. The CLI keeps one client connection for a run, but does not inspect `target_info` or detect source changes if that connection is re-established. For stable per-process rates, target one Collector instance directly. This is not a distribution-wide compatibility claim.
 
 ## Size and dependencies
 
-At this revision: **827 production Go LOC** in the five root files (excluding tests), versus **10,208** on `main` at PR creation. No module dependencies added; the rewrite uses the existing Prometheus exposition parser. Legacy implementation remains untouched on this branch.
+At this revision: **893 production Go LOC** in the five root files (excluding tests), versus **10,208** on `main` at PR creation. No module dependencies added; the rewrite uses the existing Prometheus exposition parser. Legacy implementation remains untouched on this branch.

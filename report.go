@@ -35,7 +35,13 @@ func report(r result) string {
 		fmt.Fprintln(&b, "  CPU       — (insufficient samples)")
 	}
 	if r.hasRSS {
-		fmt.Fprintf(&b, "  Memory    %s      %s peak\n", bytesText(r.rss), bytesText(r.rssPeak))
+		if r.hasRSSPeak {
+			fmt.Fprintf(&b, "  Memory    %s      %s peak\n", bytesText(r.rss), bytesText(r.rssPeak))
+		} else {
+			fmt.Fprintf(&b, "  Memory    %s\n", bytesText(r.rss))
+		}
+	} else if r.hasRSSPeak {
+		fmt.Fprintf(&b, "  Memory    —           %s peak\n", bytesText(r.rssPeak))
 	} else {
 		fmt.Fprintln(&b, "  Memory    —")
 	}

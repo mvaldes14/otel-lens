@@ -50,17 +50,17 @@ type sample struct {
 }
 type measurement struct {
 	component, role, signal, identity                           string
-	rates, outgoingRates                                        map[string]float64
-	available, outgoingAvailable                                map[string]bool
+	rates                                                       map[string]float64
+	available                                                   map[string]bool
 	queue, queueGrowth                                          float64
 	hasQueue, hasQueueGrowth, queueObserved, throughputObserved bool
 }
 type issue struct{ severity, component, signal, text, value string }
 type result struct {
-	attempted, samples                          int
-	elapsed                                     float64
-	components                                  []measurement
-	issues                                      []issue
-	cpuAvg, cpuPeak, rss, rssPeak, heap, uptime float64
-	hasCPU, hasRSS, hasHeap, hasUptime          bool
+	attempted, samples                             int
+	elapsed                                        float64
+	components                                     []measurement
+	issues                                         []issue
+	cpuAvg, cpuPeak, rss, rssPeak, heap, uptime    float64
+	hasCPU, hasRSS, hasRSSPeak, hasHeap, hasUptime bool
 }

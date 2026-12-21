@@ -13,10 +13,10 @@ type intervalValue struct{ delta, seconds float64 }
 type counterKey struct{ name, component, signal, labels string }
 type findingKey struct{ component, signal, kind string }
 type queueState struct {
-	component, signal string
-	consecutive       int
-	highest           string
-	peak              float64
+	component, signal                       string
+	warningConsecutive, criticalConsecutive int
+	highest                                 string
+	peak                                    float64
 }
 
 func analyze(samples []sample) result {
@@ -41,7 +41,8 @@ func analyze(samples []sample) result {
 		if s.err != "" || len(s.values) == 0 {
 			previous = nil
 			for _, q := range queues {
-				q.consecutive = 0
+				q.warningConsecutive = 0
+				q.criticalConsecutive = 0
 			}
 			continue
 		}
@@ -59,7 +60,7 @@ func analyze(samples []sample) result {
 						continue
 					}
 					def, ok := lookupMetric(k.name)
-					if !ok || !def.counter {
+					if !ok || !def.counter || (!isThroughputMetric(k.name, def.role) && !isFailureMetric(k.name) && k.name != "process_cpu_seconds") {
 						continue
 					}
 					stat := series[k]
@@ -86,7 +87,8 @@ func analyze(samples []sample) result {
 		}
 		for id, q := range queues {
 			if _, ok := gaugePairs[id]; !ok {
-				q.consecutive = 0
+				q.warningConsecutive = 0
+				q.criticalConsecutive = 0
 			}
 		}
 		for id, pair := range gaugePairs {
@@ -101,7 +103,8 @@ func analyze(samples []sample) result {
 			m := getView(views, vk)
 			m.queueObserved = true
 			if id.component == "" || id.component == "unknown" || id.signal == "" || !okSize || !okCap || capacity <= 0 || size < 0 || math.IsNaN(size) || math.IsInf(size, 0) || math.IsNaN(capacity) || math.IsInf(capacity, 0) {
-				q.consecutive = 0
+				q.warningConsecutive = 0
+				q.criticalConsecutive = 0
 				continue
 			}
 			pct := size / capacity * 100
@@ -118,22 +121,28 @@ func analyze(samples []sample) result {
 					m.hasQueueGrowth = true
 				}
 			}
+			if pct > q.peak {
+				q.peak = pct
+			}
 			if pct > 80 {
-				q.consecutive++
-				if q.consecutive >= 2 {
-					severity := "WARN"
-					if pct > 95 {
-						severity = "CRITICAL"
-					}
-					if severityRank(severity) > severityRank(q.highest) {
-						q.highest = severity
-					}
-					if pct > q.peak {
-						q.peak = pct
-					}
-				}
+				q.warningConsecutive++
 			} else {
-				q.consecutive = 0
+				q.warningConsecutive = 0
+			}
+			if pct > 95 {
+				q.criticalConsecutive++
+			} else {
+				q.criticalConsecutive = 0
+			}
+			severity := ""
+			if q.warningConsecutive >= 2 {
+				severity = "WARN"
+			}
+			if q.criticalConsecutive >= 2 {
+				severity = "CRITICAL"
+			}
+			if severityRank(severity) > severityRank(q.highest) {
+				q.highest = severity
 			}
 		}
 		for k := range s.values {
@@ -172,11 +181,7 @@ func analyze(samples []sample) result {
 		if !ok {
 			continue
 		}
-		if k.name == "process_cpu_seconds" {
-			if !r.hasCPU {
-				r.cpuAvg = stat.delta / stat.seconds
-				r.hasCPU = true
-			}
+		if def.role == "process" {
 			continue
 		}
 		if !isThroughputMetric(k.name, def.role) {
@@ -191,13 +196,8 @@ func analyze(samples []sample) result {
 			rowSignal = signal
 		}
 		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
-		if def.role == "processor" && k.name == "processor_outgoing_items" {
-			m.outgoingRates[signal] = stat.delta / stat.seconds
-			m.outgoingAvailable[signal] = true
-		} else {
-			m.rates[signal] = stat.delta / stat.seconds
-			m.available[signal] = true
-		}
+		m.rates[signal] = stat.delta / stat.seconds
+		m.available[signal] = true
 	}
 	processResources(&r, samples, series)
 	// Counter findings show largest independent series delta, never a sum across series.
@@ -233,12 +233,23 @@ func analyze(samples []sample) result {
 		if q.highest == "" {
 			continue
 		}
-		id := findingKey{q.component, q.signal, "queue reached"}
+		id := findingKey{q.component, q.signal, "queue"}
 		old, ok := queueFindings[id]
-		if !ok || severityRank(q.highest) > severityRank(old.severity) || q.peak > queuePeaks[id] {
-			queueFindings[id] = issue{q.highest, q.component, q.signal, "queue reached", fmt.Sprintf("%.0f%%", q.peak)}
-			queuePeaks[id] = q.peak
+		severity, peak := q.highest, q.peak
+		if ok {
+			if severityRank(old.severity) > severityRank(severity) {
+				severity = old.severity
+			}
+			if queuePeaks[id] > peak {
+				peak = queuePeaks[id]
+			}
 		}
+		threshold := ">80% sustained"
+		if severity == "CRITICAL" {
+			threshold = ">95% sustained"
+		}
+		queueFindings[id] = issue{severity, q.component, q.signal, "queue " + threshold, fmt.Sprintf("peak %.0f%%", peak)}
+		queuePeaks[id] = peak
 	}
 	for _, v := range queueFindings {
 		r.issues = append(r.issues, v)
@@ -246,34 +257,33 @@ func analyze(samples []sample) result {
 	for _, m := range views {
 		r.components = append(r.components, *m)
 	}
-	// Queue labels include signal and exporter identity but omit destination labels. Join only when exactly one throughput row can receive it.
-	remove := map[int]bool{}
-	for i := range r.components {
-		q := r.components[i]
-		if q.role != "exporter" || !q.queueObserved || hasRate(q) {
+	// Join queue display only when component/signal identify one queue and one throughput row.
+	queueRows, throughputRows := map[findingKey][]int{}, map[findingKey][]int{}
+	for i, m := range r.components {
+		if m.role != "exporter" {
 			continue
 		}
-		candidate, count, queueCount := -1, 0, 0
-		for j := range r.components {
-			m := r.components[j]
-			if m.role != "exporter" || m.component != q.component || m.signal != q.signal {
-				continue
-			}
-			if m.queueObserved {
-				queueCount++
-			}
-			if m.throughputObserved {
-				candidate = j
-				count++
-			}
+		key := findingKey{m.component, m.signal, ""}
+		if m.queueObserved {
+			queueRows[key] = append(queueRows[key], i)
 		}
-		if count == 1 && queueCount == 1 {
-			r.components[candidate].queue = q.queue
-			r.components[candidate].hasQueue = q.hasQueue
-			r.components[candidate].queueGrowth = q.queueGrowth
-			r.components[candidate].hasQueueGrowth = q.hasQueueGrowth
-			remove[i] = true
+		if m.throughputObserved {
+			throughputRows[key] = append(throughputRows[key], i)
 		}
+	}
+	remove := map[int]bool{}
+	for key, qi := range queueRows {
+		ti := throughputRows[key]
+		if len(qi) != 1 || len(ti) != 1 || qi[0] == ti[0] {
+			continue
+		}
+		q := r.components[qi[0]]
+		target := &r.components[ti[0]]
+		target.queue = q.queue
+		target.hasQueue = q.hasQueue
+		target.queueGrowth = q.queueGrowth
+		target.hasQueueGrowth = q.hasQueueGrowth
+		remove[qi[0]] = true
 	}
 	if len(remove) > 0 {
 		kept := r.components[:0]
@@ -284,19 +294,7 @@ func analyze(samples []sample) result {
 		}
 		r.components = kept
 	}
-	sort.Slice(r.components, func(i, j int) bool {
-		a, b := r.components[i], r.components[j]
-		if a.role != b.role {
-			return a.role < b.role
-		}
-		if a.component != b.component {
-			return a.component < b.component
-		}
-		if a.signal != b.signal {
-			return a.signal < b.signal
-		}
-		return a.identity < b.identity
-	})
+	r.components = collapseExporterRows(r.components)
 	sort.Slice(r.issues, func(i, j int) bool {
 		a, b := r.issues[i], r.issues[j]
 		if a.component != b.component {
@@ -309,24 +307,76 @@ func analyze(samples []sample) result {
 	})
 	return r
 }
-func hasRate(m measurement) bool {
-	for _, ok := range m.available {
-		if ok {
-			return true
+func collapseExporterRows(rows []measurement) []measurement {
+	byComponent := map[string][]int{}
+	for i, m := range rows {
+		if m.role == "exporter" {
+			byComponent[m.component] = append(byComponent[m.component], i)
 		}
 	}
-	return false
+	remove := map[int]bool{}
+	for _, indices := range byComponent {
+		if len(indices) < 2 {
+			continue
+		}
+		signalCount := map[string]int{}
+		valid := true
+		for _, i := range indices {
+			m := rows[i]
+			if !m.throughputObserved {
+				valid = false
+				break
+			}
+			signalCount[m.signal]++
+		}
+		for _, n := range signalCount {
+			if n > 1 {
+				valid = false
+			}
+		}
+		base := rows[indices[0]]
+		for _, i := range indices[1:] {
+			m := rows[i]
+			if m.hasQueue != base.hasQueue || m.queue != base.queue || m.hasQueueGrowth != base.hasQueueGrowth || m.queueGrowth != base.queueGrowth {
+				valid = false
+			}
+		}
+		if !valid {
+			continue
+		}
+		for _, i := range indices[1:] {
+			m := rows[i]
+			for signal, rate := range m.rates {
+				base.rates[signal] = rate
+				base.available[signal] = m.available[signal]
+			}
+			remove[i] = true
+		}
+		base.signal = ""
+		base.identity = ""
+		rows[indices[0]] = base
+	}
+	if len(remove) == 0 {
+		return rows
+	}
+	out := rows[:0]
+	for i, m := range rows {
+		if !remove[i] {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 	m := views[k]
 	if m == nil {
-		m = &measurement{component: k.component, role: k.role, signal: k.signal, identity: k.labels, rates: map[string]float64{}, available: map[string]bool{}, outgoingRates: map[string]float64{}, outgoingAvailable: map[string]bool{}}
+		m = &measurement{component: k.component, role: k.role, signal: k.signal, identity: k.labels, rates: map[string]float64{}, available: map[string]bool{}}
 		views[k] = m
 	}
 	return m
 }
 func isThroughputMetric(name, role string) bool {
-	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && (name == "processor_incoming_items" || name == "processor_outgoing_items") || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
+	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && name == "processor_incoming_items" || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
 }
 func isFailureMetric(name string) bool {
 	return strings.Contains(name, "refused_") || strings.Contains(name, "send_failed_") || strings.Contains(name, "enqueue_failed_")
@@ -341,16 +391,17 @@ func severityRank(s string) int {
 	return 0
 }
 func processResources(r *result, samples []sample, series map[seriesKey]intervalValue) {
-	cpuCount := 0
+	cpuCount, cpuRate := 0, 0.0
 	for k, stat := range series {
 		if k.name == "process_cpu_seconds" && stat.seconds > 0 {
 			cpuCount++
-			if stat.delta/stat.seconds > r.cpuAvg {
-				r.cpuAvg = stat.delta / stat.seconds
-			}
+			cpuRate = stat.delta / stat.seconds
 		}
 	}
 	r.hasCPU = cpuCount == 1
+	if r.hasCPU {
+		r.cpuAvg = cpuRate
+	}
 	prev := map[seriesKey]float64(nil)
 	prevAt := time.Time{}
 	rssPeakSet := false
@@ -360,6 +411,9 @@ func processResources(r *result, samples []sample, series map[seriesKey]interval
 			prev = nil
 			continue
 		}
+		r.hasRSS = false
+		r.hasHeap = false
+		r.hasUptime = false
 		current := map[seriesKey]float64{}
 		resources := map[string][]struct {
 			k seriesKey
@@ -389,6 +443,7 @@ func processResources(r *result, samples []sample, series map[seriesKey]interval
 				}
 				r.rss = v
 				r.hasRSS = true
+				r.hasRSSPeak = true
 				rssPeakSet = true
 			case "process_runtime_heap_alloc_bytes":
 				r.heap = v
@@ -413,6 +468,7 @@ func processResources(r *result, samples []sample, series map[seriesKey]interval
 	}
 	if ambiguous["process_memory_rss"] {
 		r.hasRSS = false
+		r.hasRSSPeak = false
 	}
 	if ambiguous["process_runtime_heap_alloc_bytes"] {
 		r.hasHeap = false
