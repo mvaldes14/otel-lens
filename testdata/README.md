@@ -1,10 +1,15 @@
 # Test fixtures
 
-Fixtures use synthetic inputs only. Static examples are hand-written; runtime captures come from isolated, digest-pinned Collectors fed generated logs. No employer/customer data, secrets, or real telemetry is included.
+Synthetic YAML examples and sanitized Collector metric captures. Runtime captures came from isolated, pinned Collectors fed generated telemetry; no customer data, credentials, or real telemetry is included.
 
-- `collector.yaml`: two active pipelines share a receiver, processors, and exporter. Intended for future parser/graph tests of ordering, pipeline membership, and shared-component attribution. It is not yet validated against a pinned Collector image.
-- `audit.yaml`: mixed CFG001/CFG002 outcomes, shared limiter positions, literal or omitted OTLP queue flags (CFG005), and synthetic sensitive names and values. `audit.golden.text` and `audit.golden.json` pin output and coverage without exposing those strings.
-- `audit-transport.yaml`: unused declarations, gRPC/TLS findings, shared HTTP exporter evidence, a signal URL override, and synthetic sensitive IDs, URLs and CA data. Its text/JSON goldens cover findings without exposing these values.
-- `metrics.prom`: one illustrative exporter queue gauge/capacity and enqueue-failure counter. Intended as a starting point for future exposition parser and identity tests; a single untimestamped snapshot cannot establish rates or pipeline-specific runtime findings. Family names, labels, units, and semantics require verification against pinned Collector releases before runtime checks use them.
+## Rewritten root CLI
 
-- [`runtime/`](runtime/README.md): timestamped healthy and controlled-failure metrics from upstream contrib 0.144.0 and 0.166.0, with digest provenance, reproduction, and RUN001–RUN004 evidence inventory. These are not runtime support claims; `inspect` is not implemented yet.
+- `runtime/snapshots/contrib-0.166.0/healthy-1.prom` is used by `scrape_test.go` for parser regression coverage.
+- `runtime/processor-items/contrib-0.166.0-helper/1.prom` covers an alternate processor-label/metric shape in `scrape_test.go`.
+- Keep sanitized healthy and controlled-failure capture pairs under `runtime/snapshots/`; they are useful for repeatable parser and report checks. These are not distribution-wide support claims.
+
+## Legacy-only inputs pending retirement
+
+- `audit.yaml`, `audit-transport.yaml`, `collector.yaml`, and `metrics.prom` support legacy config/audit/runtime tests. Their corresponding audit and diagnose goldens are likewise legacy-only.
+- Other `runtime/` directories cover legacy batch observations/sizes, processor duration/items, receiver refusals, exporter failures, process budgets/identity, in-flight queues, fanout, watch, and inspect golden reports. Retain the sanitized capture sources during retirement review; remove generated goldens and synthetic configs only with their legacy test owners.
+- `runtime/README.md` records capture provenance and controlled-validation boundaries. Update its older `inspect` wording when the legacy packages are removed; do not discard the underlying sanitized `.prom` evidence wholesale.

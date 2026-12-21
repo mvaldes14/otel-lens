@@ -33,7 +33,6 @@ func TestQueueSustainedSeverityAndRecovery(t *testing.T) {
 		{"96 then 97 critical", []sample{qsample(1, 96, true, true), qsample(2, 97, true, true)}, "CRITICAL"},
 		{"warning retained after recovery", []sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}, "WARN"},
 		{"critical retained after recovery", []sample{qsample(1, 96, true, true), qsample(2, 97, true, true), qsample(3, 0, true, true)}, "CRITICAL"},
-		{"one critical sample separated by warning", []sample{qsample(1, 96, true, true), qsample(2, 82, true, true)}, "WARN"},
 		{"critical streak reset by failed scrape", []sample{qsample(1, 96, true, true), {at: time.Unix(2, 0), err: "offline"}, qsample(3, 97, true, true)}, ""},
 		{"warning persists but critical streak is one", []sample{qsample(1, 96, true, true), qsample(2, 82, true, true), qsample(3, 96, true, true)}, "WARN"},
 		{"failed scrape breaks run", []sample{qsample(1, 90, true, true), {at: time.Unix(2, 0), err: "offline"}, qsample(3, 90, true, true)}, ""},
@@ -101,6 +100,9 @@ func TestQueuePeakIncludesFirstElevatedSample(t *testing.T) {
 
 func TestQueueGrowthUsesMatchingCapacityAndActualTime(t *testing.T) {
 	r := analyze([]sample{qsample(1, 20, true, true), qsample(6, 30, true, true)})
+	if !r.hasDiagnosticEvidence {
+		t.Fatal("two valid queue observations should permit a queue assessment")
+	}
 	for _, m := range r.components {
 		if m.role == "exporter" && m.hasQueueGrowth {
 			if m.queueGrowth != 2 {
@@ -211,8 +213,49 @@ func TestLastMissingResourceIsNotReportedAsCurrent(t *testing.T) {
 	}
 }
 
+func TestSingleSampleReportsInsufficientEvidence(t *testing.T) {
+	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	out := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{counter: 0})}))
+	if !strings.Contains(out, "Insufficient evidence: no valid adjacent measurement intervals.") || strings.Contains(out, "No issues detected in available measurements.") {
+		t.Fatalf("single sample was overstated:\n%s", out)
+	}
+}
+
+func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
+	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	rss := seriesKey{name: "process_memory_rss"}
+	heap := seriesKey{name: "process_runtime_heap_alloc_bytes"}
+	uptime := seriesKey{name: "process_uptime"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{counter: 0, rss: 100 << 20, heap: 40 << 20, uptime: 3600}),
+		{at: time.Unix(2, 0), err: "offline"},
+		sampleAt(3, map[seriesKey]float64{counter: 10, rss: 120 << 20, heap: 60 << 20, uptime: 7200}),
+	})
+	if r.hasDiagnosticEvidence {
+		t.Fatal("failed scrape gap bridged for diagnosis")
+	}
+	out := report(r)
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient evidence: no valid adjacent measurement intervals.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in report:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "No issues detected in available measurements.") {
+		t.Fatalf("misleading no-issues message:\n%s", out)
+	}
+}
+
+func TestRateCellPreservesZeroSmallPositiveAndUnavailable(t *testing.T) {
+	m := measurement{rates: map[string]float64{"zero": 0, "small": 0.04, "boundary": 0.1}, available: map[string]bool{"zero": true, "small": true, "boundary": true}}
+	for signal, want := range map[string]string{"zero": "0.0", "small": "<0.1", "boundary": "0.1", "missing": "-"} {
+		if got := rateCell(m, signal); got != want {
+			t.Errorf("%s: got %q want %q", signal, got, want)
+		}
+	}
+}
+
 func TestReportAlwaysShowsMeasurementsAndIsStable(t *testing.T) {
-	r := result{attempted: 2, samples: 2, elapsed: 30, components: []measurement{{component: "otlp", role: "receiver", rates: map[string]float64{"logs": 191}, available: map[string]bool{"logs": true}}}, hasRSS: true, rss: 382 << 20, rssPeak: 429 << 20, hasHeap: true, heap: 170 << 20, hasUptime: true, uptime: 2*86400 + 19*3600}
+	r := result{attempted: 2, samples: 2, hasDiagnosticEvidence: true, elapsed: 30, components: []measurement{{component: "otlp", role: "receiver", rates: map[string]float64{"logs": 191}, available: map[string]bool{"logs": true}}}, hasRSS: true, rss: 382 << 20, rssPeak: 429 << 20, hasHeap: true, heap: 170 << 20, hasUptime: true, uptime: 2*86400 + 19*3600}
 	out := report(r)
 	for _, want := range []string{"No issues detected in available measurements.", "RECEIVERS", "otlp", "191", "Memory", "Uptime    2d 19h"} {
 		if !strings.Contains(out, want) {

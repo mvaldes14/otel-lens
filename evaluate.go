@@ -121,18 +121,16 @@ func analyze(samples []sample) result {
 				oldSize, okSize := previous[sizeKey]
 				oldCapacity, okCapacity := previous[capacityKey]
 				elapsed := s.at.Sub(previousAt).Seconds()
-				if okSize && okCapacity && oldCapacity == capacity && elapsed > 0 {
-					m.queueGrowth = (size - oldSize) / elapsed
-					m.hasQueueGrowth = true
+				if okSize && okCapacity && oldSize >= 0 && oldCapacity > 0 && elapsed > 0 {
+					r.hasDiagnosticEvidence = true
+					if oldCapacity == capacity {
+						m.queueGrowth = (size - oldSize) / elapsed
+						m.hasQueueGrowth = true
+					}
 				}
 			}
 			if pct > q.peak {
 				q.peak = pct
-			}
-			if !m.hasQueue {
-				q.warningConsecutive = 0
-				q.criticalConsecutive = 0
-				continue
 			}
 			if pct > 80 {
 				q.warningConsecutive++
@@ -188,10 +186,11 @@ func analyze(samples []sample) result {
 			continue
 		}
 		def, ok := lookupMetric(k.name)
-		if !ok {
+		if !ok || def.role == "process" {
 			continue
 		}
-		if def.role == "process" {
+		if isFailureMetric(k.name) {
+			r.hasDiagnosticEvidence = true
 			continue
 		}
 		if !isThroughputMetric(k.name, def.role) {
@@ -208,6 +207,7 @@ func analyze(samples []sample) result {
 		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
 		m.rates[signal] = stat.delta / stat.seconds
 		m.available[signal] = true
+		r.hasDiagnosticEvidence = true
 	}
 	processResources(&r, samples, series)
 	// Counter findings show largest independent series delta, never a sum across series.

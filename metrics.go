@@ -58,6 +58,7 @@ type measurement struct {
 type issue struct{ severity, component, signal, text, value string }
 type result struct {
 	attempted, samples                             int
+	hasDiagnosticEvidence                          bool
 	elapsed                                        float64
 	components                                     []measurement
 	issues                                         []issue

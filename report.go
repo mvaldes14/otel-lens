@@ -13,11 +13,10 @@ func report(r result) string {
 	if r.attempted > r.samples {
 		fmt.Fprintf(&b, "Scrapes: %d/%d successful (%d failed)\n", r.samples, r.attempted, r.attempted-r.samples)
 	}
-	if r.samples == 1 {
-		b.WriteString("Evidence: one successful scrape; rates and sustained checks unavailable.\n")
-	}
 	b.WriteString("\nISSUES\n")
-	if len(r.issues) == 0 {
+	if len(r.issues) == 0 && !r.hasDiagnosticEvidence {
+		b.WriteString("  Insufficient evidence: no valid adjacent measurement intervals.\n")
+	} else if len(r.issues) == 0 {
 		b.WriteString("  No issues detected in available measurements.\n")
 	} else {
 		for _, i := range r.issues {
@@ -85,9 +84,6 @@ func report(r result) string {
 			b.WriteByte('\n')
 		}
 	}
-	if r.samples == 0 {
-		b.WriteString("\nNo supported Collector metrics were collected.\n")
-	}
 	if len(r.issues) > 0 {
 		unit := "issues"
 		if len(r.issues) == 1 {
@@ -150,6 +146,9 @@ func rateCell(m measurement, signal string) string {
 		return "-"
 	}
 	v := m.rates[signal]
+	if v > 0 && v < 0.1 {
+		return "<0.1"
+	}
 	if math.Abs(v) < 10 {
 		return fmt.Sprintf("%.1f", v)
 	}
