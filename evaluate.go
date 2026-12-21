@@ -102,7 +102,12 @@ func analyze(samples []sample) result {
 			vk := viewKey{role: "exporter", component: id.component, signal: id.signal, labels: id.labels}
 			m := getView(views, vk)
 			m.queueObserved = true
-			if id.component == "" || id.component == "unknown" || id.signal == "" || !okSize || !okCap || capacity <= 0 || size < 0 || math.IsNaN(size) || math.IsInf(size, 0) || math.IsNaN(capacity) || math.IsInf(capacity, 0) {
+			if id.component == "" || id.component == "unknown" || id.signal == "" || !okSize || !okCap || size < 0 || math.IsNaN(size) || math.IsInf(size, 0) || math.IsNaN(capacity) || math.IsInf(capacity, 0) {
+				q.warningConsecutive = 0
+				q.criticalConsecutive = 0
+				continue
+			}
+			if capacity <= 0 {
 				q.warningConsecutive = 0
 				q.criticalConsecutive = 0
 				continue
@@ -123,6 +128,11 @@ func analyze(samples []sample) result {
 			}
 			if pct > q.peak {
 				q.peak = pct
+			}
+			if !m.hasQueue {
+				q.warningConsecutive = 0
+				q.criticalConsecutive = 0
+				continue
 			}
 			if pct > 80 {
 				q.warningConsecutive++

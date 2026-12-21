@@ -75,4 +75,4 @@ Read-only live validation succeeded against Contrib and SigNoz gateways with 60s
 
 ## Size and dependencies
 
-At this revision: **893 production Go LOC** in the five root files (excluding tests), versus **10,208** on `main` at PR creation. No module dependencies added; the rewrite uses the existing Prometheus exposition parser. Legacy implementation remains untouched on this branch.
+At this revision: **903 production Go LOC** in the five root files (excluding tests), versus **10,208** on `main` at PR creation. No module dependencies added; the rewrite uses the existing Prometheus exposition parser. Legacy implementation remains untouched on this branch.
