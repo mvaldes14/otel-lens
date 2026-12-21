@@ -216,7 +216,7 @@ func TestLastMissingResourceIsNotReportedAsCurrent(t *testing.T) {
 func TestSingleSampleReportsInsufficientEvidence(t *testing.T) {
 	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	out := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{counter: 0})}))
-	if !strings.Contains(out, "Insufficient evidence: no valid adjacent measurement intervals.") || strings.Contains(out, "No issues detected in available measurements.") {
+	if !strings.Contains(out, "Insufficient collection intervals: need at least two valid scrapes.") || strings.Contains(out, "No issues detected in available measurements.") {
 		t.Fatalf("single sample was overstated:\n%s", out)
 	}
 }
@@ -235,13 +235,57 @@ func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
 		t.Fatal("failed scrape gap bridged for diagnosis")
 	}
 	out := report(r)
-	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient evidence: no valid adjacent measurement intervals.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient collection intervals: need at least two valid scrapes.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "No issues detected in available measurements.") {
 		t.Fatalf("misleading no-issues message:\n%s", out)
+	}
+}
+
+func TestThroughputOnlyKeepsMeasurementsWithoutDiagnosticEvidence(t *testing.T) {
+	key := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{key: 10}), sampleAt(3, map[seriesKey]float64{key: 30})})
+	if r.hasDiagnosticEvidence || !r.hasValidInterval {
+		t.Fatalf("unexpected evidence state: %+v", r)
+	}
+	out := report(r)
+	if !strings.Contains(out, "Insufficient diagnostic evidence:") || !strings.Contains(out, "otlp") || !strings.Contains(out, "10") {
+		t.Fatalf("throughput not shown independently of diagnosis:\n%s", out)
+	}
+}
+
+func TestResourcesOnlyKeepMeasurementsWithoutDiagnosticEvidence(t *testing.T) {
+	cpu := seriesKey{name: "process_cpu_seconds"}
+	rss := seriesKey{name: "process_memory_rss"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{cpu: 1, rss: 100 << 20}), sampleAt(3, map[seriesKey]float64{cpu: 1.2, rss: 110 << 20})})
+	if r.hasDiagnosticEvidence || !r.hasValidInterval || !r.hasCPU || !r.hasRSS {
+		t.Fatalf("unexpected evidence/resources: %+v", r)
+	}
+	out := report(r)
+	if !strings.Contains(out, "Insufficient diagnostic evidence:") || !strings.Contains(out, "CPU") || !strings.Contains(out, "Memory") {
+		t.Fatalf("resources not shown independently of diagnosis:\n%s", out)
+	}
+}
+
+func TestValidZeroFailureCounterAllowsNoObservedIssues(t *testing.T) {
+	key := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{key: 0}), sampleAt(3, map[seriesKey]float64{key: 0})})
+	if !r.hasDiagnosticEvidence || len(r.issues) != 0 {
+		t.Fatalf("zero counter was not evaluated: %+v", r)
+	}
+	if out := report(r); !strings.Contains(out, "No issues detected in available measurements.") {
+		t.Fatalf("expected evaluated no-issues result:\n%s", out)
+	}
+}
+
+func TestPositiveFailureCounterIncreaseIsActionable(t *testing.T) {
+	key := seriesKey{name: "exporter_send_failed_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{key: 0}), sampleAt(3, map[seriesKey]float64{key: 2})})
+	if !r.hasDiagnosticEvidence || len(r.issues) != 1 || r.issues[0].severity != "WARN" || r.issues[0].value != "2" {
+		t.Fatalf("counter increase not actionable: %+v", r)
 	}
 }
 

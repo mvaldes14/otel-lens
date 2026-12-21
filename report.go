@@ -15,7 +15,11 @@ func report(r result) string {
 	}
 	b.WriteString("\nISSUES\n")
 	if len(r.issues) == 0 && !r.hasDiagnosticEvidence {
-		b.WriteString("  Insufficient evidence: no valid adjacent measurement intervals.\n")
+		if r.hasValidInterval {
+			b.WriteString("  Insufficient diagnostic evidence: no valid failure-counter or queue evaluation.\n")
+		} else {
+			b.WriteString("  Insufficient collection intervals: need at least two valid scrapes.\n")
+		}
 	} else if len(r.issues) == 0 {
 		b.WriteString("  No issues detected in available measurements.\n")
 	} else {
