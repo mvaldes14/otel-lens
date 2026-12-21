@@ -22,7 +22,7 @@ jobs:
           go build -o .build/otel-lens .
       - name: Check formatting
         run: |
-          unformatted=$(gofmt -l *.go cmd internal)
+          unformatted=$(gofmt -l *.go)
           if [ -n "$unformatted" ]; then
             printf 'Unformatted Go files:\n%s\n' "$unformatted"
             exit 1

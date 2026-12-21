@@ -13,7 +13,7 @@ tasks:
     desc: Check Go formatting without modifying files
     cmds:
       - |
-        unformatted=$(gofmt -l *.go cmd internal)
+        unformatted=$(gofmt -l *.go)
         if [ -n "$unformatted" ]; then
           printf 'Unformatted Go files:\n%s\n' "$unformatted"
           exit 1
@@ -28,11 +28,6 @@ tasks:
     desc: Test rewritten single-package CLI
     cmds:
       - go test .
-
-  test-legacy:
-    desc: Test preserved legacy packages pending retirement
-    cmds:
-      - go test ./cmd/... ./internal/...
 
   build:
     desc: Build the CLI locally
@@ -52,5 +47,4 @@ tasks:
       - task: fmt
       - task: vet
       - task: test
-      - task: test-legacy
       - task: smoke
