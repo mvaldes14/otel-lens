@@ -18,7 +18,7 @@ func report(r result) string {
 		if r.hasValidInterval {
 			b.WriteString("  Insufficient diagnostic evidence: no valid failure-counter or queue evaluation.\n")
 		} else {
-			b.WriteString("  Insufficient collection intervals: need at least two valid scrapes.\n")
+			b.WriteString("  Insufficient collection intervals: need two consecutive valid scrapes.\n")
 		}
 	} else if len(r.issues) == 0 {
 		b.WriteString("  No issues detected in available measurements.\n")
