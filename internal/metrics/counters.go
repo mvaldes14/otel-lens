@@ -75,14 +75,6 @@ func (f CounterFrame) UniqueExporterSeries(id string) bool {
 	return f.uniqueExporters[f.ExporterIDs[id]]
 }
 
-// NormalizeCounters maps only known log-record counter semantics, independently
-// of the fixture release. Both canonical family spellings are supported; if
-// both appear, neither is selected.
-func NormalizeCounters(samples []Sample, claim string) []CounterData {
-	_, gap := selectRuntimeSource(samples, claim)
-	return normalizeCounterFrames(overviewFrames(samples), gap, counterProfiles[:])
-}
-
 // NormalizeCountersWithQueues preserves the legacy logs admission used by
 // diagnose while reusing the queue sample continuity and source policy.
 func NormalizeCountersWithQueues(queues QueueData) []CounterData {

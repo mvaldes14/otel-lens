@@ -24,19 +24,8 @@ func parse(body []byte) (map[string]*dto.MetricFamily, Status) {
 	if len(families) == 0 {
 		return nil, StatusEmpty
 	}
-	for _, family := range families {
-		seen := make(map[string]struct{}, len(family.Metric))
-		for _, metric := range family.Metric {
-			id, ok := labelIdentity(metric.GetLabel())
-			if !ok {
-				return nil, StatusMalformed
-			}
-			if _, ok := seen[id]; ok {
-				return nil, StatusMalformed
-			}
-			seen[id] = struct{}{}
-		}
-	}
+	// Supported-family readers validate series identity locally. Unknown metric
+	// families remain parser data and cannot invalidate a relevant measurement.
 	return families, ""
 }
 

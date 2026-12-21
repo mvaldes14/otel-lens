@@ -40,7 +40,7 @@ func TestCounterNormalizationGaps(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					f := fixtureQueue(t)
 					tc.change(f, p.name)
-					d := NormalizeCounters([]Sample{{Families: f}}, "")[i]
+					d := NormalizeCountersWithQueues(NormalizeQueues([]Sample{{Families: f}}, ""))[i]
 					if len(d.Frames) != 1 || len(d.Frames[0].Series) != 0 || !slices.Contains(d.Frames[0].Gaps, tc.gap) {
 						t.Fatalf("want unknown %s: %+v", tc.gap, d)
 					}
@@ -62,7 +62,7 @@ func TestCounterNormalizationAcceptsLiveAliasesAndExtraIdentity(t *testing.T) {
 			for _, metric := range family.Metric {
 				metric.Label = append(metric.Label, &dto.LabelPair{Name: proto.String("resource"), Value: proto.String("redacted-test" + string(rune('0'+i)))})
 			}
-			data := NormalizeCounters([]Sample{{Families: f}}, "")[i]
+			data := NormalizeCountersWithQueues(NormalizeQueues([]Sample{{Families: f}}, ""))[i]
 			if len(data.Frames) != 1 || len(data.Frames[0].Series) != 1 || len(data.Frames[0].Gaps) != 0 {
 				t.Fatalf("live alias should map by typed semantic evidence: %+v", data)
 			}
@@ -78,7 +78,7 @@ func TestCounterNormalizationRetainsErrorAndEndpointIdentity(t *testing.T) {
 			label.Value = proto.String("different-backend")
 		}
 	}
-	data := NormalizeCounters([]Sample{{Families: a}, {Families: b}}, "")
+	data := NormalizeCountersWithQueues(NormalizeQueues([]Sample{{Families: a}, {Families: b}}, ""))
 	first, second := data[1].Frames[0].Series, data[1].Frames[1].Series
 	if len(first) != 1 || len(second) != 1 {
 		t.Fatal("expected one verified send-failure series in each sample")
@@ -96,7 +96,7 @@ func TestReceiverRefusalDoesNotRequireExporterIdentity(t *testing.T) {
 	if len(f[family].Metric) != 1 || labelValue(f[family].Metric[0], "exporter") != "" {
 		t.Fatal("expected the pinned OTLP/HTTP receiver fixture without an exporter label")
 	}
-	data := NormalizeCounters([]Sample{{Families: f}}, "")[2]
+	data := NormalizeCountersWithQueues(NormalizeQueues([]Sample{{Families: f}}, ""))[2]
 	if data.Kind != ReceiverRefusals || len(data.Frames) != 1 || len(data.Frames[0].Series) != 1 || len(data.Frames[0].Gaps) != 0 {
 		t.Fatal("receiver-only identity was rejected")
 	}

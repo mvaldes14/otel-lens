@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	dto "github.com/prometheus/client_model/go"
@@ -79,7 +80,7 @@ func TestParseTypeNotInferredAndIdentityPreserved(t *testing.T) {
 	}
 }
 
-func TestParseRejectsInvalidSeriesWithoutFabricatingZero(t *testing.T) {
+func TestParseRejectsMalformedExposition(t *testing.T) {
 	for _, tc := range []struct {
 		body string
 		want Status
@@ -87,13 +88,33 @@ func TestParseRejectsInvalidSeriesWithoutFabricatingZero(t *testing.T) {
 		{"", StatusEmpty},
 		{"# TYPE x gauge\n", StatusEmpty},
 		{"x not_a_value\n", StatusMalformed},
-		{"x 1\nx 2\n", StatusMalformed},
-		{"x{a=\"p\",b=\"q\"} 1\nx{b=\"q\",a=\"p\"} 2\n", StatusMalformed},
-		{"x{a=\"p\",a=\"q\"} 1\n", StatusMalformed},
 		{fmt.Sprintf("x{a=\"%c\"} 1\n", 0xff) + "#\xff\n", StatusMalformed},
 	} {
 		if f, status := parse([]byte(tc.body)); f != nil || status != tc.want {
 			t.Errorf("body %q: got %q; want %q", tc.body, status, tc.want)
 		}
+	}
+}
+
+func TestParseLeavesUnknownDuplicateSeriesOutOfGlobalValidation(t *testing.T) {
+	f, status := parse([]byte("# TYPE unrelated gauge\nunrelated{a=\"p\",b=\"q\"} 1\nunrelated{b=\"q\",a=\"p\"} 2\n"))
+	if status != "" || len(f["unrelated"].Metric) != 2 {
+		t.Fatalf("unrelated duplicate series should not invalidate scrape: status=%q families=%v", status, f)
+	}
+}
+
+func TestSupportedCounterReaderRejectsDuplicateSeriesAfterParse(t *testing.T) {
+	const exposition = `# HELP otelcol_exporter_enqueue_failed_log_records Number of log records failed to be added to the sending queue. [Alpha]
+# TYPE otelcol_exporter_enqueue_failed_log_records counter
+otelcol_exporter_enqueue_failed_log_records{exporter="otlphttp/example"} 1
+otelcol_exporter_enqueue_failed_log_records{exporter="otlphttp/example"} 2
+`
+	families, status := parse([]byte(exposition))
+	if status != "" {
+		t.Fatalf("parser rejected semantically ambiguous supported data: %q", status)
+	}
+	data := NormalizeCountersWithQueues(NormalizeQueues([]Sample{{Families: families}}, ""))[0]
+	if len(data.Frames) != 1 || len(data.Frames[0].Series) != 0 || !slices.Contains(data.Frames[0].Gaps, "ambiguous_counter_series") {
+		t.Fatalf("supported duplicate series must remain unknown: %+v", data)
 	}
 }

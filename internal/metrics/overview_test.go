@@ -46,7 +46,7 @@ func fixturePair(t *testing.T) Result {
 
 func overviewGroupOf(t *testing.T, result Result, kind OverviewKind) OverviewGroup {
 	t.Helper()
-	for _, group := range ObserveOverview(result, overviewCadence) {
+	for _, group := range ObserveOverviewWithQueues(result, overviewCadence, NormalizeQueues(result.Samples, "")) {
 		if group.Kind == kind {
 			return group
 		}
@@ -199,7 +199,7 @@ func TestOverviewAcceptsEditorialHelpChanges(t *testing.T) {
 	second[QueueCapacityFamily].Help = proto.String("Fixed capacity of the retry queue (in batches).")
 	second[cpuFamily].Help = proto.String("TOTAL CPU user and system time in seconds.")
 	second[rssFamily].Help = proto.String("Total physical memory (resident set size) [Beta]")
-	for _, g := range ObserveOverview(r, overviewCadence) {
+	for _, g := range ObserveOverviewWithQueues(r, overviewCadence, NormalizeQueues(r.Samples, "")) {
 		if g.Signal == "metrics" || g.Signal == "traces" {
 			continue // this test uses the logs-only captures
 		}

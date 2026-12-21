@@ -96,10 +96,6 @@ func CollectInspect(ctx context.Context, endpoint string, opts Options) (Result,
 
 type scrapeParser func([]byte) (map[string]*dto.MetricFamily, Status)
 
-func collect(ctx context.Context, endpoint string, opts Options, parser scrapeParser) (Result, error) {
-	return collectWithBounds(ctx, endpoint, opts, parser, defaultCollectionBounds)
-}
-
 func collectWithBounds(ctx context.Context, endpoint string, opts Options, parser scrapeParser, bounds collectionBounds) (Result, error) {
 	if opts.Duration < time.Second || opts.Duration > bounds.maxDuration ||
 		opts.Interval < time.Second || opts.Interval > 30*time.Second ||

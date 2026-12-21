@@ -612,10 +612,6 @@ type overviewTrack struct {
 
 // ObserveOverview interprets only vetted metric shapes, independently of
 // observed (or claimed) release and distribution metadata.
-func ObserveOverview(result Result, cadence time.Duration) []OverviewGroup {
-	return ObserveOverviewWithQueues(result, cadence, NormalizeQueues(result.Samples, ""))
-}
-
 // ObserveOverviewWithQueues projects the same queue pairs used by RUN001.
 func ObserveOverviewWithQueues(result Result, cadence time.Duration, queues QueueData) []OverviewGroup {
 	lastSlot := overviewLastSlot(result)

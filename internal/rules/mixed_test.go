@@ -100,9 +100,10 @@ func TestMixedQueueEnqueueRuntimeFixtures(t *testing.T) {
 					at := start.Add(time.Duration(i) * cadence)
 					samples = append(samples, metrics.Sample{Slot: at, CapturedAt: at.Add(time.Millisecond), Families: families})
 				}
-				queues := EvaluateQueuePressure(metrics.NormalizeQueues(samples, ""), cadence)
+				queueData := metrics.NormalizeQueues(samples, "")
+				queues := EvaluateQueuePressure(queueData, cadence)
 				var enqueue CounterReport
-				for _, data := range metrics.NormalizeCounters(samples, "") {
+				for _, data := range metrics.NormalizeCountersWithQueues(queueData) {
 					if data.Kind == metrics.EnqueueFailures {
 						enqueue = EvaluateCounterChange(data, cadence)
 					}
