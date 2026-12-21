@@ -1,52 +1,46 @@
-OTEL LENS / INSPECT    5s observed · 2 usable samples
-
-SUMMARY
-  4 findings require attention.
-  Diagnostic coverage: partial.
+OTEL LENS / INSPECT                 5s · 2 samples
 
 FINDINGS
-  Sustained queue pressure [logs]: exporter#1 series#1 (RUN001)
+  WARNING Sustained queue pressure [logs]: exporter#1 series#1 [RUN001]
     100% occupied (4/4 queue units) at 2 observations over 5s (threshold ≥80%
       for ≥5s).
-    Next: Check the affected exporter queue and downstream responsiveness;
-      review the matched failure evidence.
-  Exporter enqueue failures [logs]: exporter#1 series#1 (RUN002)
+    Next: Check affected exporter queue and downstream responsiveness.
+  WARNING Exporter enqueue failures [logs]: exporter#1 series#1 [RUN002]
     92 log records failed to enqueue over valid intervals.
-    Next: Check the affected exporter queue and downstream responsiveness;
-      review the matched failure evidence.
-  Exporter send failures [logs]: exporter#1 series#1 (RUN003)
+    Next: Check affected exporter queue and downstream responsiveness.
+  WARNING Exporter send failures [logs]: exporter#1 series#1 [RUN003]
     7 log records in failed send attempts over valid intervals.
-    Next: Check the affected exporter queue and downstream responsiveness;
-      review the matched failure evidence.
-  Receiver refusals [logs]: receiver series#1 (RUN004)
+    Next: Check affected exporter queue and downstream responsiveness.
+  WARNING Receiver refusals [logs]: receiver series#1 [RUN004]
     92 log records refused over valid intervals.
     Next: Check receiver errors and downstream pipeline backpressure before
       changing receiver limits.
 
 RESOURCES
   CPU            avg 12 mCPU / peak 12 mCPU
-  Memory         232 MiB current / 232 MiB peak · +28 KiB over 5s
+  Memory         232 MiB current / 232 MiB peak
   Go heap        49.1 MiB
   Heap allocation 1.01 MiB/s
   Uptime         14s
 
-RECEIVERS
-  receiver#1 series#1 [logs]: avg 1.4 log records/s / peak 1.4 log records/s
-  Receiver refusals [logs]: +92 log records (series#1)
+RECEIVERS              Logs/s  Points/s  Spans/s
+  receiver#1               1.4         —        —
 
-EXPORTERS
-  exporter#1 series#1 [logs]: sent avg 0 log records/s / peak 0 log records/s ·
-    queue 4/4 (100%, peak 100%) · last interval: enqueue +92, failed sends +7
-  exporter#1 series#1 [logs]: 1 in flight
-  Exporter enqueue failures [logs]: +92 log records (series#1)
-  Exporter send failures [logs]: +7 log records (series#1)
+EXPORTERS              Logs/s  Points/s  Spans/s
+  exporter#1                 0         —        —
 
-LIMITATIONS
-  - Processor evidence unavailable.
-  - Exporter throughput, queues, in-flight requests, enqueue failure counters
-    and send failure counters unavailable: metrics, traces.
-  - Receiver throughput and refusal counters unavailable: metrics, traces.
-  - Resource limits and pipeline identity unknown; request/wire size not
-    measured.
-  Use --verbose for component throughput, individual series, and detailed
-    evidence.
+BACKPRESSURE
+  Queues 1 observed · 100% peak utilization
+  Refusals       Observed increases
+  Send failures  Observed increases
+  Enqueue failures Observed increases
+
+COVERAGE
+  Processor evidence unavailable
+  Exporter throughput, queues, in-flight requests, enqueue failure counters and
+    send failure counters unavailable: metrics, traces
+  Receiver throughput and refusal counters unavailable: metrics, traces
+  Resource limits and pipeline identity unknown; request/wire size not measured
+
+  Rates are independent window averages. — Unavailable. Use --verbose for
+    details.

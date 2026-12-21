@@ -1,12 +1,7 @@
-OTEL LENS / INSPECT    5s observed · 2 usable samples
-
-SUMMARY
-  1 finding requires attention.
-  Diagnostic coverage: partial.
-  1 zero/inactive observations omitted from detail; see --verbose.
+OTEL LENS / INSPECT                 5s · 2 samples
 
 FINDINGS
-  Sustained queue pressure [logs]: exporter#1 series#1 (RUN001)
+  WARNING Sustained queue pressure [logs]: exporter#1 series#1 [RUN001]
     100% occupied (4/4 queue units) at 2 observations over 5s (threshold ≥80%
       for ≥5s).
     Next: Check downstream exporter responsiveness and throughput before
@@ -14,32 +9,35 @@ FINDINGS
 
 RESOURCES
   CPU            avg 12 mCPU / peak 12 mCPU
-  Memory         232 MiB current / 232 MiB peak · +28 KiB over 5s
+  Memory         232 MiB current / 232 MiB peak
   Go heap        49.1 MiB
   Heap allocation 1.01 MiB/s
   Uptime         14s
 
-RECEIVERS
-  receiver#1 series#1 [logs]: avg 1.4 log records/s / peak 1.4 log records/s
+RECEIVERS              Logs/s  Points/s  Spans/s
+  receiver#1               1.4         —        —
 
-EXPORTERS
-  exporter#1 series#1 [logs]: sent avg 0 log records/s / peak 0 log records/s ·
-    queue 4/4 (100%, peak 100%)
-  exporter#1 series#1 [logs]: 1 in flight
-  No increases in available failure counters.
+EXPORTERS              Logs/s  Points/s  Spans/s
+  exporter#1                 0         —        —
 
-LIMITATIONS
-  - Scrape gaps: malformed metrics ×1.
-  - Processor evidence unavailable.
-  - Exporter send failure counters unavailable: all signals.
-  - Exporter throughput, queues, in-flight requests and enqueue failure counters
-    unavailable: metrics, traces.
-  - Receiver refusal counters unavailable: all signals.
-  - Receiver throughput unavailable: metrics, traces.
-  - Stale or interrupted intervals: Exporter queues (logs); Exporter throughput
+BACKPRESSURE
+  Queues 1 observed · 100% peak utilization
+  Refusals       Unavailable
+  Send failures  Unavailable
+  Enqueue failures Partly unavailable
+
+COVERAGE
+  Scrape gaps: malformed metrics ×1
+  Processor evidence unavailable
+  Exporter send failure counters unavailable: all signals
+  Exporter throughput, queues, in-flight requests and enqueue failure counters
+    unavailable: metrics, traces
+  Receiver refusal counters unavailable: all signals
+  Receiver throughput unavailable: metrics, traces
+  Stale or interrupted intervals: Exporter queues (logs); Exporter throughput
     (logs); In-flight requests (logs); Process resources (instance); Receiver
-    throughput (logs).
-  - Resource limits and pipeline identity unknown; request/wire size not
-    measured.
-  Use --verbose for component throughput, individual series, and detailed
-    evidence.
+    throughput (logs)
+  Resource limits and pipeline identity unknown; request/wire size not measured
+
+  Rates are independent window averages. — Unavailable. Use --verbose for
+    details.

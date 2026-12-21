@@ -225,6 +225,12 @@ func TestInspectOverviewProjectsAllSignals(t *testing.T) {
 			t.Errorf("missing %q from overview text:\n%s", want, text)
 		}
 	}
+	compact := terminalWords(r.Text())
+	for _, want := range []string{"RECEIVERS Logs/s Points/s Spans/s", "receiver#1 1.4 1.2 1.2", "EXPORTERS Logs/s Points/s Spans/s", "exporter#1 0 1.2 1.2"} {
+		if !strings.Contains(compact, want) {
+			t.Errorf("compact table missing %q: %s", want, compact)
+		}
+	}
 	data, err := r.JSON()
 	if err != nil {
 		t.Fatal(err)

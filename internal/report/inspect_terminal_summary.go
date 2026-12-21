@@ -17,49 +17,31 @@ import (
 type inspectSummaryModel struct {
 	findings    []terminalFinding
 	resources   []string
-	receivers   []string
-	processors  []string
-	exporters   []string
-	batch       []string
 	limitations []string
-	omitted     int
 }
 
 func (r InspectOverview) terminalSummary(width int) []byte {
 	model := r.buildInspectSummary()
 	var out bytes.Buffer
-	fmt.Fprintf(&out, "OTEL LENS / INSPECT    %s observed · %d usable %s\n", terminalSpan(r.Window), r.Coverage.UsableSamples,
-		plural(r.Coverage.UsableSamples, "sample"))
-	fmt.Fprintln(&out, "\nSUMMARY")
+	fmt.Fprintf(&out, "OTEL LENS / INSPECT                 %s · %d %s\n", terminalSpan(r.Window), r.Coverage.UsableSamples, plural(r.Coverage.UsableSamples, "sample"))
+	fmt.Fprintln(&out, "\nFINDINGS")
 	if len(model.findings) == 0 {
-		fmt.Fprintln(&out, "  No supported findings in sampled evidence.")
-	} else if len(model.findings) == 1 {
-		fmt.Fprintln(&out, "  1 finding requires attention.")
+		if len(model.limitations) == 0 {
+			fmt.Fprintln(&out, "  No supported findings")
+		} else {
+			fmt.Fprintln(&out, "  No supported findings · Partial coverage")
+		}
 	} else {
-		fmt.Fprintf(&out, "  %d findings require attention.\n", len(model.findings))
-	}
-	if len(model.limitations) == 0 {
-		fmt.Fprintln(&out, "  Diagnostic coverage: complete for supported checks.")
-	} else {
-		fmt.Fprintln(&out, "  Diagnostic coverage: partial.")
-	}
-	if model.omitted > 0 {
-		fmt.Fprintf(&out, "  %d zero/inactive observations omitted from detail; see --verbose.\n", model.omitted)
-	}
-	if len(model.findings) > 0 {
-		fmt.Fprintln(&out, "\nFINDINGS")
 		for _, finding := range model.findings {
-			title := strings.ReplaceAll(finding.title, " (rule-local)", "")
-			title = stripRedundantOrdinals(title)
-			fmt.Fprintf(&out, "  %s (%s)\n", title, finding.rule)
+			title := stripRedundantOrdinals(strings.ReplaceAll(finding.title, " (rule-local)", ""))
 			evidence := finding.summary
 			if evidence == "" {
 				evidence = finding.evidence
 			}
-			fmt.Fprintf(&out, "    %s\n", evidence)
+			fmt.Fprintf(&out, "  %s %s [%s]\n    %s\n", findingSeverity(r, finding.rule), title, finding.rule, evidence)
 			next := finding.next
 			if finding.investigation != 0 {
-				next = "Check the affected exporter queue and downstream responsiveness; review the matched failure evidence."
+				next = "Check affected exporter queue and downstream responsiveness."
 			}
 			if next != "" {
 				fmt.Fprintf(&out, "    Next: %s\n", next)
@@ -67,16 +49,176 @@ func (r InspectOverview) terminalSummary(width int) []byte {
 		}
 	}
 	writeSummarySection(&out, "RESOURCES", model.resources)
-	writeSummarySection(&out, "RECEIVERS", model.receivers)
-	writeSummarySection(&out, "PROCESSORS", model.processors)
-	writeSummarySection(&out, "EXPORTERS", model.exporters)
-	writeSummarySection(&out, "BATCH", model.batch)
-	fmt.Fprintln(&out, "\nLIMITATIONS")
-	for _, limitation := range model.limitations {
-		fmt.Fprintf(&out, "  - %s\n", limitation)
+	writeCompactThroughput(&out, "RECEIVERS", r, "receiver")
+	writeCompactThroughput(&out, "PROCESSORS", r, "processor")
+	writeCompactThroughput(&out, "EXPORTERS", r, "exporter")
+	writeCompactBackpressure(&out, r)
+	if len(model.limitations) > 0 {
+		fmt.Fprintln(&out, "\nCOVERAGE")
+		for _, limitation := range model.limitations {
+			fmt.Fprintf(&out, "  %s\n", strings.TrimSuffix(strings.TrimPrefix(limitation, "- "), "."))
+		}
 	}
-	fmt.Fprintln(&out, "  Use --verbose for component throughput, individual series, and detailed evidence.")
+	fmt.Fprintln(&out, "\n  Rates are independent window averages. — Unavailable. Use --verbose for details.")
 	return wrapInspectText(out.String(), width)
+}
+
+func writeCompactThroughput(out *bytes.Buffer, title string, r InspectOverview, role string) {
+	kindSet := map[metrics.OverviewKind]bool{}
+	switch role {
+	case "receiver":
+		kindSet[metrics.ReceiverAccepted] = true
+		kindSet[metrics.ReceiverAcceptedPoints] = true
+		kindSet[metrics.ReceiverAcceptedSpans] = true
+	case "processor":
+		kindSet[metrics.ProcessorIncoming] = true
+	case "exporter":
+		kindSet[metrics.ExporterSent] = true
+		kindSet[metrics.ExporterSentPoints] = true
+		kindSet[metrics.ExporterSentSpans] = true
+	}
+	groups := slices.Concat(r.OperationalOverview.Groups, r.OperationalOverview.ProcessorItemRates)
+	type row struct {
+		label  string
+		values [3]string
+	}
+	rows := map[string]*row{}
+	counts := map[string]int{}
+	for _, g := range groups {
+		if kindSet[g.Kind] {
+			for _, s := range g.Series {
+				counts[g.Signal+"\x00"+s.Component]++
+			}
+		}
+	}
+	for _, g := range groups {
+		if !kindSet[g.Kind] {
+			continue
+		}
+		col, ok := map[string]int{"logs": 0, "metrics": 1, "traces": 2}[g.Signal]
+		if !ok {
+			continue
+		}
+		for _, s := range g.Series {
+			if s.Rate == nil {
+				continue
+			}
+			base := s.Component
+			key := base
+			if counts[g.Signal+"\x00"+base] > 1 || base == "" {
+				key += "\x00" + s.Label
+			}
+			current := rows[key]
+			if current == nil {
+				label := base
+				if label == "" {
+					label = s.Label
+				}
+				if s.componentName != "" {
+					label = fmt.Sprintf("%q", s.componentName)
+				}
+				if counts[g.Signal+"\x00"+base] > 1 {
+					label = terminalSeriesLabel(s)
+				}
+				current = &row{label: label}
+				rows[key] = current
+			}
+			value := s.stats.rateAverage
+			if !s.stats.hasRate {
+				value = s.Rate.Value
+			}
+			current.values[col] = terminalNumber(value)
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "\n%-22s Logs/s  Points/s  Spans/s\n", title)
+	keys := slices.Sorted(maps.Keys(rows))
+	maxName := 20
+	for _, key := range keys {
+		maxName = max(maxName, len([]rune(rows[key].label)))
+	}
+	for _, key := range keys {
+		item := rows[key]
+		fmt.Fprintf(out, "  %-*s %7s %9s %8s\n", maxName, item.label, cell(item.values[0]), cell(item.values[1]), cell(item.values[2]))
+	}
+}
+func findingSeverity(r InspectOverview, id string) string {
+	if string(r.Rule.ID) == id && r.Rule.Severity != "" {
+		return strings.ToUpper(r.Rule.Severity)
+	}
+	for _, check := range r.QueuePressureBySignal {
+		if string(check.Rule.ID) == id && check.Rule.Severity != "" {
+			return strings.ToUpper(check.Rule.Severity)
+		}
+	}
+	for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules, r.ReceiverRefusalRules) {
+		if string(rule.ID) == id && rule.Severity != "" {
+			return strings.ToUpper(rule.Severity)
+		}
+	}
+	return "FINDING"
+}
+
+func cell(s string) string {
+	if s == "" {
+		return unavailable
+	}
+	return s
+}
+
+func writeCompactBackpressure(out *bytes.Buffer, r InspectOverview) {
+	queues := 0
+	peak := 0.0
+	for _, g := range r.OperationalOverview.Groups {
+		if !g.Kind.IsQueue() {
+			continue
+		}
+		for _, s := range g.Series {
+			if s.Queue != nil {
+				queues++
+				if s.stats.queuePeak > peak {
+					peak = s.stats.queuePeak
+				}
+			}
+		}
+	}
+	fmt.Fprintln(out, "\nBACKPRESSURE")
+	if queues > 0 {
+		fmt.Fprintf(out, "  Queues %d observed · %s peak utilization\n", queues, summaryPercent(peak))
+	} else {
+		fmt.Fprintln(out, "  Queues unavailable")
+	}
+	for _, scope := range []struct{ label string }{{"Refusals"}, {"Send failures"}, {"Enqueue failures"}} {
+		id := map[string]string{"Refusals": "RUN004", "Send failures": "RUN003", "Enqueue failures": "RUN002"}[scope.label]
+		known, increased, incomplete := false, false, false
+		for _, rule := range slices.Concat(r.CounterRules, r.ExporterFailureRules, r.ReceiverRefusalRules) {
+			if string(rule.ID) != id {
+				continue
+			}
+			if rule.Outcome == rules.Unknown || len(rule.Series) == 0 {
+				incomplete = true
+			}
+			for _, series := range rule.Series {
+				if total, ok := series.ObservedIncrease(); ok {
+					known = true
+					increased = increased || total > 0
+				} else {
+					incomplete = true
+				}
+			}
+		}
+		if increased {
+			fmt.Fprintf(out, "  %-14s Observed increases\n", scope.label)
+		} else if known && !incomplete {
+			fmt.Fprintf(out, "  %-14s No observed increases\n", scope.label)
+		} else if known {
+			fmt.Fprintf(out, "  %-14s Partly unavailable\n", scope.label)
+		} else {
+			fmt.Fprintf(out, "  %-14s Unavailable\n", scope.label)
+		}
+	}
 }
 
 func writeSummarySection(out *bytes.Buffer, title string, lines []string) {
@@ -90,19 +232,9 @@ func writeSummarySection(out *bytes.Buffer, title string, lines []string) {
 }
 
 func (r InspectOverview) buildInspectSummary() inspectSummaryModel {
-	model := inspectSummaryModel{findings: r.terminalFindings()}
-	var omitted int
-	model.resources = r.summaryResources()
-	model.receivers, omitted = r.summaryReceivers()
-	model.omitted += omitted
-	model.processors, omitted = r.summaryProcessors()
-	model.omitted += omitted
-	model.exporters, omitted = r.summaryExporters()
-	model.omitted += omitted
-	model.batch, omitted = r.summaryBatch()
-	model.omitted += omitted
-	model.limitations = r.summaryLimitations()
-	return model
+	return inspectSummaryModel{
+		findings: r.terminalFindings(), resources: r.summaryResources(), limitations: r.summaryLimitations(),
+	}
 }
 
 func (r InspectOverview) summaryResources() []string {
@@ -157,9 +289,6 @@ func (r InspectOverview) summaryResources() []string {
 					if s.RSSPeak.Budget != nil {
 						line += " · " + summaryBudget("peak", s.RSSPeak.Budget, "bytes")
 					}
-				}
-				if s.RSSGrowth != nil {
-					line += " · " + terminalSignedResource(s.RSSGrowth.Value, "bytes") + " over " + terminalSpan(s.RSSGrowth.inspectWindow)
 				}
 				lines = append(lines, line)
 			case metrics.ProcessHeap:

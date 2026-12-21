@@ -1,0 +1,35 @@
+OTEL LENS / INSPECT                 5s · 2 samples
+
+FINDINGS
+  No supported findings · Partial coverage
+
+RESOURCES
+  CPU            avg 28 mCPU / peak 28 mCPU
+  Memory         231 MiB current / 231 MiB peak
+  Go heap        41.7 MiB
+  Heap allocation 11.3 MiB/s
+  Uptime         7s
+
+RECEIVERS              Logs/s  Points/s  Spans/s
+  receiver#1              19.8         —        —
+
+EXPORTERS              Logs/s  Points/s  Spans/s
+  exporter#1              19.8         —        —
+
+BACKPRESSURE
+  Queues 1 observed · 0% peak utilization
+  Refusals       Partly unavailable
+  Send failures  Unavailable
+  Enqueue failures Unavailable
+
+COVERAGE
+  Processor evidence unavailable
+  Exporter enqueue failure counters and send failure counters unavailable: all
+    signals
+  Exporter throughput, queues and in-flight requests unavailable: metrics,
+    traces
+  Receiver throughput and refusal counters unavailable: metrics, traces
+  Resource limits and pipeline identity unknown; request/wire size not measured
+
+  Rates are independent window averages. — Unavailable. Use --verbose for
+    details.

@@ -34,10 +34,10 @@ func TestInspectTerminalHealthyAndPartialGoldens(t *testing.T) {
 			}
 			r := NewInspectOverview(result, 5*time.Second, "", false)
 			text := r.Text()
-			if scenario == "healthy" && (strings.Contains(string(text), "\nFINDINGS\n") || r.MeetsThreshold("warning")) {
+			if scenario == "healthy" && (r.MeetsThreshold("warning") || !strings.Contains(string(text), "No supported findings")) {
 				t.Fatal("no-finding report rendered a finding")
 			}
-			if scenario == "partial" && (!r.MeetsThreshold("warning") || !strings.Contains(string(text), "1 finding requires attention.")) {
+			if scenario == "partial" && (!r.MeetsThreshold("warning") || !strings.Contains(string(text), "WARNING Sustained queue pressure")) {
 				t.Fatal("partial report hid a real finding")
 			}
 			assertInspectTextGolden(t, "inspect-terminal-"+scenario, text)
@@ -134,6 +134,42 @@ func TestInspectTerminalDoesNotAggregateThroughput(t *testing.T) {
 	if strings.Contains(text, "private") {
 		t.Fatal("throughput table exposed a private label")
 	}
+	assertInspectTextGolden(t, "inspect-terminal-multiseries", r.Text())
+	compact := terminalWords(r.Text())
+	for _, want := range []string{"exporter#1 series#1", "exporter#1 series#3", "0"} {
+		if !strings.Contains(compact, want) {
+			t.Errorf("compact throughput lost distinct series or measured zero %q: %s", want, compact)
+		}
+	}
+}
+
+func TestInspectTerminalInsufficientEvidenceGolden(t *testing.T) {
+	r := NewInspectOverview(metrics.Result{}, 5*time.Second, "", false)
+	text := r.Text()
+	assertInspectTextGolden(t, "inspect-terminal-insufficient-evidence", text)
+	for _, required := range []string{"No supported findings · Partial coverage", "Queues unavailable", "Refusals       Unavailable"} {
+		if !strings.Contains(string(text), required) {
+			t.Fatalf("insufficient scope not explicit (%q):\n%s", required, text)
+		}
+	}
+}
+
+func TestInspectTerminalHighComponentCountGolden(t *testing.T) {
+	result := overviewFixturePair(t, "0.166.0", "healthy")
+	const family = "otelcol_receiver_accepted_log_records"
+	for i, sample := range result.Samples {
+		base := sample.Families[family].Metric[0]
+		for n := 0; n < 12; n++ {
+			metric := proto.CloneOf(base)
+			setInvestigationLabel(metric, "receiver", fmt.Sprintf("receiver-%02d", n))
+			metric.Counter.Value = proto.Float64(float64(10*n + i*5))
+			sample.Families[family].Metric = append(sample.Families[family].Metric, metric)
+		}
+	}
+	r := NewInspectOverview(result, 5*time.Second, "", false)
+	text := r.Text()
+	assertInspectTextGolden(t, "inspect-terminal-many-components", text)
+	assertInspectWidth(t, text, 80)
 }
 
 func terminalWords(text []byte) string { return strings.Join(strings.Fields(string(text)), " ") }
@@ -143,7 +179,7 @@ func TestInspectTerminalNoFindingStillMeasuresGrowthAndZero(t *testing.T) {
 	result.Samples[1].Families[metrics.QueueSizeFamily].Metric[0].Gauge.Value = proto.Float64(1)
 	r := NewInspectOverview(result, 5*time.Second, "", false)
 	summary := terminalWords(r.Text())
-	for _, want := range []string{"No supported findings in sampled evidence.", "zero/inactive observations omitted", "LIMITATIONS"} {
+	for _, want := range []string{"No supported findings", "BACKPRESSURE", "COVERAGE"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary missing %q in %s", want, summary)
 		}

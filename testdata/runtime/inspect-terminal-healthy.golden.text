@@ -1,34 +1,35 @@
-OTEL LENS / INSPECT    5s observed · 2 usable samples
+OTEL LENS / INSPECT                 5s · 2 samples
 
-SUMMARY
-  No supported findings in sampled evidence.
-  Diagnostic coverage: partial.
-  2 zero/inactive observations omitted from detail; see --verbose.
+FINDINGS
+  No supported findings · Partial coverage
 
 RESOURCES
   CPU            avg 28 mCPU / peak 28 mCPU
-  Memory         192 MiB current / 192 MiB peak · +7.777 MiB over 5s
+  Memory         192 MiB current / 192 MiB peak
   Go heap        36.1 MiB
   Heap allocation 12.3 MiB/s
   Uptime         7s
 
-RECEIVERS
-  receiver#1 series#1 [logs]: avg 19.8 log records/s / peak 19.8 log records/s
-  No increases in available refusal counters.
+RECEIVERS              Logs/s  Points/s  Spans/s
+  receiver#1              19.8         —        —
 
-EXPORTERS
-  exporter#1 series#1 [logs]: sent avg 19.8 log records/s / peak 19.8 log
-    records/s · queue 0/4 (0%, peak 0%)
-  No increases in available failure counters.
+EXPORTERS              Logs/s  Points/s  Spans/s
+  exporter#1              19.8         —        —
 
-LIMITATIONS
-  - Processor evidence unavailable.
-  - Exporter in-flight requests and enqueue failure counters unavailable: all
-    signals.
-  - Exporter throughput, queues and send failure counters unavailable: metrics,
-    traces.
-  - Receiver throughput and refusal counters unavailable: metrics, traces.
-  - Resource limits and pipeline identity unknown; request/wire size not
-    measured.
-  Use --verbose for component throughput, individual series, and detailed
-    evidence.
+BACKPRESSURE
+  Queues 1 observed · 0% peak utilization
+  Refusals       Partly unavailable
+  Send failures  Partly unavailable
+  Enqueue failures Unavailable
+
+COVERAGE
+  Processor evidence unavailable
+  Exporter in-flight requests and enqueue failure counters unavailable: all
+    signals
+  Exporter throughput, queues and send failure counters unavailable: metrics,
+    traces
+  Receiver throughput and refusal counters unavailable: metrics, traces
+  Resource limits and pipeline identity unknown; request/wire size not measured
+
+  Rates are independent window averages. — Unavailable. Use --verbose for
+    details.

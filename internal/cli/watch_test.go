@@ -69,7 +69,7 @@ func TestInspectWatchAppendsSnapshotsWithoutANSI(t *testing.T) {
 	if strings.Count(stdout.String(), "OTEL LENS / INSPECT") != 3 || strings.Contains(stdout.String(), "\x1b[") {
 		t.Fatalf("expected three plain snapshots:\n%s", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "3 usable samples") {
+	if !strings.Contains(stdout.String(), "3 samples") {
 		t.Fatalf("missing rolling sample count:\n%s", stdout.String())
 	}
 }

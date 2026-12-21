@@ -37,10 +37,13 @@ func TestInspectBatchSizeDistributions(t *testing.T) {
 			}
 			out := stdout.String()
 			if format == "text" {
-				for _, want := range []string{"BATCH", "P50"} {
-					if !strings.Contains(out, want) {
-						t.Fatalf("missing %q:\n%s", want, out)
-					}
+				if strings.Contains(out, "P50") || strings.Contains(out, "BATCH") {
+					t.Fatalf("routine batch distributions leaked into default output:\n%s", out)
+				}
+				var verboseOut, verboseErr bytes.Buffer
+				verboseCode := Run([]string{"inspect", "--endpoint", srv.URL + "/metrics", "--duration", "2s", "--interval", "1s", "--timeout", "1s", "--verbose"}, &verboseOut, &verboseErr)
+				if verboseCode != 0 || verboseErr.Len() != 0 || !strings.Contains(verboseOut.String(), "P50") {
+					t.Fatalf("verbose omitted batch distributions: exit=%d stderr=%s\n%s", verboseCode, verboseErr.String(), verboseOut.String())
 				}
 			}
 			for _, private := range []string{"batch/fixture", "batch/immediate", "fixture-instance", "service_instance_id", "otel_scope_name"} {

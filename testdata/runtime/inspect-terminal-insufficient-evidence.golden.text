@@ -1,0 +1,20 @@
+OTEL LENS / INSPECT                 0s · 0 samples
+
+FINDINGS
+  No supported findings · Partial coverage
+
+BACKPRESSURE
+  Queues unavailable
+  Refusals       Unavailable
+  Send failures  Unavailable
+  Enqueue failures Unavailable
+
+COVERAGE
+  Receiver evidence unavailable
+  Exporter evidence unavailable
+  Processor evidence unavailable
+  Process resource measurements unavailable
+  Resource limits and pipeline identity unknown; request/wire size not measured
+
+  Rates are independent window averages. — Unavailable. Use --verbose for
+    details.
