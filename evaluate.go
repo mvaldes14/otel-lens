@@ -81,14 +81,14 @@ func analyze(samples []sample) result {
 		}
 		r.components = append(r.components, a.measurement)
 		evaluateCounters(&r, a.counters, a.measurement)
-		if a.hasQueue && a.queue > 80 {
-			sev := "WARN"
-			if a.queue > 95 {
-				sev = "CRITICAL"
-			}
-			r.issues = append(r.issues, issue{severity: sev, component: a.component, text: "queue reached", value: fmt.Sprintf("%.0f%%", a.queue)})
-		}
 	}
+	r.issues = append(r.issues, queueIssues(samples)...)
+	sort.Slice(r.issues, func(i, j int) bool {
+		if r.issues[i].component == r.issues[j].component {
+			return r.issues[i].text < r.issues[j].text
+		}
+		return r.issues[i].component < r.issues[j].component
+	})
 	sort.Slice(r.components, func(i, j int) bool {
 		if r.components[i].role == r.components[j].role {
 			return r.components[i].component < r.components[j].component
@@ -97,6 +97,98 @@ func analyze(samples []sample) result {
 	})
 	return r
 }
+func queueIssues(samples []sample) []issue {
+	type state struct {
+		consecutive       int
+		peak              float64
+		component, signal string
+	}
+	states := map[string]*state{}
+	for _, s := range samples {
+		current := map[string]float64{}
+		for id, value := range s.values {
+			parts := strings.SplitN(id, "|", 3)
+			if len(parts) != 3 {
+				continue
+			}
+			name := strings.TrimPrefix(parts[0], "otelcol_")
+			name = strings.TrimSuffix(name, "_total")
+			if name != "exporter_queue_size" && name != "exporter_queue_capacity" {
+				continue
+			}
+			current[name+"|"+parts[2]] = value
+		}
+		seen := map[string]bool{}
+		for key, size := range current {
+			if !strings.HasPrefix(key, "exporter_queue_size|") {
+				continue
+			}
+			identity := strings.TrimPrefix(key, "exporter_queue_size|")
+			cap, ok := current["exporter_queue_capacity|"+identity]
+			st := states[identity]
+			if st == nil {
+				st = &state{}
+				states[identity] = st
+			}
+			if !ok || cap <= 0 || size < 0 {
+				st.consecutive = 0
+				continue
+			}
+			pct := size / cap * 100
+			if pct > 80 {
+				st.consecutive++
+				if pct > st.peak {
+					st.peak = pct
+				}
+			} else {
+				st.consecutive = 0
+				st.peak = 0
+			}
+			st.component = "unknown"
+			st.signal = ""
+			for _, part := range strings.Split(identity, ",") {
+				pair := strings.SplitN(part, "=", 2)
+				if len(pair) != 2 {
+					continue
+				}
+				if pair[0] == "exporter" {
+					st.component = pair[1]
+				}
+				if pair[0] == "data_type" {
+					st.signal = pair[1]
+				}
+			}
+			seen[identity] = true
+		}
+		for identity, st := range states {
+			if !seen[identity] {
+				st.consecutive = 0
+				st.peak = 0
+			}
+		}
+	}
+	byComponent := map[string]issue{}
+	for _, st := range states {
+		if st.consecutive < 2 {
+			continue
+		}
+		sev := "WARN"
+		if st.peak > 95 {
+			sev = "CRITICAL"
+		}
+		key := st.component + "|" + st.signal
+		old, ok := byComponent[key]
+		if !ok || (sev == "CRITICAL" && old.severity != "CRITICAL") {
+			byComponent[key] = issue{severity: sev, component: st.component, signal: st.signal, text: "queue reached", value: fmt.Sprintf("%.0f%%", st.peak)}
+		}
+	}
+	out := make([]issue, 0, len(byComponent))
+	for _, v := range byComponent {
+		out = append(out, v)
+	}
+	return out
+}
+
 func processValue(r *result, name string, v float64) {
 	switch {
 	case strings.Contains(name, "cpu_seconds"):

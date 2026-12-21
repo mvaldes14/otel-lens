@@ -21,6 +21,18 @@ func TestAnalyzeCounterResetDoesNotWarn(t *testing.T) {
 		t.Fatal(got.issues)
 	}
 }
+func TestQueueNeedsTwoConsecutiveValidSamples(t *testing.T) {
+	queue := func(size float64) sample {
+		return sample{at: time.Now(), values: map[string]float64{"otelcol_exporter_queue_size|x|data_type=logs,exporter=exp": size, "otelcol_exporter_queue_capacity|x|data_type=logs,exporter=exp": 100}}
+	}
+	if got := queueIssues([]sample{queue(99)}); len(got) != 0 {
+		t.Fatalf("one sample must not be sustained: %+v", got)
+	}
+	got := queueIssues([]sample{queue(82), queue(96)})
+	if len(got) != 1 || got[0].severity != "CRITICAL" {
+		t.Fatalf("got %+v", got)
+	}
+}
 func TestReportNoHealthClaim(t *testing.T) {
 	if strings.Contains(strings.ToLower(report(result{samples: 1})), "healthy") {
 		t.Fatal("report must not claim health")
