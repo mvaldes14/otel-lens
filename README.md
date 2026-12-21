@@ -7,7 +7,7 @@ go install .
 otel-lens --endpoint http://localhost:8888/metrics --duration 30s --interval 5s --timeout 10s
 ```
 
-Defaults: 30s duration, 5s interval, 10s timeout. Findings are observational; absence of findings is not a Collector health claim. Queue warning/critical defaults are >80% and >95%; sustained operation means two consecutive valid samples (queue pressure evaluation remains intentionally simple in this first pass).
+Defaults: 30s duration, 5s interval, 10s timeout. Findings are observational; absence of findings is not a Collector health claim. Queue warning/critical defaults are >80% and >95%; sustained queue pressure means two consecutive valid samples above threshold. Counter resets do not produce positive deltas.
 
 Example normal output:
 
@@ -38,6 +38,6 @@ This rewrite drops static configuration audit, pipeline correlation, inspect/dia
 
 ## Size and dependencies
 
-`origin/main`: 10,208 production Go LOC across existing commands and internal packages. Rewrite path: 386 production Go LOC across five files. Main `go.mod` has 5 direct and 3 indirect modules; root rewrite uses existing `github.com/prometheus/common` parser and adds no module dependency. The repository retains old implementation on this branch; rewrite is an independent root command, not a removal.
+`origin/main`: 10,208 production Go LOC across existing commands and internal packages. Rewrite path: 489 production Go LOC across five files. Main `go.mod` has 5 direct and 3 indirect modules; root rewrite uses existing `github.com/prometheus/common` parser and adds no module dependency. The repository retains old implementation on this branch; rewrite is an independent root command, not a removal.
 
-Deferred in this first pass: full throughput tables, per-signal processor attribution, sustained queue windows, accurate CPU interval summaries, and broader fixture-driven coverage. It is not yet feature-complete against the full proposed inventory. Existing main's config audit, pipeline correlation, JSON contracts, watch mode, histogram/batch analysis and budgets are intentionally not ported.
+Deferred in this first pass: full throughput tables, per-signal processor attribution, accurate CPU interval summaries, and broader fixture-driven coverage. It is not yet feature-complete against the full proposed inventory. Existing main's config audit, pipeline correlation, JSON contracts, watch mode, histogram/batch analysis and budgets are intentionally not ported.

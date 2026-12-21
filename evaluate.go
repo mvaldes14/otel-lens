@@ -65,8 +65,8 @@ func analyze(samples []sample) result {
 			base = strings.TrimSuffix(base, "_total")
 			if d.counter {
 				if prev, ok := a.previous[id]; ok && v >= prev && r.elapsed > 0 {
-					a.rates[base] += (v - prev) / r.elapsed
-					a.counters[base] += v - prev
+					a.rates[id] += (v - prev) / r.elapsed
+					a.counters[id] += v - prev
 				}
 				a.previous[id] = v
 			} else {
@@ -208,18 +208,29 @@ func processValue(r *result, name string, v float64) {
 	}
 }
 func evaluateCounters(r *result, deltas map[string]float64, m measurement) {
-	for name, n := range deltas {
+	// Keep series deltas separate; show largest matching series rather than inventing a combined total.
+	largest := map[string]float64{}
+	for id, n := range deltas {
 		if n <= 0 {
 			continue
 		}
-		if strings.Contains(name, "refused_") {
-			r.issues = append(r.issues, issue{"WARN", m.component, m.signal, "refused", fmt.Sprintf("%.0f", n)})
+		name := strings.SplitN(id, "|", 2)[0]
+		kind := ""
+		switch {
+		case strings.Contains(name, "refused_"):
+			kind = "refused"
+		case strings.Contains(name, "send_failed_"):
+			kind = "send failures"
+		case strings.Contains(name, "enqueue_failed_"):
+			kind = "enqueue failures"
 		}
-		if strings.Contains(name, "send_failed_") {
-			r.issues = append(r.issues, issue{"WARN", m.component, m.signal, "send failures", fmt.Sprintf("%.0f", n)})
+		if n > largest[kind] {
+			largest[kind] = n
 		}
-		if strings.Contains(name, "enqueue_failed_") {
-			r.issues = append(r.issues, issue{"WARN", m.component, m.signal, "enqueue failures", fmt.Sprintf("%.0f", n)})
+	}
+	for kind, n := range largest {
+		if kind != "" {
+			r.issues = append(r.issues, issue{"WARN", m.component, m.signal, kind, fmt.Sprintf("%.0f", n)})
 		}
 	}
 }
