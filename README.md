@@ -8,91 +8,49 @@ otel-lens --endpoint http://localhost:8888/metrics \
   --duration 30s --interval 5s --timeout 10s
 ```
 
-Defaults: 30s / 5s / 10s. Prometheus text exposition is parsed with `prometheus/common`. Rates use actual adjacent valid samples, per complete series identity. Queue pressure thresholds are initial defaults: **WARN >80%** and **CRITICAL >95%**, each requiring two consecutive valid observations. Peak occupancy includes isolated elevated samples and stays separate from sustained severity; later recovery does not erase findings. Missing measurements stay `-`; measured zero stays `0.0`; positive rates below 0.1/s render `<0.1`. Throughput and resource measurements do not count as diagnostic evidence. With valid scrape intervals but no evaluable failure counters or paired queue observations, the report says **insufficient diagnostic evidence**; with no valid adjacent scrape interval, it says **insufficient collection intervals**. Measurements remain visible in both cases. No findings is not a health claim.
+Defaults: 30s / 5s / 10s. Prometheus text exposition is parsed with `prometheus/common`. Rates use actual adjacent valid samples, per complete series identity. Queue pressure thresholds are initial defaults: **WARN >80%** and **CRITICAL >95%**, each requiring two consecutive valid observations. Peak occupancy includes isolated elevated samples and stays separate from sustained severity; later recovery does not erase findings. Missing throughput rates stay `-`; measured zero throughput stays `0.0`; positive rates below 0.1/s render `<0.1`. Throughput and resource measurements do not count as diagnostic evidence. With valid scrape intervals but no evaluable failure counters or paired queue observations, the report says **insufficient diagnostic evidence**; with no valid adjacent scrape interval, it says **insufficient collection intervals**. Measurements remain visible in both cases. No findings is not a health claim.
 
 ## Failure and queue measurements
 
-`FAILURES` reports receiver refusals and exporter send/enqueue failures by component and signal. Each cell shows average rate per second and summed observed counter increase during the window. A measured zero renders `0.0/s · 0`; an absent or unusable counter renders `—`. Counter resets, missing series, and scrape gaps are not bridged; totals include only valid adjacent increases. Send failures count failed attempts, not confirmed permanent loss. Refusals and enqueue failures also do not prove end-to-end telemetry loss.
+`FAILURES` appears only when one or more receiver refusal or exporter send/enqueue counters have a positive observed increase. Its compact table has one row per affected component, signal, and failure type, with rate/s and window total. Zero and unavailable counters never get individual failure rows. A measured zero is not listed as unavailable; an absent or unevaluable category appears in one compact `COVERAGE` note at the bottom. Counter resets, missing series, and scrape gaps are not bridged; totals include only valid adjacent increases. Send failures count failed attempts, not confirmed permanent loss. Refusals and enqueue failures also do not prove end-to-end telemetry loss.
+
+A single `STATUS` line replaces an empty issues section and preserves insufficient-evidence messages. Failure details appear only in `FAILURES`, not duplicated in `ISSUES`; queue findings remain in `ISSUES`. Resource, throughput, and available queue measurements remain visible regardless of failure evidence.
 
 `QUEUES` reports last valid size/capacity, current utilization, peak utilization, and signed average queue-unit growth/drain per second across valid adjacent observations with unchanged capacity. Series are paired by complete identity; queue values are never joined to throughput from a different identity. Existing sustained pressure conditions remain **WARN >80%** and **CRITICAL >95%**, each after two consecutive valid observations.
 
 Processor input rates remain reported. No processor dropped/refused/failed counter family was verified in retained captures or live endpoints tested; input/output differences are not used to infer drops.
 
-## Fixture terminal output
+## Fixture output excerpts
 
-These outputs came from the sanitized Contrib 0.166.0 healthy and controlled-failure captures under `testdata/runtime/snapshots/`, served over local HTTP. Throughput values depend on replay interval.
+Sanitized Contrib 0.166.0 healthy and controlled-failure captures under `testdata/runtime/snapshots/`, served over local HTTP. Rates and process-resource values vary with replay cadence.
 
-Normal:
+Healthy capture: no failure table; observed zero refusal is not called unavailable. Missing exporter failure kinds share one bottom coverage note. Resource, throughput, and available queue sections remain in the full report.
 
 ```text
-OTEL LENS                         1s · 2 samples
-
-ISSUES
-  No issues detected in available measurements.
-
-FAILURES (rate/s · window total)
-  otlp logs refused 0.0/s · 0
-  otlphttp/fixture [logs #2] logs send — · enqueue —
-
-RESOURCES
-  CPU       140m avg     140m peak
-  Memory    231 MiB      231 MiB peak
-  Heap      42 MiB
-  Uptime    0m
-
-RECEIVERS                 Logs/s  Points/s  Spans/s
-  otlp                        99         -        -
-
-PROCESSORS                Logs/s  Points/s  Spans/s
-  (no supported measurements)
-
-EXPORTERS                       Logs/s  Points/s  Spans/s
-  otlphttp/fixture [logs #1]         -         -        -
-  otlphttp/fixture [logs #2]        99         -        -
+STATUS: No issues detected in available measurements.
 
 QUEUES (current size/capacity · utilization · peak · growth/s)
   otlphttp/fixture [logs #1] logs 0/4 · 0% · 0% · +0.0
-  otlphttp/fixture [logs #2] logs — · — · — · —
+
+COVERAGE: unavailable — exporter send failures; exporter enqueue failures.
 ```
 
-Controlled failure:
+Controlled failure: failure detail appears once in the compact table; queue finding remains separate.
 
 ```text
-OTEL LENS                         1s · 2 samples
+STATUS: 4 issues detected; details below.
 
 ISSUES
-  WARN     otlp logs refused 92
-  WARN     otlphttp/fixture logs enqueue failures 92
   CRITICAL otlphttp/fixture logs queue >95% sustained peak 100%
-  WARN     otlphttp/fixture logs send failures 7
 
-FAILURES (rate/s · window total)
-  otlp logs refused 92/s · 92
-  otlphttp/fixture [logs #1] logs send 7.0/s · 7 · enqueue —
-  otlphttp/fixture [logs #2] logs send — · enqueue 92/s · 92
-  otlphttp/fixture [logs #3] logs send — · enqueue —
-
-RESOURCES
-  CPU       60m avg     60m peak
-  Memory    232 MiB      232 MiB peak
-  Heap      49 MiB
-  Uptime    0m
-
-RECEIVERS                 Logs/s  Points/s  Spans/s
-  otlp                       7.0         -        -
-
-PROCESSORS                Logs/s  Points/s  Spans/s
-  (no supported measurements)
-
-EXPORTERS                       Logs/s  Points/s  Spans/s
-  otlphttp/fixture [logs #1]         -         -        -
-  otlphttp/fixture [logs #2]         -         -        -
-  otlphttp/fixture [logs #3]       0.0         -        -
+FAILURES
+  COMPONENT                  SIGNAL   TYPE         RATE/S WINDOW TOTAL
+  otlp                       logs     refused          92           92
+  otlphttp/fixture [logs #1] logs     send             7.0            7
+  otlphttp/fixture [logs #2] logs     enqueue           92           92
 
 QUEUES (current size/capacity · utilization · peak · growth/s)
   otlphttp/fixture [logs #2] logs 4/4 · 100% · 100% · +0.0
-
-4 issues detected.
 ```
 
 ## Scope and limitations

@@ -130,6 +130,7 @@ func analyze(samples []sample) result {
 				elapsed := s.at.Sub(previousAt).Seconds()
 				if okSize && okCapacity && oldSize >= 0 && oldCapacity > 0 && elapsed > 0 {
 					r.hasDiagnosticEvidence = true
+					r.hasQueueEvaluation = true
 					if oldCapacity == capacity {
 						q.growthDelta += size - oldSize
 						q.growthSeconds += elapsed
@@ -178,12 +179,8 @@ func analyze(samples []sample) result {
 				rowSignal = signal
 			}
 			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
-			if kind := failureKind(k.name); kind != "" {
-				m.failureSeen[counterViewKey(signal, kind)] = true
-			}
 			if isThroughputMetric(k.name, def.role) {
 				m.throughputObserved = true
-				m.throughputSignals[signal] = true
 			}
 		}
 		previous = s.values
@@ -210,6 +207,14 @@ func analyze(samples []sample) result {
 			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
 			m.failures[counterViewKey(signal, kind)] = failureMeasurement{rate: stat.delta / stat.seconds, total: stat.delta}
 			r.hasDiagnosticEvidence = true
+			switch {
+			case def.role == "receiver" && kind == "refused":
+				r.hasReceiverRefusalEvaluation = true
+			case def.role == "exporter" && kind == "send":
+				r.hasExporterSendFailureEvaluation = true
+			case def.role == "exporter" && kind == "enqueue":
+				r.hasExporterEnqueueFailureEvaluation = true
+			}
 			continue
 		}
 		if !isThroughputMetric(k.name, def.role) {
@@ -399,14 +404,8 @@ func collapseExporterRows(rows []measurement) []measurement {
 				base.rates[signal] = rate
 				base.available[signal] = m.available[signal]
 			}
-			for signal, present := range m.throughputSignals {
-				base.throughputSignals[signal] = present
-			}
 			for signal, present := range m.queueSignals {
 				base.queueSignals[signal] = present
-			}
-			for key, present := range m.failureSeen {
-				base.failureSeen[key] = present
 			}
 			for key, failure := range m.failures {
 				base.failures[key] = failure
@@ -433,8 +432,8 @@ func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 	if m == nil {
 		m = &measurement{
 			component: k.component, role: k.role, signal: k.signal, identity: k.labels,
-			rates: map[string]float64{}, available: map[string]bool{}, throughputSignals: map[string]bool{},
-			failureSeen: map[string]bool{}, queueSignals: map[string]bool{}, failures: map[string]failureMeasurement{},
+			rates: map[string]float64{}, available: map[string]bool{}, queueSignals: map[string]bool{},
+			failures: map[string]failureMeasurement{},
 		}
 		views[k] = m
 	}
