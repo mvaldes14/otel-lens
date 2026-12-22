@@ -13,59 +13,105 @@ func report(r result) string {
 	if r.attempted > r.samples {
 		fmt.Fprintf(&b, "Scrapes: %d/%d successful (%d failed)\n", r.samples, r.attempted, r.attempted-r.samples)
 	}
-	writeStatus(&b, r)
 	writeIssueMeasurements(&b, r.issues)
-	writeFailureMeasurements(&b, r.components)
-	b.WriteString("\nRESOURCES\n")
+	for _, signal := range []string{"logs", "metrics", "traces"} {
+		writeSignal(&b, r.components, r.issues, signal)
+	}
+	var resources []string
 	if r.hasCPU {
-		fmt.Fprintf(&b, "  CPU       %.0fm avg     %.0fm peak\n", r.cpuAvg*1000, r.cpuPeak*1000)
-	} else {
-		fmt.Fprintln(&b, "  CPU       — (insufficient samples)")
+		resources = append(resources, fmt.Sprintf("  CPU       %.0fm avg     %.0fm peak", r.cpuAvg*1000, r.cpuPeak*1000))
 	}
 	if r.hasRSS {
 		if r.hasRSSPeak {
-			fmt.Fprintf(&b, "  Memory    %s      %s peak\n", bytesText(r.rss), bytesText(r.rssPeak))
+			resources = append(resources, fmt.Sprintf("  Memory    %s      %s peak", bytesText(r.rss), bytesText(r.rssPeak)))
 		} else {
-			fmt.Fprintf(&b, "  Memory    %s\n", bytesText(r.rss))
+			resources = append(resources, fmt.Sprintf("  Memory    %s", bytesText(r.rss)))
 		}
 	} else if r.hasRSSPeak {
-		fmt.Fprintf(&b, "  Memory    —           %s peak\n", bytesText(r.rssPeak))
-	} else {
-		fmt.Fprintln(&b, "  Memory    —")
+		resources = append(resources, fmt.Sprintf("  Memory    %s peak", bytesText(r.rssPeak)))
 	}
 	if r.hasHeap {
-		fmt.Fprintf(&b, "  Heap      %s\n", bytesText(r.heap))
-	} else {
-		fmt.Fprintln(&b, "  Heap      —")
+		resources = append(resources, fmt.Sprintf("  Heap      %s", bytesText(r.heap)))
 	}
 	if r.hasUptime {
-		fmt.Fprintf(&b, "  Uptime    %s\n", uptimeText(r.uptime))
-	} else {
-		fmt.Fprintln(&b, "  Uptime    —")
+		resources = append(resources, fmt.Sprintf("  Uptime    %s", uptimeText(r.uptime)))
 	}
-	for _, role := range []string{"receiver", "processor", "exporter"} {
-		rows := rowsForRole(r.components, role)
-		names := uniqueNames(rows)
-		width := 20
-		for _, name := range names {
-			if len(name) > width {
-				width = len(name)
-			}
+	if len(resources) > 0 {
+		b.WriteString("\nRESOURCES\n")
+		for _, line := range resources {
+			b.WriteString(line + "\n")
 		}
-		fmt.Fprintf(&b, "\n%-*s %9s %9s %8s", width+2, strings.ToUpper(role)+"S", "Logs/s", "Points/s", "Spans/s")
-		b.WriteByte('\n')
-		if len(rows) == 0 {
-			b.WriteString("  (no supported measurements)\n")
+	}
+	return b.String()
+}
+
+func writeSignal(out *strings.Builder, all []measurement, issues []issue, signal string) {
+	var rows []measurement
+	for _, m := range all {
+		if m.signal == signal && (m.throughputObserved || m.queueSignals[signal] || hasFailure(m, signal)) {
+			rows = append(rows, m)
 			continue
 		}
-		for i, m := range rows {
-			fmt.Fprintf(&b, "  %-*s %9s %9s %8s", width, names[i], rateCell(m, "logs"), rateCell(m, "metrics"), rateCell(m, "traces"))
-			b.WriteByte('\n')
+		if m.signal == "" && (m.available[signal] || m.queueSignals[signal] || hasFailure(m, signal)) {
+			rows = append(rows, m)
 		}
 	}
-	writeQueueMeasurements(&b, r.components)
-	writeCoverageNote(&b, r)
-	return b.String()
+	if len(rows) == 0 {
+		return
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].role != rows[j].role {
+			return rows[i].role < rows[j].role
+		}
+		if rows[i].component != rows[j].component {
+			return rows[i].component < rows[j].component
+		}
+		return rows[i].identity < rows[j].identity
+	})
+	fmt.Fprintf(out, "\n%s\n", strings.ToUpper(signal))
+	for _, role := range []string{"receiver", "processor", "exporter"} {
+		var group []measurement
+		for _, m := range rows {
+			if m.role == role {
+				group = append(group, m)
+			}
+		}
+		if len(group) == 0 {
+			continue
+		}
+		fmt.Fprintf(out, "  %s\n", strings.Title(role)+"s")
+		for _, m := range group {
+			value := ""
+			if m.available[signal] {
+				value = rateText(m.rates[signal])
+			}
+			fmt.Fprintf(out, "    %-30s %s\n", m.component, value)
+			if role == "exporter" && m.queueSignals[signal] {
+				fmt.Fprintf(out, "      %s\n", queueLine(m, "", signal))
+			}
+			for _, kind := range []string{"refused", "send", "enqueue"} {
+				f, ok := m.failures[counterViewKey(signal, kind)]
+				if !ok || f.total <= 0 {
+					continue
+				}
+				label := kind
+				if kind == "refused" {
+					label = "Refused"
+				} else if kind == "send" {
+					label = "Send failures"
+				} else {
+					label = "Enqueue failures"
+				}
+				severity := ""
+				for _, issue := range issues {
+					if issue.component == m.component && issue.signal == signal && (issue.text == "refused" && kind == "refused" || issue.text == "send failures" && kind == "send" || issue.text == "enqueue failures" && kind == "enqueue") {
+						severity = issue.severity + " "
+					}
+				}
+				fmt.Fprintf(out, "      %s%s %s/s · %.0f total\n", severity, label, rateText(f.rate), f.total)
+			}
+		}
+	}
 }
 func rowsForRole(all []measurement, role string) []measurement {
 	var rows []measurement
@@ -75,191 +121,70 @@ func rowsForRole(all []measurement, role string) []measurement {
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		if a.component != b.component {
-			return a.component < b.component
+		if rows[i].component != rows[j].component {
+			return rows[i].component < rows[j].component
 		}
-		if a.signal != b.signal {
-			return a.signal < b.signal
+		if rows[i].signal != rows[j].signal {
+			return rows[i].signal < rows[j].signal
 		}
-		return a.identity < b.identity
+		return rows[i].identity < rows[j].identity
 	})
 	return rows
 }
 func uniqueNames(rows []measurement) []string {
+	out := make([]string, len(rows))
 	counts := map[string]int{}
 	for _, m := range rows {
 		counts[m.component]++
 	}
 	seen := map[string]int{}
-	out := make([]string, len(rows))
 	for i, m := range rows {
 		seen[m.component]++
 		out[i] = m.component
 		if counts[m.component] > 1 {
-			suffix := m.signal
-			if suffix == "" {
-				suffix = "series"
-			}
-			out[i] += fmt.Sprintf(" [%s #%d]", suffix, seen[m.component])
+			out[i] += fmt.Sprintf(" [%s #%d]", m.signal, seen[m.component])
 		}
 	}
 	return out
 }
-func writeStatus(out *strings.Builder, r result) {
-	if len(r.issues) == 0 && !r.hasDiagnosticEvidence {
-		if r.hasValidInterval {
-			fmt.Fprintln(out, "STATUS: Insufficient diagnostic evidence: no valid failure-counter or queue evaluation.")
-		} else {
-			fmt.Fprintln(out, "STATUS: Insufficient collection intervals: need two consecutive valid scrapes.")
+func hasFailure(m measurement, signal string) bool {
+	for _, k := range []string{"refused", "send", "enqueue"} {
+		if f, ok := m.failures[counterViewKey(signal, k)]; ok && f.total > 0 {
+			return true
 		}
-		return
 	}
-	if len(r.issues) == 0 {
-		fmt.Fprintln(out, "STATUS: No issues detected in available measurements.")
-		return
-	}
-	unit := "issues"
-	if len(r.issues) == 1 {
-		unit = "issue"
-	}
-	fmt.Fprintf(out, "STATUS: %d %s detected; details below.\n", len(r.issues), unit)
+	return false
 }
-
 func writeIssueMeasurements(out *strings.Builder, issues []issue) {
-	var visible []issue
 	for _, i := range issues {
-		if !isFailureIssue(i) {
-			visible = append(visible, i)
+		if isFailureIssue(i) {
+			continue
 		}
-	}
-	if len(visible) == 0 {
-		return
-	}
-	fmt.Fprintln(out, "\nISSUES")
-	for _, i := range visible {
-		sig := ""
-		if i.signal != "" {
-			sig = " " + i.signal
-		}
-		fmt.Fprintf(out, "  %-8s %s%s %s %s\n", i.severity, i.component, sig, i.text, i.value)
+		fmt.Fprintf(out, "\nISSUES\n  %s %s %s %s\n", i.severity, i.component, i.text, i.value)
 	}
 }
-
 func isFailureIssue(i issue) bool {
 	return i.text == "refused" || i.text == "send failures" || i.text == "enqueue failures"
 }
-
-func writeFailureMeasurements(out *strings.Builder, components []measurement) {
-	type failureRow struct {
-		component, signal, kind string
-		failure                 failureMeasurement
-	}
-	var rowsOut []failureRow
-	for _, role := range []string{"receiver", "exporter"} {
-		rows := rowsForRole(components, role)
-		names := uniqueNames(rows)
-		kinds := []string{"refused"}
-		if role == "exporter" {
-			kinds = []string{"send", "enqueue"}
-		}
-		for i, row := range rows {
-			for _, signal := range []string{"logs", "metrics", "traces"} {
-				for _, kind := range kinds {
-					failure, ok := row.failures[counterViewKey(signal, kind)]
-					if ok && failure.total > 0 {
-						rowsOut = append(rowsOut, failureRow{names[i], signal, kind, failure})
-					}
-				}
-			}
-		}
-	}
-	if len(rowsOut) == 0 {
-		return
-	}
-	width := len("COMPONENT")
-	for _, row := range rowsOut {
-		if len(row.component) > width {
-			width = len(row.component)
-		}
-	}
-	fmt.Fprintln(out, "\nFAILURES")
-	fmt.Fprintf(out, "  %-*s %-8s %-10s %8s %12s\n", width, "COMPONENT", "SIGNAL", "TYPE", "RATE/S", "WINDOW TOTAL")
-	for _, row := range rowsOut {
-		fmt.Fprintf(out, "  %-*s %-8s %-10s %8s %12.0f\n", width, row.component, row.signal, row.kind, rateText(row.failure.rate), row.failure.total)
-	}
-}
-
-func writeCoverageNote(out *strings.Builder, r result) {
-	var unavailable []string
-	if !r.hasReceiverRefusalEvaluation {
-		unavailable = append(unavailable, "receiver refusals")
-	}
-	if !r.hasExporterSendFailureEvaluation {
-		unavailable = append(unavailable, "exporter send failures")
-	}
-	if !r.hasExporterEnqueueFailureEvaluation {
-		unavailable = append(unavailable, "exporter enqueue failures")
-	}
-	if !r.hasQueueEvaluation {
-		unavailable = append(unavailable, "queue evaluation")
-	}
-	if len(unavailable) > 0 {
-		fmt.Fprintf(out, "\nCOVERAGE: unavailable — %s.\n", strings.Join(unavailable, "; "))
-	}
-}
-
-func writeQueueMeasurements(out *strings.Builder, components []measurement) {
-	var lines []string
-	rows := rowsForRole(components, "exporter")
-	names := uniqueNames(rows)
-	for i, row := range rows {
-		if row.signal != "" {
-			if row.queueSignals[row.signal] {
-				lines = append(lines, queueLine(row, names[i], row.signal))
-			}
-			continue
-		}
-		for _, signal := range []string{"logs", "metrics", "traces"} {
-			if row.queueSignals[signal] {
-				lines = append(lines, queueLine(row, names[i], signal))
-			}
-		}
-	}
-	if len(lines) == 0 {
-		return
-	}
-	fmt.Fprintln(out, "\nQUEUES (current size/capacity · utilization · peak · growth/s)")
-	for _, line := range lines {
-		fmt.Fprintln(out, line)
-	}
-}
-
 func queueLine(m measurement, name, signal string) string {
-	current, utilization, peak, growth := "—", "—", "—", "—"
-	if m.hasQueue {
-		current = fmt.Sprintf("%.0f/%.0f", m.queueSize, m.queueCapacity)
-		utilization = fmt.Sprintf("%.0f%%", m.queue)
+	if !m.hasQueue {
+		return ""
 	}
+	line := fmt.Sprintf("Queue %.0f/%.0f · %.0f%%", m.queueSize, m.queueCapacity, m.queue)
 	if m.hasQueuePeak {
-		peak = fmt.Sprintf("%.0f%%", m.queuePeak)
+		line += fmt.Sprintf(" · peak %.0f%%", m.queuePeak)
 	}
-	if m.hasQueueGrowth {
-		growth = fmt.Sprintf("%+.1f", m.queueGrowth)
-		if math.Abs(m.queueGrowth) >= 10 {
-			growth = fmt.Sprintf("%+.0f", m.queueGrowth)
-		}
+	if m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1 {
+		line += fmt.Sprintf(" · growth %+.1f/s", m.queueGrowth)
 	}
-	return fmt.Sprintf("  %s %s %s · %s · %s · %s", name, signal, current, utilization, peak, growth)
+	return line
 }
-
 func rateCell(m measurement, signal string) string {
 	if !m.available[signal] {
 		return "-"
 	}
 	return rateText(m.rates[signal])
 }
-
 func rateText(v float64) string {
 	if v > 0 && v < 0.1 {
 		return "<0.1"

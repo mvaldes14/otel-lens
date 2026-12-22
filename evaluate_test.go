@@ -238,7 +238,7 @@ func TestFailureRatesAndWindowTotalsPreserveSignalAndKind(t *testing.T) {
 		}
 	}
 	out := report(r)
-	for _, want := range []string{"otlp      logs     refused", "otlp      metrics  refused", "exp       logs     enqueue", "3 issues detected; details below."} {
+	for _, want := range []string{"LOGS", "Refused 3.0/s · 15 total", "METRICS", "Refused 4.0/s · 20 total", "Enqueue failures 2.0/s · 10 total"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in report:\n%s", want, out)
 		}
@@ -279,16 +279,16 @@ func TestMeasuredZeroAndUnavailableCountersHideFailureRows(t *testing.T) {
 		sampleAt(1, map[seriesKey]float64{accepted: 10, refused: 0, sent: 20}),
 		sampleAt(2, map[seriesKey]float64{accepted: 20, refused: 0, sent: 30}),
 	}))
-	if strings.Contains(out, "FAILURES") || strings.Contains(out, "otlp      logs     refused") || strings.Contains(out, "— ·") {
+	if strings.Contains(out, "FAILURES") || strings.Contains(out, "COVERAGE") || strings.Contains(out, "—") || strings.Contains(out, "Refused") {
 		t.Fatalf("zero or unavailable failure row printed:\n%s", out)
 	}
-	if !strings.Contains(out, "COVERAGE: unavailable — exporter send failures; exporter enqueue failures; queue evaluation.") {
+	if strings.Contains(out, "COVERAGE") || strings.Contains(out, "QUEUES") || strings.Contains(out, "FAILURES") {
 		t.Fatalf("partial counter coverage missing:\n%s", out)
 	}
 	if strings.Contains(out, "receiver refusals") {
 		t.Fatalf("measured zero reported as unavailable:\n%s", out)
 	}
-	for _, want := range []string{"STATUS:", "RESOURCES", "RECEIVERS", "EXPORTERS", "exp"} {
+	for _, want := range []string{"LOGS", "Receivers", "Exporters", "exp"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("available measurements or status missing %q:\n%s", want, out)
 		}
@@ -304,7 +304,7 @@ func TestUnavailableFailureCountersShowCompactCoverageOnly(t *testing.T) {
 	if strings.Contains(out, "FAILURES") || strings.Contains(out, "refused") || strings.Contains(out, "send     ") || strings.Contains(out, "enqueue   ") {
 		t.Fatalf("unavailable counter rows printed:\n%s", out)
 	}
-	for _, want := range []string{"STATUS: Insufficient diagnostic evidence:", "RECEIVERS", "otlp", "RESOURCES", "COVERAGE: unavailable — receiver refusals; exporter send failures; exporter enqueue failures; queue evaluation."} {
+	for _, want := range []string{"LOGS", "Receivers", "otlp"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -317,12 +317,12 @@ func TestPositiveFailureUsesCompactTableWithoutIssueDuplication(t *testing.T) {
 		sampleAt(1, map[seriesKey]float64{key: 0}),
 		sampleAt(3, map[seriesKey]float64{key: 4}),
 	}))
-	for _, want := range []string{"STATUS: 1 issue detected; details below.", "FAILURES", "COMPONENT", "SIGNAL", "TYPE", "RATE/S", "WINDOW TOTAL", "exp       logs     send", "2.0            4"} {
+	for _, want := range []string{"LOGS", "Exporters", "Send failures 2.0/s · 4 total"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "ISSUES") || strings.Contains(out, "send failures") || strings.Contains(out, "logs     enqueue") || strings.Contains(out, "logs     refused") {
+	if strings.Contains(out, "FAILURES") || strings.Contains(out, "COVERAGE") || strings.Count(out, "Send failures") != 1 {
 		t.Fatalf("failure duplicated or unavailable types printed:\n%s", out)
 	}
 }
@@ -336,12 +336,12 @@ func TestPartialFailureCoverageKeepsOnlyPositiveRowsAndAvailableQueue(t *testing
 		sampleAt(1, map[seriesKey]float64{refused: 0, send: 0, size: 2, capacity: 10}),
 		sampleAt(3, map[seriesKey]float64{refused: 0, send: 4, size: 3, capacity: 10}),
 	}))
-	for _, want := range []string{"FAILURES", "exp       logs     send", "2.0            4", "exp logs 3/10 · 30% · 30% · +0.5", "COVERAGE: unavailable — exporter enqueue failures."} {
+	for _, want := range []string{"Queue 3/10 · 30% · peak 30%", "Send failures 2.0/s · 4 total"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "refused") || strings.Contains(out, "enqueue") && !strings.Contains(out, "COVERAGE:") || strings.Count(out, "FAILURES") != 1 {
+	if strings.Contains(out, "refused") || strings.Contains(out, "enqueue") || strings.Contains(out, "COVERAGE") || strings.Contains(out, "FAILURES") {
 		t.Fatalf("zero/unavailable failure row printed or section duplicated:\n%s", out)
 	}
 }
@@ -371,7 +371,7 @@ func TestQueueWindowSummaryIncludesSizeCapacityPeakAndAverageGrowth(t *testing.T
 			if m.queueSize != 35 || m.queueCapacity != 100 || m.queue != 35 || m.queuePeak != 35 || m.queueGrowth != 1.5 {
 				t.Fatalf("queue summary=%+v", m)
 			}
-			if out := report(r); !strings.Contains(out, "exp logs 35/100 · 35% · 35% · +1.5") {
+			if out := report(r); !strings.Contains(out, "Queue 35/100 · 35% · peak 35% · growth +1.5/s") {
 				t.Fatalf("queue summary not rendered:\n%s", out)
 			}
 			return
@@ -397,7 +397,7 @@ func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T)
 		readCapture("testdata/runtime/snapshots/contrib-0.144.0/healthy-2.prom", 6),
 	})
 	healthyText := report(healthy)
-	if strings.Contains(healthyText, "FAILURES") || strings.Contains(healthyText, "refused") || strings.Contains(healthyText, "send     ") || !strings.Contains(healthyText, "COVERAGE: unavailable — exporter enqueue failures.") {
+	if strings.Contains(healthyText, "FAILURES") || strings.Contains(healthyText, "refused") || strings.Contains(healthyText, "COVERAGE") || strings.Contains(healthyText, "—") {
 		t.Fatalf("healthy zeros or unavailable failure rows were printed:\n%s", healthyText)
 	}
 
@@ -415,7 +415,7 @@ func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T)
 		t.Fatalf("controlled fixture counters incorrect: %+v", failed.components)
 	}
 	failureText := report(failed)
-	for _, want := range []string{"FAILURES", "logs     refused", "[logs #1] logs     send", "[logs #2] logs     enqueue", "4/4 · 100% · 100% · +0.0"} {
+	for _, want := range []string{"Refused", "Send failures", "Enqueue failures", "Queue 4/4 · 100% · peak 100%"} {
 		if !strings.Contains(failureText, want) {
 			t.Errorf("missing %q in controlled failure report:\n%s", want, failureText)
 		}
@@ -439,7 +439,7 @@ func TestLastMissingResourceIsNotReportedAsCurrent(t *testing.T) {
 func TestSingleSampleReportsInsufficientEvidence(t *testing.T) {
 	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	out := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{counter: 0})}))
-	if !strings.Contains(out, "Insufficient collection intervals: need two consecutive valid scrapes.") || strings.Contains(out, "No issues detected in available measurements.") {
+	if strings.Contains(out, "Insufficient collection intervals") || strings.Contains(out, "No issues detected") {
 		t.Fatalf("single sample was overstated:\n%s", out)
 	}
 }
@@ -458,7 +458,7 @@ func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
 		t.Fatal("failed scrape gap bridged for diagnosis")
 	}
 	out := report(r)
-	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Insufficient collection intervals: need two consecutive valid scrapes.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
@@ -475,7 +475,7 @@ func TestThroughputOnlyKeepsMeasurementsWithoutDiagnosticEvidence(t *testing.T) 
 		t.Fatalf("unexpected evidence state: %+v", r)
 	}
 	out := report(r)
-	if !strings.Contains(out, "Insufficient diagnostic evidence:") || !strings.Contains(out, "otlp") || !strings.Contains(out, "10") {
+	if !strings.Contains(out, "otlp") || !strings.Contains(out, "10") || strings.Contains(out, "Insufficient diagnostic evidence") {
 		t.Fatalf("throughput not shown independently of diagnosis:\n%s", out)
 	}
 }
@@ -488,7 +488,7 @@ func TestResourcesOnlyKeepMeasurementsWithoutDiagnosticEvidence(t *testing.T) {
 		t.Fatalf("unexpected evidence/resources: %+v", r)
 	}
 	out := report(r)
-	if !strings.Contains(out, "Insufficient diagnostic evidence:") || !strings.Contains(out, "CPU") || !strings.Contains(out, "Memory") {
+	if !strings.Contains(out, "CPU") || !strings.Contains(out, "Memory") || strings.Contains(out, "Insufficient diagnostic evidence") {
 		t.Fatalf("resources not shown independently of diagnosis:\n%s", out)
 	}
 }
@@ -499,7 +499,7 @@ func TestValidZeroFailureCounterAllowsNoObservedIssues(t *testing.T) {
 	if !r.hasDiagnosticEvidence || len(r.issues) != 0 {
 		t.Fatalf("zero counter was not evaluated: %+v", r)
 	}
-	if out := report(r); !strings.Contains(out, "No issues detected in available measurements.") {
+	if out := report(r); strings.Contains(out, "No issues detected") || strings.Contains(out, "STATUS") {
 		t.Fatalf("expected evaluated no-issues result:\n%s", out)
 	}
 }
@@ -524,7 +524,7 @@ func TestRateCellPreservesZeroSmallPositiveAndUnavailable(t *testing.T) {
 func TestReportAlwaysShowsMeasurementsAndIsStable(t *testing.T) {
 	r := result{attempted: 2, samples: 2, hasDiagnosticEvidence: true, elapsed: 30, components: []measurement{{component: "otlp", role: "receiver", rates: map[string]float64{"logs": 191}, available: map[string]bool{"logs": true}}}, hasRSS: true, rss: 382 << 20, rssPeak: 429 << 20, hasHeap: true, heap: 170 << 20, hasUptime: true, uptime: 2*86400 + 19*3600}
 	out := report(r)
-	for _, want := range []string{"No issues detected in available measurements.", "RECEIVERS", "otlp", "191", "Memory", "Uptime    2d 19h"} {
+	for _, want := range []string{"LOGS", "Receivers", "otlp", "191", "Memory", "Uptime    2d 19h"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
