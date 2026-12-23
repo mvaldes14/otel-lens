@@ -292,7 +292,8 @@ func operationalSummary(r result) string {
 		return ""
 	}
 	severity := ""
-	receivers, exporters, pressure := map[findingKey]bool{}, map[findingKey]bool{}, map[findingKey]bool{}
+	receivers, exporters := map[findingKey]bool{}, map[findingKey]bool{}
+	ongoing, recovered, historical := map[findingKey]bool{}, map[findingKey]bool{}, map[findingKey]bool{}
 	for _, finding := range r.issues {
 		if severityRank(finding.severity) > severityRank(severity) {
 			severity = finding.severity
@@ -307,7 +308,13 @@ func operationalSummary(r result) string {
 		case "send", "enqueue":
 			exporters[key] = true
 		case "queue":
-			pressure[key] = true
+			if current, active := queueObservation(r.components, finding); !current {
+				historical[key] = true
+			} else if active {
+				ongoing[key] = true
+			} else {
+				recovered[key] = true
+			}
 		}
 	}
 	parts := []string{}
@@ -317,13 +324,19 @@ func operationalSummary(r result) string {
 		parts = append(parts, severity)
 	}
 	if len(receivers) > 0 {
-		parts = append(parts, fmt.Sprintf("%d receiver%s refusing data", len(receivers), plural(len(receivers))))
+		parts = append(parts, fmt.Sprintf("%d receiver refusal%s observed in window", len(receivers), plural(len(receivers))))
 	}
 	if len(exporters) > 0 {
-		parts = append(parts, fmt.Sprintf("%d exporter%s failing", len(exporters), plural(len(exporters))))
+		parts = append(parts, fmt.Sprintf("%d exporter%s with failures observed in window", len(exporters), plural(len(exporters))))
 	}
-	if len(pressure) > 0 {
-		parts = append(parts, fmt.Sprintf("%d queue%s under pressure", len(pressure), plural(len(pressure))))
+	if len(ongoing) > 0 {
+		parts = append(parts, fmt.Sprintf("%d queue%s under pressure", len(ongoing), plural(len(ongoing))))
+	}
+	if len(recovered) > 0 {
+		parts = append(parts, fmt.Sprintf("%d queue%s recovered", len(recovered), plural(len(recovered))))
+	}
+	if len(historical) > 0 {
+		parts = append(parts, fmt.Sprintf("%d historical queue finding%s", len(historical), plural(len(historical))))
 	}
 	queueCount, peak := 0, 0.0
 	for _, m := range r.components {
@@ -346,6 +359,18 @@ func operationalSummary(r result) string {
 		parts = append(parts, formatPercent(peak)+" peak occupancy")
 	}
 	return strings.Join(parts, " · ")
+}
+
+func queueObservation(components []measurement, finding issue) (current, active bool) {
+	for _, component := range components {
+		if component.role != "exporter" || component.component != finding.component || component.identity != finding.identity || !component.hasQueue {
+			continue
+		}
+		if component.signal == finding.signal || component.signal == "" && component.queueSignals[finding.signal] {
+			return true, component.queue > queueWarningThreshold
+		}
+	}
+	return false, false
 }
 
 func plural(count int) string {

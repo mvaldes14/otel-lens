@@ -17,6 +17,24 @@ func TestRunHelpUsesCanonicalExecutableName(t *testing.T) {
 	}
 }
 
+func TestTerminalStylingPolicy(t *testing.T) {
+	for _, test := range []struct {
+		name                          string
+		terminal, noColor, dumb, want bool
+	}{
+		{"interactive", true, false, false, true},
+		{"redirected", false, false, false, false},
+		{"no color", true, true, false, false},
+		{"dumb terminal", true, false, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := styleEnabled(test.terminal, test.noColor, test.dumb); got != test.want {
+				t.Fatalf("styleEnabled()=%v want %v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestNO_COLORDisablesInteractiveStyling(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	if interactiveOutput(os.Stdout) {

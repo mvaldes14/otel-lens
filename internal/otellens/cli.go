@@ -9,17 +9,14 @@ import (
 )
 
 func interactiveOutput(w io.Writer) bool {
-	if _, disabled := os.LookupEnv("NO_COLOR"); disabled {
-		return false
-	}
-	if term, exists := os.LookupEnv("TERM"); exists && term == "dumb" {
-		return false
-	}
+	_, noColor := os.LookupEnv("NO_COLOR")
+	term, termSet := os.LookupEnv("TERM")
 	file, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	return fileIsTerminal(file)
+	return ok && styleEnabled(fileIsTerminal(file), noColor, termSet && term == "dumb")
+}
+
+func styleEnabled(isTerminal, noColor, dumbTerminal bool) bool {
+	return isTerminal && !noColor && !dumbTerminal
 }
 
 // Run executes the OtelLens CLI and returns its process exit code.

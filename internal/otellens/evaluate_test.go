@@ -486,7 +486,7 @@ func TestOngoingQueuePressureIsDistinguishedFromRecovery(t *testing.T) {
 
 func TestRecoveredQueueKeepsHistoricalSeverityAndCurrentOccupancy(t *testing.T) {
 	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}))
-	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "0/     100 · 0% · peak 90% · pressure recovered") || !strings.Contains(out, "WARN · 1 queue under pressure · 90% peak occupancy") {
+	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "0/     100 · 0% · peak 90% · pressure recovered") || !strings.Contains(out, "WARN · 1 queue recovered · 90% peak occupancy") {
 		t.Fatalf("recovery lost current occupancy or historical finding:\n%s", out)
 	}
 }
@@ -672,14 +672,47 @@ func TestOperationalSummaryNeedsDiagnosticEvidenceAndCountsPressure(t *testing.T
 		sampleAt(2, map[seriesKey]float64{refused: 2, queueSize: 97, queueCapacity: 100}),
 	})
 	got := operationalSummary(pressured)
-	if !strings.Contains(got, "CRITICAL") || !strings.Contains(got, "1 receiver refusing data") || !strings.Contains(got, "1 queue under pressure") || !strings.Contains(got, "97% peak occupancy") || strings.Contains(got, "dropped") {
+	if !strings.Contains(got, "CRITICAL") || !strings.Contains(got, "1 receiver refusal observed in window") || !strings.Contains(got, "1 queue under pressure") || !strings.Contains(got, "97% peak occupancy") || strings.Contains(got, "dropped") {
 		t.Fatalf("positive-evidence summary=%q", got)
 	}
 	send := seriesKey{name: "exporter_send_failed_log_records", component: "exp-a", signal: "logs", labels: "exporter=exp-a"}
 	enqueue := seriesKey{name: "exporter_enqueue_failed_spans", component: "exp-b", signal: "traces", labels: "exporter=exp-b"}
 	failing := analyze([]sample{sampleAt(1, map[seriesKey]float64{send: 0, enqueue: 0}), sampleAt(2, map[seriesKey]float64{send: 1, enqueue: 1})})
-	if got := operationalSummary(failing); got != "WARN · 2 exporters failing" {
+	if got := operationalSummary(failing); got != "WARN · 2 exporters with failures observed in window" {
 		t.Fatalf("exporter failure summary=%q", got)
+	}
+}
+
+func TestOperationalSummarySeparatesActiveAndRecoveredQueues(t *testing.T) {
+	values := func(sec int, active, recovered float64) sample {
+		m := map[seriesKey]float64{}
+		for name, size := range map[string]float64{"active": active, "recovered": recovered} {
+			base := seriesKey{component: "exp", signal: "logs", labels: "exporter=exp,queue=" + name}
+			sizeKey, capacityKey := base, base
+			sizeKey.name, capacityKey.name = "exporter_queue_size", "exporter_queue_capacity"
+			m[sizeKey], m[capacityKey] = size, 100
+		}
+		return sampleAt(sec, m)
+	}
+	r := analyze([]sample{values(1, 85, 85), values(2, 90, 90), values(3, 91, 0)})
+	want := "WARN · 1 queue under pressure · 1 queue recovered · 91% peak occupancy"
+	if got := operationalSummary(r); got != want {
+		t.Fatalf("mixed queue summary=%q want %q", got, want)
+	}
+}
+
+func TestOperationalSummaryMarksUnavailableLatestQueueAsHistorical(t *testing.T) {
+	size := seriesKey{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}
+	capacity := seriesKey{name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}
+	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{size: 96, capacity: 100}),
+		sampleAt(2, map[seriesKey]float64{size: 97, capacity: 100}),
+		sampleAt(3, map[seriesKey]float64{sent: 10}),
+	})
+	want := "CRITICAL · 1 historical queue finding · 97% peak occupancy"
+	if got := operationalSummary(r); got != want {
+		t.Fatalf("historical queue summary=%q want %q", got, want)
 	}
 }
 
