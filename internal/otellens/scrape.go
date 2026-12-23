@@ -40,7 +40,22 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	}
 	out := sample{at: time.Now(), values: map[seriesKey]float64{}}
 	seen, ambiguous := map[seriesKey]bool{}, map[seriesKey]bool{}
+	podNames := map[string]bool{}
 	for name, family := range families {
+		if name == "target_info" && family.GetType() == dto.MetricType_GAUGE {
+			for _, metric := range family.GetMetric() {
+				for _, pair := range metric.GetLabel() {
+					if pair.GetName() == "k8s_pod_name" || pair.GetName() == "pod_name" {
+						if safePodName(pair.GetValue()) {
+							podNames[pair.GetValue()] = true
+						} else {
+							out.podNameAmbiguous = true
+						}
+					}
+				}
+			}
+			continue
+		}
 		def, ok := lookupMetric(name)
 		if !ok {
 			continue
@@ -50,7 +65,8 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 		}
 		for _, metric := range family.GetMetric() {
 			labels := make([]string, 0, len(metric.GetLabel()))
-			component, signal, signalMismatch := "", def.signal, false
+			component, signal, transport, signalMismatch := "", def.signal, "", false
+			transportSeen, transportMismatch := false, false
 			signalSeen := def.signal != ""
 			for _, pair := range metric.GetLabel() {
 				if pair.GetName() != "otel_signal" && pair.GetName() != "data_type" {
@@ -58,6 +74,13 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 				}
 				if pair.GetName() == def.role {
 					component = pair.GetValue()
+				}
+				if def.role == "receiver" && pair.GetName() == "transport" {
+					if transportSeen && transport != pair.GetValue() {
+						transportMismatch = true
+					}
+					transport = pair.GetValue()
+					transportSeen = true
 				}
 				if pair.GetName() == "otel_signal" || pair.GetName() == "data_type" {
 					observed := normalizeSignal(pair.GetValue())
@@ -73,6 +96,9 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 			if signalMismatch {
 				continue
 			}
+			if transportMismatch {
+				transport = ""
+			}
 			if def.role != "process" && component == "" {
 				component = "unknown"
 			}
@@ -85,7 +111,7 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 			default:
 				continue
 			}
-			key := seriesKey{name: normalizeMetric(name), component: component, signal: signal, labels: strings.Join(labels, ",")}
+			key := seriesKey{name: normalizeMetric(name), component: component, signal: signal, transport: transport, labels: strings.Join(labels, ",")}
 			if ambiguous[key] {
 				continue
 			}
@@ -101,11 +127,32 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 			out.values[key] = value
 		}
 	}
+	for podName := range podNames {
+		if out.podName != "" && out.podName != podName {
+			out.podNameAmbiguous = true
+		}
+		out.podName = podName
+	}
+	if out.podNameAmbiguous {
+		out.podName = ""
+	}
 	if len(out.values) == 0 {
 		return sample{}, fmt.Errorf("endpoint returned no supported Collector metrics")
 	}
 	return out, nil
 }
+func safePodName(name string) bool {
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' && r != '.' && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
 func normalizeSignal(s string) string {
 	switch s {
 	case "log_records", "logs":

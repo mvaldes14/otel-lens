@@ -2,6 +2,7 @@ package otellens
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,13 @@ func TestRunHelpUsesCanonicalExecutableName(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "Usage of otellens:") {
 		t.Fatalf("help did not use canonical command name:\n%s", stderr.String())
+	}
+}
+
+func TestNO_COLORDisablesInteractiveStyling(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	if interactiveOutput(os.Stdout) {
+		t.Fatal("NO_COLOR did not disable interactive styling")
 	}
 }
 

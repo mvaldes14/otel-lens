@@ -7,7 +7,10 @@
 {{- end}}
 
 {{- define "header" -}}
-{{printf "OTEL LENS                         %s · %s samples\n" (duration .ElapsedSeconds) (count .Samples)}}
+{{printf "OTEL LENS                         %s · %s samples" (duration .ElapsedSeconds) (count .Samples)}}{{if .CollectorName}}{{printf " · %s" .CollectorName}}{{end}}{{printf "\n"}}
+  {{- if .Summary -}}
+    {{printf "%s\n" .Summary}}
+  {{- end}}
   {{- if gt .Scrapes.Attempted 0 -}}
     {{printf "Scrapes: %s/%s successful (%s failed)\n" (count .Scrapes.Successful) (count .Scrapes.Attempted) (count .Scrapes.Failed)}}
   {{- end}}
@@ -30,21 +33,21 @@
 
 {{- define "cpu" -}}
   {{- if .HasCPU -}}
-    {{printf "  CPU\t%s avg\t%s peak\n" (milli .CPUAvg) (milli .CPUPeak)}}
+    {{printf "  CPU\t%8s avg\t%8s peak\n" (milli .CPUAvg) (milli .CPUPeak)}}
   {{- end}}
 {{- end}}
 
 {{- define "memory" -}}
   {{- if .HasRSS -}}
-    {{printf "  Memory\t%s" (bytes .RSS)}}{{if .HasRSSPeak}}{{printf "\t%s peak" (bytes .RSSPeak)}}{{end}}{{printf "\n"}}
+    {{printf "  Memory\t%8s" (bytes .RSS)}}{{if .HasRSSPeak}}{{printf "\t%8s peak" (bytes .RSSPeak)}}{{end}}{{printf "\n"}}
   {{- else if .HasRSSPeak -}}
-    {{printf "  Memory\t%s peak\n" (bytes .RSSPeak)}}
+    {{printf "  Memory\t%8s peak\n" (bytes .RSSPeak)}}
   {{- end}}
 {{- end}}
 
 {{- define "heap" -}}
   {{- if .HasHeap -}}
-    {{printf "  Heap\t%s\n" (bytes .Heap)}}
+    {{printf "  Heap\t%8s\n" (bytes .Heap)}}
   {{- end}}
 {{- end}}
 
@@ -63,7 +66,7 @@
 
 {{- define "group" -}}
   {{- if and (eq .Name "Processors") (hasProcessorPair .Components) -}}
-    {{printf "  %-*s  %s  %s\n" (column (index .Components 0).ColumnWidth) .Name "In/s" "Out/s"}}
+    {{printf "  %-*s  %*s  %*s\n" (column (index .Components 0).ColumnWidth) .Name (index .Components 0).InWidth "In/s" (index .Components 0).OutWidth "Out/s"}}
   {{- else -}}
     {{printf "  %s\n" .Name}}
   {{- end -}}
@@ -73,14 +76,23 @@
 {{- end}}
 
 {{- define "component" -}}
-  {{- if .HasProcessorPair -}}
-    {{printf "    %-*s  %s  %s\n" (column .ColumnWidth) .Name (rate .Incoming) (rate .Outgoing)}}
+  {{- if .DimIdle}}{{printf "\x1b[2m"}}{{end}}
+  {{- if .ShowProcessorPair -}}
+    {{- if .HasProcessorPair -}}
+      {{printf "    %-*s  %*s  %*s" (column .ColumnWidth) .Name .InWidth (rate .Incoming) .OutWidth (rate .Outgoing)}}
+    {{- else if .HasRate -}}
+      {{printf "    %-*s  %*s  %*s" (column .ColumnWidth) .Name .InWidth (rate .Rate) .OutWidth ""}}
+    {{- else -}}
+      {{printf "    %s" .Name}}
+    {{- end}}
   {{- else if .HasRate -}}
-    {{printf "    %-*s  %s\n" (column .ColumnWidth) .Name (rate .Rate)}}
+    {{printf "    %-*s  %*s" (column .ColumnWidth) .Name .RateWidth (rate .Rate)}}
   {{- else -}}
-    {{printf "    %s\n" .Name}}
+    {{printf "    %s" .Name}}
   {{- end}}
-  {{- if .Queue -}}
+  {{- if and .Queue .Queue.Inline}}{{printf "  q %s" (percent .Queue.Utilization)}}{{end}}
+  {{- if .DimIdle}}{{printf "\x1b[0m"}}{{end}}{{printf "\n"}}
+  {{- if and .Queue (not .Queue.Inline) -}}
     {{template "queue" .Queue}}
   {{- end}}
   {{- range .Failures -}}
@@ -92,14 +104,14 @@
   {{- if .Current -}}
     {{printf "      "}}
     {{- if .Severity}}{{printf "%s " .Severity}}{{- end}}
-    {{- printf "Queue %s/%s · %s" (number .Size) (number .Capacity) (percent .Utilization)}}
+    {{- printf "Queue %8s/%8s · %s" (number .Size) (number .Capacity) (percent .Utilization)}}
     {{- if .HasPeak}}{{printf " · peak %s" (percent .Peak)}}{{- end}}
     {{- if .Severity -}}
       {{- if .Ongoing}}{{printf " · pressure ongoing"}}{{- else}}{{printf " · pressure recovered"}}{{- end}}
     {{- end}}
     {{- printf "\n"}}
     {{- if .HasGrowth -}}
-      {{printf "        Growth %s/s\n" (growth .Growth)}}
+      {{printf "        Growth %8s/s\n" (growth .Growth)}}
     {{- end}}
   {{- else if .Severity -}}
     {{printf "      %s Queue pressure · peak %s (latest observation unavailable)\n" .Severity (percent .Peak)}}
@@ -113,5 +125,5 @@
   {{- else if eq .Kind "send"}}{{printf "Send failures"}}
   {{- else}}{{printf "Enqueue failures"}}
   {{- end}}
-  {{- printf " %s/s · %s total\n" (rate .Rate) (number .Total)}}
+  {{- printf " %8s/s · %8s total\n" (rate .Rate) (number .Total)}}
 {{- end}}

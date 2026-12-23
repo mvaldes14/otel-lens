@@ -1,6 +1,6 @@
 # Live validation terminal captures
 
-Both samples used read-only pod port-forwards, 60-second windows, and 5-second intervals. Reports are per Collector; no replicas aggregated.
+Both samples used read-only pod port-forwards, 60-second windows, and 5-second intervals. Reports are per Collector; no replicas aggregated. Neither endpoint exposed `k8s_pod_name` or `pod_name` in `target_info`, so Collector identity is omitted.
 
 Underlying exposition snippets retain only component, signal, and transport labels; other labels removed. Live exposition HELP text defines incoming items as “Number of items passed to the processor” and outgoing items as “Number of items emitted from the processor”; both metric families declare `counter` type.
 
@@ -10,60 +10,55 @@ Pod: `signoz/signoz-signoz-helm-otel-collector-d89bb6bfc-bztx4`
 
 ```text
 OTEL LENS                         60s · 13 samples
+No issues observed · 6 queues · 0% peak occupancy
 
 RESOURCES
-  CPU     98m avg  139m peak
-  Memory  606 MiB  677 MiB peak
-  Heap    194 MiB
-  Uptime  1d 12h 0m
+  CPU          95m avg      135m peak
+  Memory   550 MiB       593 MiB peak
+  Heap     233 MiB
+  Uptime  1d 12h 34m
 
 LOGS                                              records/s
   Receivers
-    kafka/audit                                   0.0
-    otlp/grpc                                     0.0
-    otlp/http                                     135
-  Processors                                    In/s  Out/s
-    k8sattributes                                 136  136
-    resource/cluster                              136  136
-    signozlogspipeline/pipeline_------------      135  136
-    signozlogspipeline/pipeline_json              135  135
-    signozlogspipeline/pipeline_twitch-chat-msgs  136  136
+    kafka/audit                                     0.0
+    otlp/grpc                                       0.0
+    otlp/http                                     143.4
+  Processors                                     In/s  Out/s
+    k8sattributes                                 143.4  143.4
+    resource/cluster                              143.4  143.4
+    signozlogspipeline/pipeline_------------      143.4  143.9
+    signozlogspipeline/pipeline_json              143.4  143.4
+    signozlogspipeline/pipeline_twitch-chat-msgs  143.9  143.4
   Exporters
-    clickhouselogsexporter                        135
-      Queue 0/10,000 · 0% · peak 0%
-    metadataexporter                              135
-      Queue 0/1,000 · 0% · peak 0%
-    signozclickhouseaudit                         0.0
+    clickhouselogsexporter                        143.7  q 0%
+    metadataexporter                              143.7  q 0%
+    signozclickhouseaudit                           0.0
 
 METRICS                      points/s
   Receivers
-    k8s_cluster/http         115
-    otlp/grpc                288
-    otlp/http                191
-  Processors               In/s  Out/s
-    k8sattributes            594  594
-    resource/cluster         594  594
+    k8s_cluster              114.6
+    otlp/grpc                288.4
+    otlp/http                191.1
+  Processors                In/s  Out/s
+    k8sattributes            594.1  594.1
+    resource/cluster         594.1  594.1
   Exporters
-    metadataexporter         634
-      Queue 0/1,000 · 0% · peak 0%
-    signozclickhousemeter    2.0
-    signozclickhousemetrics  635
-      Queue 0/1,000 · 0% · peak 0%
+    metadataexporter         594.1  q 0%
+    signozclickhousemeter      0.0
+    signozclickhousemetrics  595.3  q 0%
 
 TRACES                spans/s
   Receivers
     otlp/grpc         0.3
-    otlp/http         0.9
+    otlp/http         0.8
   Processors        In/s  Out/s
-    k8sattributes     1.3  1.3
-    resource/cluster  1.3  1.3
-    signozllmpricing  1.3  1.3
-    signozspanmapper  1.3  1.3
+    k8sattributes      1.1    1.1
+    resource/cluster   1.1    1.1
+    signozllmpricing   1.1    1.1
+    signozspanmapper   1.1    1.1
   Exporters
-    clickhousetraces  1.3
-      Queue 0/1,000 · 0% · peak 0%
-    metadataexporter  1.3
-      Queue 0/1,000 · 0% · peak 0%
+    clickhousetraces  1.1  q 0%
+    metadataexporter  1.1  q 0%
 ```
 
 ### Exposition evidence
@@ -112,47 +107,45 @@ Pod: `signoz/signoz-k8s-helm-k8s-infra-otel-agent-498nv`
 
 ```text
 OTEL LENS                         60s · 13 samples
+No issues observed · 3 queues · 0% peak occupancy
 
 RESOURCES
-  CPU     45m avg  60m peak
-  Memory  196 MiB  198 MiB peak
-  Heap    32 MiB
-  Uptime  1d 7h 16m
+  CPU          47m avg       58m peak
+  Memory   196 MiB       197 MiB peak
+  Heap      32 MiB
+  Uptime  1d 7h 50m
 
 LOGS                    records/s
   Receivers
-    filelog/k8s         1.3
+    filelog/k8s         1.1
   Processors          In/s  Out/s
-    k8sattributes       1.3  1.3
-    resource/deployenv  1.3  1.3
-    resourcedetection   1.3  1.3
+    k8sattributes        1.1    1.1
+    resource/deployenv   1.1    1.1
+    resourcedetection    1.1    1.1
   Exporters
-    otlphttp            1.3
-      Queue 0/1,000 · 0% · peak 0%
+    otlphttp            1.1  q 0%
 
 METRICS                 points/s
   Receivers
-    hostmetrics         3.8
-    kubeletstats        38
-    otlp/http           0.3
+    hostmetrics          3.8
+    kubeletstats        38.4
+    otlp/http            0.3
   Processors          In/s  Out/s
-    k8sattributes       42  42
-    resource/deployenv  42  42
-    resourcedetection   42  42
+    k8sattributes       42.5   42.5
+    resource/deployenv  42.5   42.5
+    resourcedetection   42.5   42.5
   Exporters
-    otlphttp            42
-      Queue 0/1,000 · 0% · peak 0%
+    otlphttp            42.5  q 0%
 
 TRACES                  spans/s
   Receivers
-    otlp/grpc           0.3
+    otlp/grpc           0.2
   Processors          In/s  Out/s
-    k8sattributes       0.3  0.3
-    resource/deployenv  0.3  0.3
-    resourcedetection   0.3  0.3
+    k8sattributes        0.2    0.2
+    resource/deployenv   0.2    0.2
+    resourcedetection    0.2    0.2
   Exporters
-    otlphttp            0.3
-      Queue 0/1,000 · 0% · peak 0%
+    otlphttp            0.2  q 0%
 ```
 
 ### Exposition evidence
@@ -190,4 +183,8 @@ otelcol_receiver_accepted_spans{receiver="otlp",transport="grpc"} 28037
 
 ## Contrib gateway validation status
 
-No live Contrib gateway pod or endpoint exists in current Kubernetes context (`default`). Cluster inventory exposes SigNoz gateway and agent Collectors only. Existing pinned Contrib 0.166.0 runtime fixture confirms `processor_incoming_items` and `processor_outgoing_items` are counters keyed by `processor` and `otel_signal`, but fixture has two samples and is not a 60-second live validation. No live Contrib observation claimed.
+No live Contrib gateway pod or endpoint exists in current Kubernetes context (`default`). Cluster inventory exposes SigNoz gateway and agent Collectors only. Repository test `TestScrapeProcessorSignalLabels` validates pinned Contrib 0.166.0 exposition at `testdata/runtime/processor-items/contrib-0.166.0-helper/1.prom`: both processor families are counters keyed by `processor` and `otel_signal`. Fixture is not a 60-second live validation; no live Contrib observation claimed.
+
+## Component-name provenance
+
+The live gateway exposition contains `processor="signozlogspipeline/pipeline_------------"`. OtelLens copies this processor label as the component name; it does not generate or mask the dashes. Name originates in Collector exposition and is preserved.

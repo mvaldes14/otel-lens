@@ -12,11 +12,8 @@ const (
 	queueCriticalThreshold = 95.0
 )
 
-type viewKey struct{ role, component, signal, labels string }
-type intervalValue struct {
-	delta, seconds float64
-	window         string
-}
+type viewKey struct{ role, component, signal, transport, labels string }
+type intervalValue struct{ delta, seconds float64 }
 type findingKey struct{ component, signal, kind, identity string }
 type queueState struct {
 	component, signal                       string
@@ -28,13 +25,32 @@ type queueState struct {
 
 func analyze(samples []sample) result {
 	r := result{attempted: len(samples)}
+	podName := ""
+	podNameAmbiguous := false
+	for _, s := range samples {
+		if s.err != "" || s.podNameAmbiguous {
+			podNameAmbiguous = podNameAmbiguous || s.podNameAmbiguous
+			continue
+		}
+		if s.podName == "" {
+			continue
+		}
+		if podName != "" && podName != s.podName {
+			podNameAmbiguous = true
+		}
+		podName = s.podName
+	}
+	if !podNameAmbiguous {
+		r.collectorName = podName
+	}
 	previous := map[seriesKey]float64(nil)
 	previousAt := time.Time{}
 	series := map[seriesKey]intervalValue{}
+	processorIntervals := map[seriesKey][]int{}
 	queues := map[seriesKey]*queueState{}
 	views := map[viewKey]*measurement{}
 	first, last := time.Time{}, time.Time{}
-	for _, s := range samples {
+	for sampleIndex, s := range samples {
 		for _, m := range views {
 			if m.role == "exporter" {
 				m.queueObserved = false
@@ -76,8 +92,10 @@ func analyze(samples []sample) result {
 					stat := series[k]
 					stat.delta += value - old
 					stat.seconds += elapsed
-					stat.window += previousAt.Format(time.RFC3339Nano) + "/" + s.at.Format(time.RFC3339Nano) + ";"
 					series[k] = stat
+					if k.name == "processor_incoming_items" || k.name == "processor_outgoing_items" {
+						processorIntervals[k] = append(processorIntervals[k], sampleIndex)
+					}
 				}
 			}
 		}
@@ -182,7 +200,7 @@ func analyze(samples []sample) result {
 			if def.role == "exporter" {
 				rowSignal = signal
 			}
-			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
+			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, transport: k.transport, labels: k.labels})
 			if isThroughputMetric(k.name, def.role) {
 				m.throughputObserved = true
 			}
@@ -209,7 +227,7 @@ func analyze(samples []sample) result {
 			if def.role == "exporter" {
 				rowSignal = signal
 			}
-			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
+			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, transport: k.transport, labels: k.labels})
 			m.failures[counterViewKey(signal, kind)] = failureMeasurement{rate: stat.delta / stat.seconds, total: stat.delta}
 			id := findingKey{k.component, signal, kind, k.labels}
 			if stat.delta > largest[id] {
@@ -237,25 +255,20 @@ func analyze(samples []sample) result {
 		if def.role == "exporter" {
 			rowSignal = signal
 		}
-		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
+		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, transport: k.transport, labels: k.labels})
 		rate := stat.delta / stat.seconds
 		if def.role == "processor" {
-			if m.processorIncoming == nil {
-				m.processorIncoming = map[string]float64{}
-				m.processorOutgoing = map[string]float64{}
-				m.processorIncomingWindow = map[string]string{}
-				m.processorOutgoingWindow = map[string]string{}
-				m.processorIncomingAvailable = map[string]bool{}
-				m.processorOutgoingAvailable = map[string]bool{}
-			}
+			processor := m.processors[signal]
+			direction := processorDirection{rate: rate, intervals: processorIntervals[k], available: true}
 			if k.name == "processor_incoming_items" {
-				m.processorIncoming[signal], m.processorIncomingAvailable[signal] = rate, true
-				m.processorIncomingWindow[signal] = stat.window
-				m.rates[signal], m.available[signal] = rate, true
+				processor.incoming = direction
 			} else {
-				m.processorOutgoing[signal], m.processorOutgoingAvailable[signal] = rate, true
-				m.processorOutgoingWindow[signal] = stat.window
+				processor.outgoing = direction
 			}
+			if m.processors == nil {
+				m.processors = map[string]processorMeasurement{}
+			}
+			m.processors[signal] = processor
 		} else {
 			m.rates[signal] = rate
 			m.available[signal] = true
@@ -266,6 +279,7 @@ func analyze(samples []sample) result {
 		if q.hasPeak {
 			m.queuePeak = q.peak
 			m.hasQueuePeak = true
+			m.queueSeriesCount = 1
 		}
 		if q.growthSeconds > 0 {
 			m.queueGrowth = q.growthDelta / q.growthSeconds
@@ -325,6 +339,7 @@ func analyze(samples []sample) result {
 		}
 		target.queuePeak = q.queuePeak
 		target.hasQueuePeak = q.hasQueuePeak
+		target.queueSeriesCount = q.queueSeriesCount
 		target.hasQueue = q.hasQueue
 		target.queueGrowth = q.queueGrowth
 		target.hasQueueGrowth = q.hasQueueGrowth
@@ -394,6 +409,7 @@ func collapseExporterRows(rows []measurement) []measurement {
 		}
 		for _, i := range indices[1:] {
 			m := rows[i]
+			base.queueSeriesCount += m.queueSeriesCount
 			for signal, rate := range m.rates {
 				base.rates[signal] = rate
 				base.available[signal] = m.available[signal]
@@ -424,7 +440,7 @@ func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 	m := views[k]
 	if m == nil {
 		m = &measurement{
-			component: k.component, role: k.role, signal: k.signal, identity: k.labels,
+			component: k.component, role: k.role, signal: k.signal, identity: k.labels, transport: k.transport,
 			rates: map[string]float64{}, available: map[string]bool{}, queueSignals: map[string]bool{},
 			failures: map[string]failureMeasurement{},
 		}
