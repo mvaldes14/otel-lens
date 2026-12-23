@@ -5,90 +5,121 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
+	"text/tabwriter"
 	"text/template"
 )
 
 //go:embed templates/report.tmpl
 var reportTemplates embed.FS
 
-var terminalReport = template.Must(template.ParseFS(reportTemplates, "templates/report.tmpl"))
+var terminalReport = template.Must(template.New("report.tmpl").Funcs(template.FuncMap{
+	"number":   formatNumber,
+	"count":    formatCount,
+	"rate":     formatRate,
+	"percent":  formatPercent,
+	"growth":   formatGrowth,
+	"bytes":    bytesText,
+	"duration": durationText,
+	"uptime":   uptimeText,
+	"milli":    formatMilli,
+}).ParseFS(reportTemplates, "templates/report.tmpl"))
 
 type reportView struct {
-	Header, Scrapes, Error string
-	Issues                 []issueView
-	Signals                []signalView
-	Resources              []string
+	Samples               int
+	ElapsedSeconds        float64
+	Scrapes               scrapeView
+	InsufficientIntervals bool
+	Resources             resourceView
+	Signals               []signalView
 }
-type issueView struct{ Severity, Component, Text, Value string }
+type scrapeView struct{ Attempted, Successful, Failed int }
+type resourceView struct {
+	HasAny, HasCPU, HasRSS, HasRSSPeak, HasHeap, HasUptime bool
+	CPUAvg, CPUPeak, RSS, RSSPeak, Heap, Uptime            float64
+}
 type signalView struct {
-	Name   string
-	Groups []componentGroupView
+	Name, Unit  string
+	ColumnWidth int
+	Groups      []componentGroupView
 }
 type componentGroupView struct {
 	Name       string
 	Components []componentView
 }
 type componentView struct {
-	Name, Value, Queue, QueueSeverity string
-	Failures                          []failureView
+	Name     string
+	Width    int
+	HasRate  bool
+	Rate     float64
+	Queue    *queueView
+	Failures []failureView
 }
-type failureView struct{ Severity, Label, Rate, Total string }
+type queueView struct {
+	Current, HasPeak, HasGrowth bool
+	Severity                    string
+	Size, Capacity, Utilization float64
+	Peak, Growth                float64
+}
+type failureView struct {
+	Kind, Severity string
+	Rate, Total    float64
+}
+type findingID struct{ component, signal, identity, kind string }
+type componentGroupKey struct{ signal, role string }
 
-type failureID struct{ component, signal, kind string }
+var reportSignals = []struct{ name, heading, unit string }{
+	{"logs", "LOGS", "records/s"},
+	{"metrics", "METRICS", "points/s"},
+	{"traces", "TRACES", "spans/s"},
+}
+var reportRoles = []struct{ name, heading string }{
+	{"receiver", "Receivers"},
+	{"processor", "Processors"},
+	{"exporter", "Exporters"},
+}
 
 func report(r result) string {
 	view := prepareReport(r)
-	var out strings.Builder
-	if err := terminalReport.ExecuteTemplate(&out, "report.tmpl", view); err != nil {
+	var output strings.Builder
+	aligned := tabwriter.NewWriter(&output, 0, 4, 2, ' ', 0)
+	if err := terminalReport.ExecuteTemplate(aligned, "report", view); err != nil {
 		panic(fmt.Errorf("render report: %w", err))
 	}
-	return out.String()
+	if err := aligned.Flush(); err != nil {
+		panic(fmt.Errorf("align report: %w", err))
+	}
+	return output.String()
 }
 
 func prepareReport(r result) reportView {
 	view := reportView{
-		Header: fmt.Sprintf("OTEL LENS                         %s · %d samples", durationText(r.elapsed), r.samples),
+		ElapsedSeconds:        r.elapsed,
+		Samples:               r.samples,
+		Scrapes:               scrapeView{Attempted: r.attempted, Successful: r.samples, Failed: r.attempted - r.samples},
+		InsufficientIntervals: r.samples > 0 && !r.hasValidInterval,
+		Resources: resourceView{
+			HasAny: r.hasCPU || r.hasRSS || r.hasRSSPeak || r.hasHeap || r.hasUptime,
+			HasCPU: r.hasCPU, HasRSS: r.hasRSS, HasRSSPeak: r.hasRSSPeak,
+			HasHeap: r.hasHeap, HasUptime: r.hasUptime,
+			CPUAvg: r.cpuAvg, CPUPeak: r.cpuPeak, RSS: r.rss, RSSPeak: r.rssPeak,
+			Heap: r.heap, Uptime: r.uptime,
+		},
 	}
-	if r.attempted > r.samples {
-		view.Scrapes = fmt.Sprintf("Scrapes: %d/%d successful (%d failed)", r.samples, r.attempted, r.attempted-r.samples)
-	}
-	if r.samples > 0 && !r.hasValidInterval {
-		view.Error = "Insufficient collection intervals: need two consecutive valid scrapes."
+	if r.attempted <= r.samples {
+		view.Scrapes.Attempted = 0
 	}
 
-	severity := make(map[failureID]string)
+	findings := make(map[findingID]issue, len(r.issues))
 	for _, finding := range r.issues {
-		kind := finding.kind
-		if kind != "" {
-			severity[failureID{finding.component, finding.signal, kind}] = finding.severity
-			if kind != "queue" {
-				continue
-			}
-		}
-		view.Issues = append(view.Issues, issueView{finding.severity, finding.component, finding.text, finding.value})
+		findings[findingID{finding.component, finding.signal, finding.identity, finding.kind}] = finding
 	}
-
-	groups := map[string]map[string][]measurement{}
-	for _, m := range r.components {
-		for _, signal := range []string{"logs", "metrics", "traces"} {
-			if (m.signal != "" && m.signal != signal) || !observedForSignal(m, signal) {
-				continue
-			}
-			if groups[signal] == nil {
-				groups[signal] = map[string][]measurement{}
-			}
-			groups[signal][m.role] = append(groups[signal][m.role], m)
-		}
-	}
-	for _, signal := range []string{"logs", "metrics", "traces"} {
-		roles := groups[signal]
-		if len(roles) == 0 {
-			continue
-		}
-		section := signalView{Name: strings.ToUpper(signal)}
-		for _, role := range []string{"receiver", "processor", "exporter"} {
-			rows := roles[role]
+	groups := groupMeasurements(r.components, findings)
+	for _, signal := range reportSignals {
+		section := signalView{Name: signal.heading, Unit: signal.unit}
+		for _, role := range reportRoles {
+			rows := groups[componentGroupKey{signal.name, role.name}]
 			if len(rows) == 0 {
 				continue
 			}
@@ -98,50 +129,58 @@ func prepareReport(r result) reportView {
 				}
 				return rows[i].identity < rows[j].identity
 			})
-			group := componentGroupView{Name: roleName(role)}
-			counts := make(map[string]int)
-			for _, m := range rows {
-				counts[m.component]++
-			}
-			seen := make(map[string]int)
+			group := componentGroupView{Name: role.heading}
+			counts, seen := countComponents(rows), make(map[string]int)
 			for _, m := range rows {
 				seen[m.component]++
 				name := m.component
 				if counts[m.component] > 1 {
 					name = fmt.Sprintf("%s [series %d]", name, seen[m.component])
 				}
-				value := ""
-				if m.available[signal] {
-					value = rateText(m.rates[signal])
-				}
-				component := componentView{Name: name, Value: value}
-				if role == "exporter" && m.queueSignals[signal] {
-					component.Queue = queueText(m)
-					component.QueueSeverity = severity[failureID{m.component, signal, "queue"}]
-				}
-				for _, kind := range []string{"refused", "send", "enqueue"} {
-					failure, ok := m.failures[counterViewKey(signal, kind)]
-					if !ok || failure.total <= 0 {
-						continue
-					}
-					component.Failures = append(component.Failures, failureView{
-						Severity: severity[failureID{m.component, signal, kind}],
-						Label:    failureName(kind), Rate: rateText(failure.rate), Total: fmt.Sprintf("%.0f", failure.total),
-					})
-				}
-				group.Components = append(group.Components, component)
+				group.Components = append(group.Components, makeComponent(m, signal.name, name, findings))
 			}
 			section.Groups = append(section.Groups, group)
 		}
 		if len(section.Groups) > 0 {
+			for i := range section.Groups {
+				for j := range section.Groups[i].Components {
+					component := &section.Groups[i].Components[j]
+					if len(component.Name) > section.ColumnWidth {
+						section.ColumnWidth = len(component.Name)
+					}
+					component.Width = len(component.Name)
+				}
+			}
+			section.ColumnWidth += 4
+			for i := range section.Groups {
+				for j := range section.Groups[i].Components {
+					section.Groups[i].Components[j].Width = section.ColumnWidth - 4
+				}
+			}
 			view.Signals = append(view.Signals, section)
 		}
 	}
-	view.Resources = resourceLines(r)
 	return view
 }
 
-func observedForSignal(m measurement, signal string) bool {
+func groupMeasurements(measurements []measurement, findings map[findingID]issue) map[componentGroupKey][]measurement {
+	groups := make(map[componentGroupKey][]measurement)
+	for _, m := range measurements {
+		for _, signal := range reportSignals {
+			if m.signal != "" && m.signal != signal.name {
+				continue
+			}
+			if !observedForSignal(m, signal.name, findings) {
+				continue
+			}
+			key := componentGroupKey{signal.name, m.role}
+			groups[key] = append(groups[key], m)
+		}
+	}
+	return groups
+}
+
+func observedForSignal(m measurement, signal string, findings map[findingID]issue) bool {
 	if m.available[signal] || m.queueSignals[signal] {
 		return true
 	}
@@ -150,87 +189,88 @@ func observedForSignal(m measurement, signal string) bool {
 			return true
 		}
 	}
-	return false
+	_, historicalQueueFinding := findings[findingID{m.component, signal, m.identity, "queue"}]
+	return historicalQueueFinding
 }
-func roleName(role string) string {
-	switch role {
-	case "receiver":
-		return "Receivers"
-	case "processor":
-		return "Processors"
-	case "exporter":
-		return "Exporters"
-	default:
-		return role
-	}
-}
-func failureName(kind string) string {
-	switch kind {
-	case "refused":
-		return "Refused"
-	case "send":
-		return "Send failures"
-	case "enqueue":
-		return "Enqueue failures"
-	default:
-		return kind
-	}
-}
-func queueText(m measurement) string {
-	if !m.hasQueue {
-		return ""
-	}
-	line := fmt.Sprintf("Queue %.0f/%.0f · %.0f%%", m.queueSize, m.queueCapacity, m.queue)
-	if m.hasQueuePeak {
-		line += fmt.Sprintf(" · peak %.0f%%", m.queuePeak)
-	}
-	if m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1 {
-		line += fmt.Sprintf(" · growth %+.1f/s", m.queueGrowth)
-	}
-	return line
-}
-func resourceLines(r result) []string {
-	var lines []string
-	if r.hasCPU {
-		lines = append(lines, fmt.Sprintf("CPU       %.0fm avg     %.0fm peak", r.cpuAvg*1000, r.cpuPeak*1000))
-	}
-	if r.hasRSS {
-		if r.hasRSSPeak {
-			lines = append(lines, fmt.Sprintf("Memory    %s      %s peak", bytesText(r.rss), bytesText(r.rssPeak)))
-		} else {
-			lines = append(lines, fmt.Sprintf("Memory    %s", bytesText(r.rss)))
+
+func makeComponent(m measurement, signal, name string, findings map[findingID]issue) componentView {
+	component := componentView{Name: name, HasRate: m.available[signal], Rate: m.rates[signal]}
+	queueFinding, hasQueueFinding := findings[findingID{m.component, signal, m.identity, "queue"}]
+	if m.queueSignals[signal] && m.hasQueue {
+		component.Queue = &queueView{
+			Current: true, HasPeak: m.hasQueuePeak, HasGrowth: m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1,
+			Severity: queueFinding.severity,
+			Size:     m.queueSize, Capacity: m.queueCapacity, Utilization: m.queue,
+			Peak: m.queuePeak, Growth: m.queueGrowth,
 		}
-	} else if r.hasRSSPeak {
-		lines = append(lines, fmt.Sprintf("Memory    %s peak", bytesText(r.rssPeak)))
+	} else if hasQueueFinding {
+		component.Queue = &queueView{Severity: queueFinding.severity, HasPeak: true, Peak: queueFinding.value}
 	}
-	if r.hasHeap {
-		lines = append(lines, fmt.Sprintf("Heap      %s", bytesText(r.heap)))
+	for _, kind := range []string{"refused", "send", "enqueue"} {
+		failure, ok := m.failures[counterViewKey(signal, kind)]
+		if !ok || failure.total <= 0 {
+			continue
+		}
+		finding := findings[findingID{m.component, signal, m.identity, kind}]
+		component.Failures = append(component.Failures, failureView{Kind: kind, Severity: finding.severity, Rate: failure.rate, Total: failure.total})
 	}
-	if r.hasUptime {
-		lines = append(lines, fmt.Sprintf("Uptime    %s", uptimeText(r.uptime)))
-	}
-	return lines
+	return component
 }
-func rateText(v float64) string {
-	if v > 0 && v < 0.1 {
+
+func countComponents(rows []measurement) map[string]int {
+	counts := make(map[string]int, len(rows))
+	for _, m := range rows {
+		counts[m.component]++
+	}
+	return counts
+}
+
+func formatNumber(value float64) string {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return "0"
+	}
+	return commaInteger(int64(math.Round(value)))
+}
+func formatCount(value int) string {
+	return commaInteger(int64(value))
+}
+func formatRate(value float64) string {
+	if value > 0 && value < 0.1 {
 		return "<0.1"
 	}
-	if math.Abs(v) < 10 {
-		return fmt.Sprintf("%.1f", v)
+	if math.Abs(value) < 10 {
+		return fmt.Sprintf("%.1f", value)
 	}
-	return fmt.Sprintf("%.0f", v)
+	return formatNumber(value)
 }
-func bytesText(v float64) string {
-	if v >= 1<<30 {
-		return fmt.Sprintf("%.0f GiB", v/(1<<30))
+func formatPercent(value float64) string { return formatNumber(value) + "%" }
+func formatGrowth(value float64) string  { return fmt.Sprintf("%+.1f", value) }
+func formatMilli(value float64) string   { return formatNumber(value*1000) + "m" }
+func commaInteger(value int64) string {
+	negative := value < 0
+	if negative {
+		value = -value
 	}
-	return fmt.Sprintf("%.0f MiB", v/(1<<20))
+	text := strconv.FormatInt(value, 10)
+	for i := len(text) - 3; i > 0; i -= 3 {
+		text = text[:i] + "," + text[i:]
+	}
+	if negative {
+		return "-" + text
+	}
+	return text
 }
-func durationText(v float64) string {
-	if v < 0 {
-		v = 0
+func bytesText(value float64) string {
+	if value >= 1<<30 {
+		return formatNumber(value/(1<<30)) + " GiB"
 	}
-	return fmt.Sprintf("%.0fs", v)
+	return formatNumber(value/(1<<20)) + " MiB"
+}
+func durationText(value float64) string {
+	if value < 0 {
+		value = 0
+	}
+	return fmt.Sprintf("%.0fs", value)
 }
 func uptimeText(seconds float64) string {
 	mins := int64(seconds / 60)

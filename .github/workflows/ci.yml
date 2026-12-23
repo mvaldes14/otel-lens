@@ -19,7 +19,7 @@ jobs:
       - name: Build rewritten CLI
         run: |
           mkdir -p .build
-          go build -o .build/otel-lens .
+          go build -o .build/otellens .
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l *.go)

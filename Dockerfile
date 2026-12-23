@@ -4,10 +4,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY main.go scrape.go metrics.go evaluate.go report.go ./
 COPY templates/ ./templates/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/otel-lens .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/otellens .
 
 # Distroless static includes system CA roots for future HTTPS scrapes.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-COPY --from=build /out/otel-lens /otel-lens
+COPY --from=build /out/otellens /otellens
 COPY LICENSE THIRD_PARTY_NOTICES /licenses/otel-lens/
-ENTRYPOINT ["/otel-lens"]
+ENTRYPOINT ["/otellens"]

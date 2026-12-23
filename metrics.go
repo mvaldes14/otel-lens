@@ -32,14 +32,21 @@ func normalizeMetric(name string) string {
 	}
 	return name
 }
-func lookupMetric(name string) (metricDef, bool) {
-	name = normalizeMetric(name)
-	for _, d := range catalog {
-		if name == d.name {
-			return d, true
-		}
+
+var metricByName = func() map[string]metricDef {
+	byName := make(map[string]metricDef, len(catalog))
+	for _, def := range catalog {
+		byName[def.name] = def
 	}
-	return metricDef{}, false
+	return byName
+}()
+
+func lookupMetric(name string) (metricDef, bool) {
+	if def, ok := metricByName[name]; ok {
+		return def, true
+	}
+	def, ok := metricByName[normalizeMetric(name)]
+	return def, ok
 }
 
 type seriesKey struct{ name, component, signal, labels string }
@@ -60,7 +67,10 @@ type measurement struct {
 	hasQueue, hasQueuePeak, hasQueueGrowth, queueObserved   bool
 	throughputObserved                                      bool
 }
-type issue struct{ severity, component, signal, kind, text, value string }
+type issue struct {
+	severity, component, signal, identity, kind string
+	value                                       float64
+}
 type result struct {
 	attempted, samples                             int
 	hasValidInterval, hasDiagnosticEvidence        bool

@@ -1,21 +1,33 @@
-{{.Header}}
-{{if .Scrapes}}
-{{.Scrapes}}
-{{end}}{{if .Error}}
-ERROR: {{.Error}}
-{{end}}{{if .Issues}}
+{{- define "report" -}}{{template "header" .}}{{template "resources" .}}{{range .Signals}}{{template "signal" .}}{{end}}{{- end -}}
 
-ISSUES
-{{range .Issues}}  {{.Severity}} {{.Component}} {{.Text}} {{.Value}}
-{{end}}{{end}}{{range .Signals}}
-
-{{.Name}}
-{{range .Groups}}  {{.Name}}
-{{range .Components}}    {{printf "%-30s %s" .Name .Value}}
-{{if .Queue}}      {{if .QueueSeverity}}{{.QueueSeverity}} {{end}}{{.Queue}}
-{{end}}{{range .Failures}}      {{if .Severity}}{{.Severity}} {{end}}{{.Label}} {{.Rate}}/s · {{.Total}} total
-{{end}}{{end}}{{end}}{{end}}{{if .Resources}}
-
-RESOURCES
-{{range .Resources}}  {{.}}
+{{define "header"}}OTEL LENS                         {{duration .ElapsedSeconds}} · {{count .Samples}} samples
+{{if gt .Scrapes.Attempted 0}}Scrapes: {{count .Scrapes.Successful}}/{{count .Scrapes.Attempted}} successful ({{count .Scrapes.Failed}} failed)
+{{end}}{{if .InsufficientIntervals}}ERROR: Insufficient collection intervals: need two consecutive valid scrapes.
 {{end}}{{end}}
+
+{{define "resources"}}{{with .Resources}}{{if .HasAny}}
+RESOURCES
+{{template "cpu" .}}{{template "memory" .}}{{template "heap" .}}{{template "uptime" .}}{{end}}{{end}}{{end}}
+{{define "cpu"}}{{if .HasCPU}}  CPU	{{milli .CPUAvg}} avg	{{milli .CPUPeak}} peak
+{{end}}{{end}}
+{{define "memory"}}{{if .HasRSS}}  Memory	{{bytes .RSS}}{{if .HasRSSPeak}}	{{bytes .RSSPeak}} peak{{end}}
+{{else if .HasRSSPeak}}  Memory	{{bytes .RSSPeak}} peak
+{{end}}{{end}}
+{{define "heap"}}{{if .HasHeap}}  Heap	{{bytes .Heap}}
+{{end}}{{end}}
+{{define "uptime"}}{{if .HasUptime}}  Uptime	{{uptime .Uptime}}
+{{end}}{{end}}
+
+{{define "signal"}}
+{{printf "%-*s  %s" .ColumnWidth .Name .Unit}}
+{{range .Groups}}{{template "group" .}}{{end}}{{end}}
+{{define "group"}}  {{.Name}}
+{{range .Components}}{{template "component" .}}{{end}}{{end}}
+{{define "component"}}{{if .HasRate}}{{printf "    %-*s  %s" .Width .Name (rate .Rate)}}{{else}}{{printf "    %s" .Name}}{{end}}
+{{if .Queue}}{{template "queue" .Queue}}{{end}}{{range .Failures}}{{template "failure" .}}{{end}}{{end}}
+{{define "queue"}}{{if .Current}}      {{if .Severity}}{{.Severity}} {{end}}Queue {{number .Size}}/{{number .Capacity}} · {{percent .Utilization}}{{if .HasPeak}} · peak {{percent .Peak}}{{end}}
+{{if .HasGrowth}}        Growth {{growth .Growth}}/s
+{{end}}{{else if .Severity}}      {{.Severity}} Queue {{if eq .Severity "CRITICAL"}}>95% sustained{{else}}>80% sustained{{end}} · peak {{percent .Peak}}
+{{end}}{{end}}
+{{define "failure"}}      {{if .Severity}}{{.Severity}} {{end}}{{if eq .Kind "refused"}}Refused{{else if eq .Kind "send"}}Send failures{{else}}Enqueue failures{{end}} {{rate .Rate}}/s · {{number .Total}} total
+{{end}}

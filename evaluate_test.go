@@ -46,7 +46,7 @@ func TestQueueSustainedSeverityAndRecovery(t *testing.T) {
 			r := analyze(tt.samples)
 			got := ""
 			for _, i := range r.issues {
-				if strings.HasPrefix(i.text, "queue ") {
+				if i.kind == "queue" {
 					got = i.severity
 				}
 			}
@@ -75,22 +75,40 @@ func TestQueueSeverityAndPeakAggregateIndependentlyAcrossSeries(t *testing.T) {
 		return sampleAt(sec, m)
 	}
 	r := analyze([]sample{values(1, 96, 82), values(2, 97, 82), values(3, 0, 99)})
-	for _, i := range r.issues {
-		if strings.HasPrefix(i.text, "queue ") {
-			if i.severity != "CRITICAL" || i.value != "peak 99%" {
-				t.Fatalf("finding=%+v", i)
-			}
-			return
-		}
+	want := map[string]struct {
+		severity string
+		peak     float64
+	}{
+		"exporter=exp,queue=a": {"CRITICAL", 97},
+		"exporter=exp,queue=b": {"WARN", 99},
 	}
-	t.Fatalf("queue finding missing: %+v", r.issues)
+	for _, finding := range r.issues {
+		if finding.kind != "queue" {
+			continue
+		}
+		wantFinding, ok := want[finding.identity]
+		if !ok || finding.severity != wantFinding.severity || finding.value != wantFinding.peak {
+			t.Errorf("unexpected finding: %+v", finding)
+		}
+		delete(want, finding.identity)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing identity-scoped queue findings: %+v", want)
+	}
+	out := report(r)
+	if strings.Count(out, "CRITICAL Queue") != 1 || strings.Count(out, "WARN Queue") != 1 || strings.Contains(out, "ISSUES") || strings.Contains(out, "QUEUES") {
+		t.Fatalf("queue findings duplicated or crossed series identities:\n%s", out)
+	}
+	if !strings.Contains(out, "exp [series 1]") || !strings.Contains(out, "exp [series 2]") {
+		t.Fatalf("distinct queue series not preserved in report:\n%s", out)
+	}
 }
 
 func TestQueuePeakIncludesFirstElevatedSample(t *testing.T) {
 	r := analyze([]sample{qsample(1, 96, true, true), qsample(2, 82, true, true)})
 	for _, i := range r.issues {
-		if strings.HasPrefix(i.text, "queue ") {
-			if i.severity != "WARN" || i.value != "peak 96%" {
+		if i.kind == "queue" {
+			if i.severity != "WARN" || i.value != 96 {
 				t.Fatalf("finding=%+v", i)
 			}
 			return
@@ -346,6 +364,13 @@ func TestPartialFailureCoverageKeepsOnlyPositiveRowsAndAvailableQueue(t *testing
 	}
 }
 
+func TestRecoveredQueueKeepsHistoricalSeverityAndCurrentOccupancy(t *testing.T) {
+	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}))
+	if !strings.Contains(out, "WARN Queue 0/100 · 0% · peak 90%") {
+		t.Fatalf("recovery lost current occupancy or historical finding:\n%s", out)
+	}
+}
+
 func TestQueueIsNotJoinedToThroughputWithDifferentSeriesIdentity(t *testing.T) {
 	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
 	queue := []sample{
@@ -364,6 +389,24 @@ func TestQueueIsNotJoinedToThroughputWithDifferentSeriesIdentity(t *testing.T) {
 	}
 }
 
+func TestQueueFindingsRemainIdentityScopedWhenLatestQueueIsMissing(t *testing.T) {
+	queueSize := seriesKey{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}
+	queueCapacity := seriesKey{name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}
+	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{queueSize: 96, queueCapacity: 100}),
+		sampleAt(2, map[seriesKey]float64{queueSize: 97, queueCapacity: 100}),
+		sampleAt(3, map[seriesKey]float64{sent: 1}),
+	})
+	out := report(r)
+	if !strings.Contains(out, "CRITICAL Queue >95% sustained · peak 97%") {
+		t.Fatalf("historical identity-scoped queue finding lost:\n%s\ncomponents=%+v", out, r.components)
+	}
+	if strings.Contains(out, "Queue 97/100") || strings.Contains(out, "Queue 0/0") {
+		t.Fatalf("unavailable current queue invented:\n%s", out)
+	}
+}
+
 func TestQueueWindowSummaryIncludesSizeCapacityPeakAndAverageGrowth(t *testing.T) {
 	r := analyze([]sample{qsample(1, 20, true, true), qsample(6, 30, true, true), qsample(11, 35, true, true)})
 	for _, m := range r.components {
@@ -371,7 +414,7 @@ func TestQueueWindowSummaryIncludesSizeCapacityPeakAndAverageGrowth(t *testing.T
 			if m.queueSize != 35 || m.queueCapacity != 100 || m.queue != 35 || m.queuePeak != 35 || m.queueGrowth != 1.5 {
 				t.Fatalf("queue summary=%+v", m)
 			}
-			if out := report(r); !strings.Contains(out, "Queue 35/100 · 35% · peak 35% · growth +1.5/s") {
+			if out := report(r); !strings.Contains(out, "Queue 35/100 · 35% · peak 35%") || !strings.Contains(out, "Growth +1.5/s") {
 				t.Fatalf("queue summary not rendered:\n%s", out)
 			}
 			return
@@ -458,7 +501,7 @@ func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
 		t.Fatal("failed scrape gap bridged for diagnosis")
 	}
 	out := report(r)
-	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.", "Memory  120 MiB", "Heap    60 MiB", "Uptime  2h 0m"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
@@ -507,23 +550,23 @@ func TestValidZeroFailureCounterAllowsNoObservedIssues(t *testing.T) {
 func TestPositiveFailureCounterIncreaseIsActionable(t *testing.T) {
 	key := seriesKey{name: "exporter_send_failed_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
 	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{key: 0}), sampleAt(3, map[seriesKey]float64{key: 2})})
-	if !r.hasDiagnosticEvidence || len(r.issues) != 1 || r.issues[0].severity != "WARN" || r.issues[0].value != "2" {
+	if !r.hasDiagnosticEvidence || len(r.issues) != 1 || r.issues[0].severity != "WARN" || r.issues[0].value != 2 {
 		t.Fatalf("counter increase not actionable: %+v", r)
 	}
 }
 
 func TestRateTextPreservesZeroAndSmallPositive(t *testing.T) {
 	for value, want := range map[float64]string{0: "0.0", 0.04: "<0.1", 0.1: "0.1"} {
-		if got := rateText(value); got != want {
+		if got := formatRate(value); got != want {
 			t.Errorf("%v: got %q want %q", value, got, want)
 		}
 	}
 }
 
 func TestReportAlwaysShowsMeasurementsAndIsStable(t *testing.T) {
-	r := result{attempted: 2, samples: 2, hasDiagnosticEvidence: true, elapsed: 30, components: []measurement{{component: "otlp", role: "receiver", rates: map[string]float64{"logs": 191}, available: map[string]bool{"logs": true}}}, hasRSS: true, rss: 382 << 20, rssPeak: 429 << 20, hasHeap: true, heap: 170 << 20, hasUptime: true, uptime: 2*86400 + 19*3600}
+	r := result{attempted: 2, samples: 2, hasValidInterval: true, hasDiagnosticEvidence: true, elapsed: 30, components: []measurement{{component: "otlp", role: "receiver", rates: map[string]float64{"logs": 191}, available: map[string]bool{"logs": true}}}, hasRSS: true, rss: 382 << 20, rssPeak: 429 << 20, hasHeap: true, heap: 170 << 20, hasUptime: true, uptime: 2*86400 + 19*3600}
 	out := report(r)
-	for _, want := range []string{"LOGS", "Receivers", "otlp", "191", "Memory", "Uptime    2d 19h"} {
+	for _, want := range []string{"LOGS", "Receivers", "otlp", "191", "Memory", "Uptime  2d 19h"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
@@ -542,10 +585,53 @@ func measurementsForRole(all []measurement, role string) []measurement {
 	return rows
 }
 
+func TestTemplateReportUnitsLongNamesAndLargeRates(t *testing.T) {
+	long := "signozlogspipeline/pipeline_GDSLogParsing_with_a_long_component_name"
+	r := result{samples: 3, hasValidInterval: true, elapsed: 30, components: []measurement{
+		{component: long, role: "receiver", signal: "logs", rates: map[string]float64{"logs": 818}, available: map[string]bool{"logs": true}},
+		{component: "meter", role: "receiver", signal: "metrics", rates: map[string]float64{"metrics": 1520}, available: map[string]bool{"metrics": true}},
+	}}
+	out := report(r)
+	for _, want := range []string{"LOGS", "records/s", "METRICS", "points/s", long, "818", "1,520"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "TRACES") || strings.Contains(out, "—") {
+		t.Fatalf("empty signal or placeholder rendered:\n%s", out)
+	}
+	for _, columns := range []struct{ heading, component, value string }{
+		{"records/s", long, "818"}, {"points/s", "meter", "1,520"},
+	} {
+		heading := strings.Index(out, columns.heading)
+		lineStart := strings.Index(out, columns.component)
+		if heading < 0 || lineStart < 0 {
+			t.Fatalf("missing aligned output for %s:\n%s", columns.heading, out)
+		}
+		lineStart = strings.LastIndex(out[:lineStart], "\n") + 1
+		lineEnd := strings.Index(out[lineStart:], "\n") + lineStart
+		value := lineStart + strings.LastIndex(out[lineStart:lineEnd], columns.value)
+		headingColumn := heading - strings.LastIndex(out[:heading], "\n") - 1
+		if value-lineStart != headingColumn {
+			t.Fatalf("heading/value columns not aligned for %s: heading=%d value=%d\n%s", columns.heading, headingColumn, value-lineStart, out)
+		}
+	}
+}
+
+func TestMeasuredZeroThroughputRemainsVisible(t *testing.T) {
+	r := result{hasValidInterval: true, samples: 2, components: []measurement{{
+		component: "otlp", role: "receiver", signal: "logs", rates: map[string]float64{"logs": 0}, available: map[string]bool{"logs": true},
+	}}}
+	out := report(r)
+	if !strings.Contains(out, "otlp  0.0") || strings.Contains(out, "—") {
+		t.Fatalf("measured zero disappeared or placeholder rendered:\n%s", out)
+	}
+}
+
 func TestAnalyzeCounterResetStillFindsLaterIncrease(t *testing.T) {
 	k := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{k: 8}), sampleAt(3, map[seriesKey]float64{k: 2}), sampleAt(5, map[seriesKey]float64{k: 5})})
-	if len(r.issues) != 1 || r.issues[0].value != "3" {
+	if len(r.issues) != 1 || r.issues[0].value != 3 {
 		t.Fatalf("issues=%+v", r.issues)
 	}
 }
