@@ -409,9 +409,6 @@ func commaInteger(value int64) string {
 	return text
 }
 func bytesText(value float64) string {
-	if value >= 1<<30 {
-		return formatNumber(value/(1<<30)) + " GiB"
-	}
 	return formatNumber(value/(1<<20)) + " MiB"
 }
 func durationText(value float64) string {

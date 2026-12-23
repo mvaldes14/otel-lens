@@ -207,6 +207,22 @@ func TestResourceRowsCompactValues(t *testing.T) {
 	}
 }
 
+func TestBytesTextMiBPrecisionAndSeparators(t *testing.T) {
+	for _, tc := range []struct {
+		bytes float64
+		want  string
+	}{
+		{1270 << 20, "1,270 MiB"},
+		{1413 << 20, "1,413 MiB"},
+		{203 << 20, "203 MiB"},
+		{(1 << 30) + (512 << 20), "1,536 MiB"},
+	} {
+		if got := bytesText(tc.bytes); got != tc.want {
+			t.Errorf("bytesText(%v) = %q, want %q", tc.bytes, got, tc.want)
+		}
+	}
+}
+
 func TestQueueRowsCompactValues(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
