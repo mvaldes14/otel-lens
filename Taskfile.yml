@@ -35,6 +35,12 @@ tasks:
       - mkdir -p .build
       - go build -o {{.BIN}} ./cmd/otellens
 
+  macos:
+    desc: Cross-build macOS binary for Apple Silicon
+    cmds:
+      - mkdir -p .build
+      - CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o .build/otellens-darwin-arm64 ./cmd/otellens
+
   smoke:
     desc: Build and print CLI help
     cmds:
