@@ -27,6 +27,40 @@ unrelated 2
 		}
 	}
 }
+func TestScrapePreservesProcessorComponentName(t *testing.T) {
+	body := `# TYPE otelcol_processor_incoming_items counter
+otelcol_processor_incoming_items{otel_signal="logs",processor="signozlogspipeline/pipeline_------------"} 42
+`
+	s := serveMetrics(t, body)
+	for k := range s.values {
+		if k.component != "signozlogspipeline/pipeline_------------" {
+			t.Fatalf("processor name changed during scrape: %q", k.component)
+		}
+		return
+	}
+	t.Fatal("processor series missing")
+}
+
+func TestScrapeKeepsReceiverTransportAndTargetPodIdentityStructured(t *testing.T) {
+	body := `# TYPE otelcol_receiver_accepted_spans counter
+otelcol_receiver_accepted_spans{receiver="otlp",transport="grpc"} 2
+# TYPE target_info gauge
+target_info{k8s_pod_name="collector-0",service_name="/signoz-otel-collector"} 1
+`
+	s := serveMetrics(t, body)
+	if s.podName != "collector-0" || s.podNameAmbiguous || s.targetName != "/signoz-otel-collector" || s.targetNameAmbiguous {
+		t.Fatalf("pod identity=%q ambiguous=%v", s.podName, s.podNameAmbiguous)
+	}
+	for k := range s.values {
+		if k.transport != "grpc" {
+			t.Fatalf("transport not parsed structurally: %+v", k)
+		}
+	}
+	if safePodName("collector-0\x1b[31m") || safePodName("") {
+		t.Fatal("unsafe or empty pod identity accepted")
+	}
+}
+
 func TestScrapeRejectsExplicitSignalConflict(t *testing.T) {
 	body := `# TYPE otelcol_receiver_refused_log_records counter
 otelcol_receiver_refused_log_records{receiver="otlp",data_type="traces"} 1
@@ -91,15 +125,21 @@ func TestScrapeProcessorSignalLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := serveMetrics(t, string(body))
-	signals := map[string]bool{}
+	found := map[string]map[string]bool{}
 	for k := range s.values {
-		if k.name == "processor_incoming_items" {
-			signals[k.signal] = true
+		if k.name != "processor_incoming_items" && k.name != "processor_outgoing_items" {
+			continue
 		}
+		if found[k.name] == nil {
+			found[k.name] = map[string]bool{}
+		}
+		found[k.name][k.signal] = true
 	}
-	for _, signal := range []string{"logs", "metrics", "traces"} {
-		if !signals[signal] {
-			t.Errorf("missing processor signal %s", signal)
+	for _, metric := range []string{"processor_incoming_items", "processor_outgoing_items"} {
+		for _, signal := range []string{"logs", "metrics", "traces"} {
+			if !found[metric][signal] {
+				t.Errorf("missing %s processor signal %s", metric, signal)
+			}
 		}
 	}
 }

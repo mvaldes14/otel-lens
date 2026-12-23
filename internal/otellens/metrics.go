@@ -49,21 +49,35 @@ func lookupMetric(name string) (metricDef, bool) {
 	return def, ok
 }
 
-type seriesKey struct{ name, component, signal, labels string }
+type seriesKey struct{ name, component, signal, transport, labels string }
 type sample struct {
-	at     time.Time
-	values map[seriesKey]float64
-	err    string
+	at                  time.Time
+	values              map[seriesKey]float64
+	podName             string
+	podNameAmbiguous    bool
+	targetName          string
+	targetNameAmbiguous bool
+	err                 string
 }
 type failureMeasurement struct{ rate, total float64 }
 
+type processorDirection struct {
+	rate      float64
+	intervals []int
+	available bool
+}
+type processorMeasurement struct {
+	incoming, outgoing processorDirection
+}
 type measurement struct {
-	component, role, signal, identity                       string
+	component, role, signal, identity, transport            string
 	rates                                                   map[string]float64
+	processors                                              map[string]processorMeasurement
 	available                                               map[string]bool
 	queueSignals                                            map[string]bool
 	failures                                                map[string]failureMeasurement
 	queue, queueSize, queueCapacity, queuePeak, queueGrowth float64
+	queueSeriesCount                                        int
 	hasQueue, hasQueuePeak, hasQueueGrowth, queueObserved   bool
 	throughputObserved                                      bool
 }
@@ -81,6 +95,7 @@ type result struct {
 	elapsed                                        float64
 	components                                     []measurement
 	issues                                         []issue
+	collectorName, collectorIdentityKind           string
 	cpuAvg, cpuPeak, rss, rssPeak, heap, uptime    float64
 	hasCPU, hasRSS, hasRSSPeak, hasHeap, hasUptime bool
 }

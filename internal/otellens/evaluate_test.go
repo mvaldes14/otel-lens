@@ -174,6 +174,105 @@ func TestCPUAverageAndSampledPeakUseElapsedIntervals(t *testing.T) {
 	}
 }
 
+func TestReceiverTransportIdentityIsSafeAndStable(t *testing.T) {
+	grpc := seriesKey{name: "receiver_accepted_spans", component: "otlp", signal: "traces", transport: "grpc", labels: `receiver="otlp",transport="grpc"`}
+	http := seriesKey{name: "receiver_accepted_spans", component: "otlp", signal: "traces", transport: "http", labels: `receiver="otlp",transport="http"`}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{grpc: 1, http: 2}), sampleAt(2, map[seriesKey]float64{grpc: 2, http: 4})})
+	out := report(r)
+	if !strings.Contains(out, "otlp/grpc") || !strings.Contains(out, "otlp/http") || strings.Contains(out, "series 1") {
+		t.Fatalf("transport labels not rendered safely:\n%s", out)
+	}
+}
+
+func TestUnknownReceiverTransportKeepsDeterministicOrdinals(t *testing.T) {
+	grpc := seriesKey{name: "receiver_accepted_spans", component: "otlp", signal: "traces", transport: "tcp", labels: `receiver="otlp",transport="tcp"`}
+	other := seriesKey{name: "receiver_accepted_spans", component: "otlp", signal: "traces", transport: "udp", labels: `receiver="otlp",transport="udp"`}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{grpc: 0, other: 0}), sampleAt(2, map[seriesKey]float64{grpc: 1, other: 2})})
+	out := report(r)
+	if !strings.Contains(out, "otlp [series 1]") || !strings.Contains(out, "otlp [series 2]") || strings.Contains(out, "otlp/tcp") {
+		t.Fatalf("unknown transports lost ordinal fallback:\n%s", out)
+	}
+}
+
+func TestOnlyOTLPReceiverUsesTransportSuffix(t *testing.T) {
+	key := seriesKey{name: "receiver_accepted_metric_points", component: "k8s_cluster", signal: "metrics", transport: "http", labels: `receiver="k8s_cluster",transport="http"`}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{key: 1}), sampleAt(2, map[seriesKey]float64{key: 2})})
+	out := report(r)
+	if !strings.Contains(out, "k8s_cluster") || strings.Contains(out, "k8s_cluster/http") {
+		t.Fatalf("non-OTLP receiver renamed:\n%s", out)
+	}
+}
+
+func TestProcessorThroughputPairsOnlyMatchingSeriesIntervals(t *testing.T) {
+	incoming := seriesKey{name: "processor_incoming_items", component: "filter/drop_stale", signal: "logs", labels: "processor=filter/drop_stale"}
+	outgoing := incoming
+	outgoing.name = "processor_outgoing_items"
+	samples := []sample{
+		sampleAt(1, map[seriesKey]float64{incoming: 100, outgoing: 80}),
+		sampleAt(6, map[seriesKey]float64{incoming: 750, outgoing: 695}),
+	}
+	r := analyze(samples)
+	var row measurement
+	for _, m := range r.components {
+		if m.role == "processor" {
+			row = m
+		}
+	}
+	processor := row.processors["logs"]
+	if !processor.incoming.available || !processor.outgoing.available || processor.incoming.rate != 130 || processor.outgoing.rate != 123 {
+		t.Fatalf("processor rates not preserved: %+v", row)
+	}
+	out := report(r)
+	if !strings.Contains(out, "In/s") || !strings.Contains(out, "Out/s") || !strings.Contains(out, "filter/drop_stale") || !strings.Contains(out, "130") || !strings.Contains(out, "123") {
+		t.Fatalf("aligned processor rates not rendered:\n%s", out)
+	}
+	// Inbound and outbound must use same exact valid scrape intervals.
+	partial := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{incoming: 100, outgoing: 80}),
+		sampleAt(3, map[seriesKey]float64{outgoing: 100}),
+		sampleAt(6, map[seriesKey]float64{incoming: 750, outgoing: 695}),
+	})
+	for _, m := range partial.components {
+		if m.role == "processor" && m.processors["logs"].incoming.available && m.processors["logs"].outgoing.available {
+			if strings.Contains(report(partial), "In/s") {
+				t.Fatalf("partially overlapping intervals paired:\n%s", report(partial))
+			}
+		}
+	}
+	other := outgoing
+	other.labels = "processor=other"
+	r = analyze([]sample{sampleAt(1, map[seriesKey]float64{incoming: 100, other: 80}), sampleAt(6, map[seriesKey]float64{incoming: 750, other: 695})})
+	for _, m := range r.components {
+		if m.role == "processor" && m.processors["logs"].incoming.available && m.processors["logs"].outgoing.available {
+			t.Fatalf("different processor identities paired: %+v", m)
+		}
+	}
+}
+
+func TestProcessorIntervalsRespectResetsAndScrapeFailures(t *testing.T) {
+	in := seriesKey{name: "processor_incoming_items", component: "p", signal: "logs", labels: "processor=p"}
+	out := in
+	out.name = "processor_outgoing_items"
+	paired := func(samples []sample) bool {
+		for _, m := range analyze(samples).components {
+			if m.role == "processor" {
+				p := m.processors["logs"]
+				return p.incoming.available && p.outgoing.available && sameIntervals(p.incoming.intervals, p.outgoing.intervals)
+			}
+		}
+		return false
+	}
+	if !paired([]sample{sampleAt(1, map[seriesKey]float64{in: 10, out: 20}), sampleAt(2, map[seriesKey]float64{in: 12, out: 22}), sampleAt(3, map[seriesKey]float64{in: 1, out: 1}), sampleAt(4, map[seriesKey]float64{in: 3, out: 3})}) {
+		t.Fatal("matching counter resets should retain matching post-reset intervals")
+	}
+	if paired([]sample{sampleAt(1, map[seriesKey]float64{in: 10, out: 20}), sampleAt(2, map[seriesKey]float64{in: 12, out: 22}), sampleAt(3, map[seriesKey]float64{in: 1, out: 23}), sampleAt(4, map[seriesKey]float64{in: 3, out: 25})}) {
+		t.Fatal("outgoing-only interval across incoming reset must not pair")
+	}
+	if !paired([]sample{sampleAt(1, map[seriesKey]float64{in: 10, out: 20}), {at: time.Unix(2, 0), err: "offline"}, sampleAt(3, map[seriesKey]float64{in: 1, out: 2}), sampleAt(4, map[seriesKey]float64{in: 3, out: 4})}) {
+		t.Fatal("same intervals after a collection failure should pair")
+	}
+}
+
 func TestProcessorSignalsAndFanoutStaySeparate(t *testing.T) {
 	pLogs := seriesKey{name: "processor_incoming_items", component: "attrs", signal: "logs", labels: "processor=attrs"}
 	pMetrics := seriesKey{name: "processor_incoming_items", component: "attrs", signal: "metrics", labels: "processor=attrs"}
@@ -189,8 +288,8 @@ func TestProcessorSignalsAndFanoutStaySeparate(t *testing.T) {
 			processor = m
 		}
 	}
-	if processor.rates["logs"] != 2 || processor.rates["metrics"] != 3 {
-		t.Fatalf("processor rates=%v", processor.rates)
+	if processor.processors["logs"].incoming.rate != 2 || processor.processors["metrics"].incoming.rate != 3 {
+		t.Fatalf("processor rates=%+v", processor.processors)
 	}
 	if len(measurementsForRole(r.components, "exporter")) != 2 {
 		t.Fatalf("exporters combined: %+v", r.components)
@@ -256,7 +355,7 @@ func TestFailureRatesAndWindowTotalsPreserveSignalAndKind(t *testing.T) {
 		}
 	}
 	out := report(r)
-	for _, want := range []string{"LOGS", "Refused 3.0/s · 15 total", "METRICS", "Refused 4.0/s · 20 total", "Enqueue failures 2.0/s · 10 total"} {
+	for _, want := range []string{"LOGS", "Refused", "3.0/s", "15 total", "METRICS", "4.0/s", "20 total", "Enqueue failures", "2.0/s", "10 total"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in report:\n%s", want, out)
 		}
@@ -335,7 +434,7 @@ func TestPositiveFailureUsesCompactTableWithoutIssueDuplication(t *testing.T) {
 		sampleAt(1, map[seriesKey]float64{key: 0}),
 		sampleAt(3, map[seriesKey]float64{key: 4}),
 	}))
-	for _, want := range []string{"LOGS", "Exporters", "Send failures 2.0/s · 4 total"} {
+	for _, want := range []string{"LOGS", "Exporters", "Send failures", "2.0/s", "4 total"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -354,7 +453,7 @@ func TestPartialFailureCoverageKeepsOnlyPositiveRowsAndAvailableQueue(t *testing
 		sampleAt(1, map[seriesKey]float64{refused: 0, send: 0, size: 2, capacity: 10}),
 		sampleAt(3, map[seriesKey]float64{refused: 0, send: 4, size: 3, capacity: 10}),
 	}))
-	for _, want := range []string{"Queue 3/10 · 30% · peak 30%", "Send failures 2.0/s · 4 total"} {
+	for _, want := range []string{"3/      10 · 30% · peak 30%", "Send failures", "2.0/s", "4 total"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -364,16 +463,30 @@ func TestPartialFailureCoverageKeepsOnlyPositiveRowsAndAvailableQueue(t *testing
 	}
 }
 
+func TestEmptyQueueIsInlineAndNonemptyQueueExpands(t *testing.T) {
+	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	size := seriesKey{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}
+	capacity := seriesKey{name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}
+	empty := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{sent: 1, size: 0, capacity: 100}), sampleAt(2, map[seriesKey]float64{sent: 2, size: 0, capacity: 100})}))
+	if !strings.Contains(empty, "exp") || !strings.Contains(empty, "q 0%") || strings.Contains(empty, "Queue 0/100") {
+		t.Fatalf("empty queue not inline:\n%s", empty)
+	}
+	occupied := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{sent: 1, size: 10, capacity: 100}), sampleAt(2, map[seriesKey]float64{sent: 2, size: 20, capacity: 100})}))
+	if !strings.Contains(occupied, "20/     100 · 20%") {
+		t.Fatalf("occupied queue detail omitted:\n%s", occupied)
+	}
+}
+
 func TestOngoingQueuePressureIsDistinguishedFromRecovery(t *testing.T) {
 	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true)}))
-	if !strings.Contains(out, "WARN Queue 90/100 · 90% · peak 90% · pressure ongoing") {
+	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "90/     100 · 90% · peak 90% · pressure ongoing") {
 		t.Fatalf("ongoing pressure not distinguished:\n%s", out)
 	}
 }
 
 func TestRecoveredQueueKeepsHistoricalSeverityAndCurrentOccupancy(t *testing.T) {
 	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}))
-	if !strings.Contains(out, "WARN Queue 0/100 · 0% · peak 90% · pressure recovered") {
+	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "0/     100 · 0% · peak 90% · pressure recovered") || !strings.Contains(out, "WARN · 1 queue recovered · 90% peak occupancy") {
 		t.Fatalf("recovery lost current occupancy or historical finding:\n%s", out)
 	}
 }
@@ -421,7 +534,7 @@ func TestQueueWindowSummaryIncludesSizeCapacityPeakAndAverageGrowth(t *testing.T
 			if m.queueSize != 35 || m.queueCapacity != 100 || m.queue != 35 || m.queuePeak != 35 || m.queueGrowth != 1.5 {
 				t.Fatalf("queue summary=%+v", m)
 			}
-			if out := report(r); !strings.Contains(out, "Queue 35/100 · 35% · peak 35%") || !strings.Contains(out, "Growth +1.5/s") {
+			if out := report(r); !strings.Contains(out, "35/     100 · 35% · peak 35%") || !strings.Contains(out, "+1.5/s") {
 				t.Fatalf("queue summary not rendered:\n%s", out)
 			}
 			return
@@ -465,7 +578,7 @@ func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T)
 		t.Fatalf("controlled fixture counters incorrect: %+v", failed.components)
 	}
 	failureText := report(failed)
-	for _, want := range []string{"Refused", "Send failures", "Enqueue failures", "Queue 4/4 · 100% · peak 100%"} {
+	for _, want := range []string{"Refused", "Send failures", "Enqueue failures", "4/       4 · 100% · peak 100%"} {
 		if !strings.Contains(failureText, want) {
 			t.Errorf("missing %q in controlled failure report:\n%s", want, failureText)
 		}
@@ -508,7 +621,7 @@ func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
 		t.Fatal("failed scrape gap bridged for diagnosis")
 	}
 	out := report(r)
-	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.", "Memory  120 MiB", "Heap    60 MiB", "Uptime  2h 0m"} {
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.", "120 MiB", "60 MiB", "Uptime  2h 0m"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
@@ -543,6 +656,105 @@ func TestResourcesOnlyKeepMeasurementsWithoutDiagnosticEvidence(t *testing.T) {
 	}
 }
 
+func TestOperationalSummaryNeedsDiagnosticEvidenceAndCountsPressure(t *testing.T) {
+	if got := operationalSummary(result{}); got != "" {
+		t.Fatalf("summary without evidence=%q", got)
+	}
+	queueSize := seriesKey{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}
+	queueCapacity := seriesKey{name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}
+	clearQueue := analyze([]sample{sampleAt(1, map[seriesKey]float64{queueSize: 0, queueCapacity: 100}), sampleAt(2, map[seriesKey]float64{queueSize: 0, queueCapacity: 100})})
+	if got := operationalSummary(clearQueue); got != "No issues observed · 1 queue · 0% peak occupancy" {
+		t.Fatalf("empty queue summary=%q", got)
+	}
+	refused := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	pressured := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{refused: 0, queueSize: 96, queueCapacity: 100}),
+		sampleAt(2, map[seriesKey]float64{refused: 2, queueSize: 97, queueCapacity: 100}),
+	})
+	got := operationalSummary(pressured)
+	if !strings.Contains(got, "CRITICAL") || !strings.Contains(got, "1 receiver refusal observed in window") || !strings.Contains(got, "1 queue under pressure") || !strings.Contains(got, "97% peak occupancy") || strings.Contains(got, "dropped") {
+		t.Fatalf("positive-evidence summary=%q", got)
+	}
+	send := seriesKey{name: "exporter_send_failed_log_records", component: "exp-a", signal: "logs", labels: "exporter=exp-a"}
+	enqueue := seriesKey{name: "exporter_enqueue_failed_spans", component: "exp-b", signal: "traces", labels: "exporter=exp-b"}
+	failing := analyze([]sample{sampleAt(1, map[seriesKey]float64{send: 0, enqueue: 0}), sampleAt(2, map[seriesKey]float64{send: 1, enqueue: 1})})
+	if got := operationalSummary(failing); got != "WARN · 2 exporters with failures observed in window" {
+		t.Fatalf("exporter failure summary=%q", got)
+	}
+}
+
+func TestOperationalSummarySeparatesActiveAndRecoveredQueues(t *testing.T) {
+	values := func(sec int, active, recovered float64) sample {
+		m := map[seriesKey]float64{}
+		for name, size := range map[string]float64{"active": active, "recovered": recovered} {
+			base := seriesKey{component: "exp", signal: "logs", labels: "exporter=exp,queue=" + name}
+			sizeKey, capacityKey := base, base
+			sizeKey.name, capacityKey.name = "exporter_queue_size", "exporter_queue_capacity"
+			m[sizeKey], m[capacityKey] = size, 100
+		}
+		return sampleAt(sec, m)
+	}
+	r := analyze([]sample{values(1, 85, 85), values(2, 90, 90), values(3, 91, 0)})
+	want := "WARN · 1 queue under pressure · 1 queue recovered · 91% peak occupancy"
+	if got := operationalSummary(r); got != want {
+		t.Fatalf("mixed queue summary=%q want %q", got, want)
+	}
+}
+
+func TestOperationalSummaryMarksUnavailableLatestQueueAsHistorical(t *testing.T) {
+	size := seriesKey{name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp"}
+	capacity := seriesKey{name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp"}
+	sent := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
+	r := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{size: 96, capacity: 100}),
+		sampleAt(2, map[seriesKey]float64{size: 97, capacity: 100}),
+		sampleAt(3, map[seriesKey]float64{sent: 10}),
+	})
+	want := "CRITICAL · 1 historical queue finding · 97% peak occupancy"
+	if got := operationalSummary(r); got != want {
+		t.Fatalf("historical queue summary=%q want %q", got, want)
+	}
+}
+
+func TestReportDimsOnlyIdleRowsAndNotRedirectedOutput(t *testing.T) {
+	accepted := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	refused := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{accepted: 1, refused: 0}), sampleAt(2, map[seriesKey]float64{accepted: 1, refused: 1})})
+	plain := report(r)
+	styled := reportWithStyle(r, true)
+	if strings.Contains(plain, "\x1b[") || !strings.Contains(styled, "\x1b[2m") || !strings.Contains(styled, "\x1b[0m") || !strings.Contains(styled, "Refused") {
+		t.Fatalf("idle dim or finding visibility incorrect; plain=%q styled=%q", plain, styled)
+	}
+	var redirected strings.Builder
+	if interactiveOutput(&redirected) {
+		t.Fatal("redirected writer treated as interactive")
+	}
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if interactiveOutput(null) {
+		t.Fatal("character-device redirection treated as interactive terminal")
+	}
+}
+
+func TestCollectorIdentityRequiresUnambiguousTargetInfo(t *testing.T) {
+	values := map[seriesKey]float64{{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}: 1}
+	r := analyze([]sample{sample{at: time.Unix(1, 0), values: values, podName: "collector-0"}, sampleAt(2, values)})
+	if r.collectorName != "collector-0" || r.collectorIdentityKind != "pod" || !strings.Contains(report(r), "pod=collector-0") {
+		t.Fatalf("stable pod identity omitted: %+v", r)
+	}
+	r = analyze([]sample{{at: time.Unix(1, 0), values: values, podName: "collector-0"}, {at: time.Unix(2, 0), values: values, podName: "collector-1"}})
+	if r.collectorName != "" || strings.Contains(report(r), "collector-0") || strings.Contains(report(r), "collector-1") {
+		t.Fatalf("ambiguous pod identity shown: %+v", r)
+	}
+	r = analyze([]sample{{at: time.Unix(1, 0), values: values, targetName: "/signoz-otel-collector"}, {at: time.Unix(2, 0), values: values, targetName: "/signoz-otel-collector"}})
+	if r.collectorName != "/signoz-otel-collector" || r.collectorIdentityKind != "target" || !strings.Contains(report(r), "target=/signoz-otel-collector") {
+		t.Fatalf("stable target identity omitted: %+v", r)
+	}
+}
+
 func TestValidZeroFailureCounterAllowsNoObservedIssues(t *testing.T) {
 	key := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{key: 0}), sampleAt(3, map[seriesKey]float64{key: 0})})
@@ -563,7 +775,7 @@ func TestPositiveFailureCounterIncreaseIsActionable(t *testing.T) {
 }
 
 func TestRateTextPreservesZeroAndSmallPositive(t *testing.T) {
-	for value, want := range map[float64]string{0: "0.0", 0.04: "<0.1", 0.1: "0.1"} {
+	for value, want := range map[float64]string{0: "0.0", 0.04: "<0.1", 0.1: "0.1", 135: "135.0", 1234: "1,234.0"} {
 		if got := formatRate(value); got != want {
 			t.Errorf("%v: got %q want %q", value, got, want)
 		}

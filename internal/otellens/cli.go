@@ -4,8 +4,20 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"time"
 )
+
+func interactiveOutput(w io.Writer) bool {
+	_, noColor := os.LookupEnv("NO_COLOR")
+	term, termSet := os.LookupEnv("TERM")
+	file, ok := w.(*os.File)
+	return ok && styleEnabled(fileIsTerminal(file), noColor, termSet && term == "dumb")
+}
+
+func styleEnabled(isTerminal, noColor, dumbTerminal bool) bool {
+	return isTerminal && !noColor && !dumbTerminal
+}
 
 // Run executes the OtelLens CLI and returns its process exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -39,6 +51,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, lastError)
 		return 2
 	}
-	fmt.Fprint(stdout, report(result))
+	fmt.Fprint(stdout, reportWithStyle(result, interactiveOutput(stdout)))
 	return 0
 }

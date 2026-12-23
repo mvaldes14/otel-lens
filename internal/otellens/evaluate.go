@@ -12,7 +12,7 @@ const (
 	queueCriticalThreshold = 95.0
 )
 
-type viewKey struct{ role, component, signal, labels string }
+type viewKey struct{ role, component, signal, transport, labels string }
 type intervalValue struct{ delta, seconds float64 }
 type findingKey struct{ component, signal, kind, identity string }
 type queueState struct {
@@ -25,13 +25,42 @@ type queueState struct {
 
 func analyze(samples []sample) result {
 	r := result{attempted: len(samples)}
+	podName, targetName := "", ""
+	podNameAmbiguous, targetNameAmbiguous := false, false
+	for _, s := range samples {
+		if s.err != "" {
+			continue
+		}
+		if s.podNameAmbiguous {
+			podNameAmbiguous = true
+		} else if s.podName != "" {
+			if podName != "" && podName != s.podName {
+				podNameAmbiguous = true
+			}
+			podName = s.podName
+		}
+		if s.targetNameAmbiguous {
+			targetNameAmbiguous = true
+		} else if s.targetName != "" {
+			if targetName != "" && targetName != s.targetName {
+				targetNameAmbiguous = true
+			}
+			targetName = s.targetName
+		}
+	}
+	if !podNameAmbiguous && podName != "" {
+		r.collectorName, r.collectorIdentityKind = podName, "pod"
+	} else if !targetNameAmbiguous && targetName != "" {
+		r.collectorName, r.collectorIdentityKind = targetName, "target"
+	}
 	previous := map[seriesKey]float64(nil)
 	previousAt := time.Time{}
 	series := map[seriesKey]intervalValue{}
+	processorIntervals := map[seriesKey][]int{}
 	queues := map[seriesKey]*queueState{}
 	views := map[viewKey]*measurement{}
 	first, last := time.Time{}, time.Time{}
-	for _, s := range samples {
+	for sampleIndex, s := range samples {
 		for _, m := range views {
 			if m.role == "exporter" {
 				m.queueObserved = false
@@ -74,6 +103,9 @@ func analyze(samples []sample) result {
 					stat.delta += value - old
 					stat.seconds += elapsed
 					series[k] = stat
+					if k.name == "processor_incoming_items" || k.name == "processor_outgoing_items" {
+						processorIntervals[k] = append(processorIntervals[k], sampleIndex)
+					}
 				}
 			}
 		}
@@ -178,7 +210,7 @@ func analyze(samples []sample) result {
 			if def.role == "exporter" {
 				rowSignal = signal
 			}
-			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
+			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, transport: k.transport, labels: k.labels})
 			if isThroughputMetric(k.name, def.role) {
 				m.throughputObserved = true
 			}
@@ -205,7 +237,7 @@ func analyze(samples []sample) result {
 			if def.role == "exporter" {
 				rowSignal = signal
 			}
-			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
+			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, transport: k.transport, labels: k.labels})
 			m.failures[counterViewKey(signal, kind)] = failureMeasurement{rate: stat.delta / stat.seconds, total: stat.delta}
 			id := findingKey{k.component, signal, kind, k.labels}
 			if stat.delta > largest[id] {
@@ -233,15 +265,31 @@ func analyze(samples []sample) result {
 		if def.role == "exporter" {
 			rowSignal = signal
 		}
-		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
-		m.rates[signal] = stat.delta / stat.seconds
-		m.available[signal] = true
+		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, transport: k.transport, labels: k.labels})
+		rate := stat.delta / stat.seconds
+		if def.role == "processor" {
+			processor := m.processors[signal]
+			direction := processorDirection{rate: rate, intervals: processorIntervals[k], available: true}
+			if k.name == "processor_incoming_items" {
+				processor.incoming = direction
+			} else {
+				processor.outgoing = direction
+			}
+			if m.processors == nil {
+				m.processors = map[string]processorMeasurement{}
+			}
+			m.processors[signal] = processor
+		} else {
+			m.rates[signal] = rate
+			m.available[signal] = true
+		}
 	}
 	for id, q := range queues {
 		m := getView(views, viewKey{role: "exporter", component: id.component, signal: id.signal, labels: id.labels})
 		if q.hasPeak {
 			m.queuePeak = q.peak
 			m.hasQueuePeak = true
+			m.queueSeriesCount = 1
 		}
 		if q.growthSeconds > 0 {
 			m.queueGrowth = q.growthDelta / q.growthSeconds
@@ -301,6 +349,7 @@ func analyze(samples []sample) result {
 		}
 		target.queuePeak = q.queuePeak
 		target.hasQueuePeak = q.hasQueuePeak
+		target.queueSeriesCount = q.queueSeriesCount
 		target.hasQueue = q.hasQueue
 		target.queueGrowth = q.queueGrowth
 		target.hasQueueGrowth = q.hasQueueGrowth
@@ -370,6 +419,7 @@ func collapseExporterRows(rows []measurement) []measurement {
 		}
 		for _, i := range indices[1:] {
 			m := rows[i]
+			base.queueSeriesCount += m.queueSeriesCount
 			for signal, rate := range m.rates {
 				base.rates[signal] = rate
 				base.available[signal] = m.available[signal]
@@ -400,7 +450,7 @@ func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 	m := views[k]
 	if m == nil {
 		m = &measurement{
-			component: k.component, role: k.role, signal: k.signal, identity: k.labels,
+			component: k.component, role: k.role, signal: k.signal, identity: k.labels, transport: k.transport,
 			rates: map[string]float64{}, available: map[string]bool{}, queueSignals: map[string]bool{},
 			failures: map[string]failureMeasurement{},
 		}
@@ -409,7 +459,7 @@ func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 	return m
 }
 func isThroughputMetric(name, role string) bool {
-	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && name == "processor_incoming_items" || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
+	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && (name == "processor_incoming_items" || name == "processor_outgoing_items") || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
 }
 func failureKind(name string) string {
 	switch {
