@@ -19,10 +19,10 @@ jobs:
       - name: Build rewritten CLI
         run: |
           mkdir -p .build
-          go build -o .build/otellens .
+          go build -o .build/otellens ./cmd/otellens
       - name: Check formatting
         run: |
-          unformatted=$(gofmt -l *.go)
+          unformatted=$(gofmt -l cmd/otellens/*.go internal/otellens/*.go)
           if [ -n "$unformatted" ]; then
             printf 'Unformatted Go files:\n%s\n' "$unformatted"
             exit 1

@@ -7,7 +7,7 @@ Read-only CLI that samples one OpenTelemetry Collector Prometheus endpoint. It r
 Build canonical executable name from repository root:
 
 ```sh
-go build -o otellens .
+go build -o otellens ./cmd/otellens
 ./otellens --endpoint http://localhost:8888/metrics \
   --duration 30s --interval 5s --timeout 10s
 ```
@@ -44,14 +44,14 @@ A load-balanced Service can route requests to distinct Collector processes. Thei
 ## Development
 
 ```sh
-gofmt -w *.go
+gofmt -w cmd/otellens/*.go internal/otellens/*.go
 go vet ./...
 go test -count=1 ./...
-go build -o .build/otellens .
+go build -o .build/otellens ./cmd/otellens
 task check
 docker build -t otellens:pr53 .
 ```
 
-Sanitized runtime captures and provenance are in `testdata/runtime/`; tests use them for healthy and controlled-failure report behavior. Docker build embeds `templates/report.tmpl` into the executable.
+Sanitized runtime captures and provenance are in `testdata/runtime/`; tests use them for healthy and controlled-failure report behavior. The thin `cmd/otellens` entrypoint calls the single `internal/otellens` application package. Keep future subcommand dispatch in that package; split internal packages only when distinct responsibilities need independent boundaries. Docker embeds `internal/otellens/templates/report.tmpl` into the executable.
 
 The repository and Go module retain the name `otel-lens`; the product is OtelLens and the executable is `otellens`. No release-binary/archive workflow currently exists; if added, it should package `otellens` under that executable name.

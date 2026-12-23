@@ -1,4 +1,4 @@
-package main
+package otellens
 
 import (
 	"os"
@@ -436,8 +436,8 @@ func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T)
 	}
 
 	healthy := analyze([]sample{
-		readCapture("testdata/runtime/snapshots/contrib-0.144.0/healthy-1.prom", 1),
-		readCapture("testdata/runtime/snapshots/contrib-0.144.0/healthy-2.prom", 6),
+		readCapture("../../testdata/runtime/snapshots/contrib-0.144.0/healthy-1.prom", 1),
+		readCapture("../../testdata/runtime/snapshots/contrib-0.144.0/healthy-2.prom", 6),
 	})
 	healthyText := report(healthy)
 	if strings.Contains(healthyText, "FAILURES") || strings.Contains(healthyText, "refused") || strings.Contains(healthyText, "COVERAGE") || strings.Contains(healthyText, "—") {
@@ -445,8 +445,8 @@ func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T)
 	}
 
 	failed := analyze([]sample{
-		readCapture("testdata/runtime/snapshots/contrib-0.166.0/failed-1.prom", 1),
-		readCapture("testdata/runtime/snapshots/contrib-0.166.0/failed-2.prom", 6),
+		readCapture("../../testdata/runtime/snapshots/contrib-0.166.0/failed-1.prom", 1),
+		readCapture("../../testdata/runtime/snapshots/contrib-0.166.0/failed-2.prom", 6),
 	})
 	var refused, send, enqueue bool
 	for _, m := range failed.components {
