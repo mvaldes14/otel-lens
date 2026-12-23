@@ -179,23 +179,23 @@ func makeComponent(m measurement, signal, name string, findings map[findingID]is
 	queueFinding, hasQueueFinding := findings[findingID{m.component, signal, m.identity, "queue"}]
 	queueLabel := severityLabel(queueFinding.severity, "Queue")
 	if m.queueSignals[signal] && m.hasQueue {
-		value := formatNumber(m.queueSize) + "/" + formatNumber(m.queueCapacity) + " · " + formatPercent(m.queue)
+		values := []string{formatNumber(m.queueSize) + "/" + formatNumber(m.queueCapacity) + " · " + formatPercent(m.queue)}
 		if m.hasQueuePeak {
-			value += " · peak " + formatPercent(m.queuePeak)
+			values = append(values, formatPercent(m.queuePeak)+" peak")
 		}
 		if queueFinding.severity != "" {
 			if m.queue > queueWarningThreshold {
-				value += " · pressure ongoing"
+				values[len(values)-1] += " · pressure ongoing"
 			} else {
-				value += " · pressure recovered"
+				values[len(values)-1] += " · pressure recovered"
 			}
 		}
-		component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: queueLabel, Values: []string{value}})
+		component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: queueLabel, Values: values})
 		if m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1 {
 			component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: "Growth", Values: []string{formatGrowth(m.queueGrowth) + "/s"}})
 		}
 	} else if hasQueueFinding {
-		component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: queueLabel, Values: []string{"pressure · peak " + formatPercent(queueFinding.value) + " (latest observation unavailable)"}})
+		component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: queueLabel, Values: []string{"latest unavailable", formatPercent(queueFinding.value) + " peak · historical pressure"}})
 	}
 	for _, kind := range []string{"refused", "send", "enqueue"} {
 		failure, ok := m.failures[counterViewKey(signal, kind)]
@@ -221,20 +221,21 @@ func severityLabel(severity, label string) string {
 
 func resourceRows(r result) []reportRow {
 	var rows []reportRow
-	add := func(label, value string) {
-		rows = append(rows, reportRow{Indent: reportGroupIndent, Label: label, Values: []string{value}})
+	add := func(label string, values ...string) {
+		rows = append(rows, reportRow{Indent: reportGroupIndent, Label: label, Values: values})
 	}
 	if r.hasCPU {
-		add("CPU avg", formatMilli(r.cpuAvg)+" · peak "+formatMilli(r.cpuPeak))
+		add("CPU", formatMilli(r.cpuAvg)+" avg", formatMilli(r.cpuPeak)+" peak")
 	}
-	if r.hasRSS {
-		value := bytesText(r.rss)
-		if r.hasRSSPeak {
-			value += " · peak " + bytesText(r.rssPeak)
+	if r.hasRSS || r.hasRSSPeak {
+		values := []string{"latest unavailable"}
+		if r.hasRSS {
+			values[0] = bytesText(r.rss)
 		}
-		add("Memory RSS", value)
-	} else if r.hasRSSPeak {
-		add("Memory peak", bytesText(r.rssPeak))
+		if r.hasRSSPeak {
+			values = append(values, bytesText(r.rssPeak)+" peak")
+		}
+		add("Memory RSS", values...)
 	}
 	if r.hasHeap {
 		add("Heap used", bytesText(r.heap))
@@ -392,7 +393,7 @@ func formatRate(value float64) string {
 }
 func formatPercent(value float64) string { return formatNumber(value) + "%" }
 func formatGrowth(value float64) string  { return fmt.Sprintf("%+.1f", value) }
-func formatMilli(value float64) string   { return formatNumber(value*1000) + "m" }
+func formatMilli(value float64) string   { return formatNumber(value*1000) + " mCPU" }
 func commaInteger(value int64) string {
 	negative := value < 0
 	if negative {

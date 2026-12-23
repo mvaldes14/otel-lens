@@ -3,6 +3,7 @@ package otellens
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,8 @@ func TestReportGolden(t *testing.T) {
 		name   string
 		result result
 	}{
+		{"compact_resources_queue", reportCompactResourcesQueue()},
+		{"long_values", reportLongValues()},
 		{"mixed_widths", reportMixedWidths()},
 		{"long_names", reportLongNames()},
 		{"missing_measurements", reportMissingMeasurements()},
@@ -54,6 +57,30 @@ func TestReportGolden(t *testing.T) {
 			}
 		})
 	}
+}
+
+func reportCompactResourcesQueue() result {
+	return result{
+		attempted: 4, samples: 4, elapsed: 30, hasValidInterval: true,
+		hasQueueEvaluation: true,
+		hasCPU:             true, cpuAvg: 0.041, cpuPeak: 0.048,
+		hasRSS: true, rss: 197 << 20, hasRSSPeak: true, rssPeak: 205 << 20,
+		hasHeap: true, heap: 38 << 20, hasUptime: true, uptime: 86400 + 20*3600 + 51*60,
+		components: []measurement{{
+			component: "otlp/backend", role: "exporter", signal: "logs",
+			hasQueue: true, queueSignals: map[string]bool{"logs": true}, queueCapacity: 1000,
+			hasQueuePeak: true,
+		}},
+	}
+}
+
+func reportLongValues() result {
+	r := reportCompactResourcesQueue()
+	r.cpuAvg, r.cpuPeak = 123456.789, 234567.891
+	r.rss, r.rssPeak, r.heap = 12345<<30, 23456<<30, 1234<<30
+	r.components[0].queueSize, r.components[0].queueCapacity = 123456789, 1000000000
+	r.components[0].queue, r.components[0].queuePeak = 12.3456789, 78
+	return r
 }
 
 func reportMixedWidths() result {
@@ -153,5 +180,69 @@ func reportProcessorMeasurement(name, signal string, incoming, outgoing float64)
 			incoming: processorDirection{available: true, rate: incoming, intervals: []int{1}},
 			outgoing: processorDirection{available: true, rate: outgoing, intervals: []int{1}},
 		}},
+	}
+}
+
+func TestResourceRowsCompactValues(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result result
+		want   []reportRow
+	}{
+		{"missing", result{}, nil},
+		{"cpu_zero", result{hasCPU: true}, []reportRow{{Indent: 2, Label: "CPU", Values: []string{"0 mCPU avg", "0 mCPU peak"}}}},
+		{"rss_latest_only", result{hasRSS: true, rss: 197 << 20, rssPeak: 205 << 20}, []reportRow{{Indent: 2, Label: "Memory RSS", Values: []string{"197 MiB"}}}},
+		{"rss_peak_only", result{rss: 197 << 20, hasRSSPeak: true, rssPeak: 205 << 20}, []reportRow{{Indent: 2, Label: "Memory RSS", Values: []string{"latest unavailable", "205 MiB peak"}}}},
+		{"rss_zero", result{hasRSS: true, hasRSSPeak: true}, []reportRow{{Indent: 2, Label: "Memory RSS", Values: []string{"0 MiB", "0 MiB peak"}}}},
+		{"latest_heap_uptime", result{hasHeap: true, heap: 38 << 20, hasUptime: true, uptime: 161460}, []reportRow{
+			{Indent: 2, Label: "Heap used", Values: []string{"38 MiB"}},
+			{Indent: 2, Label: "Uptime", Values: []string{"1d 20h 51m"}},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resourceRows(tc.result); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("resourceRows() = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestQueueRowsCompactValues(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		latest, peak bool
+		size, growth float64
+		severity     string
+		want         []reportRow
+	}{
+		{"zero", true, true, 0, 0, "", []reportRow{{Indent: 6, Label: "Queue", Values: []string{"0/100 · 0%", "99% peak"}}}},
+		{"missing_peak", true, false, 0, 0, "", []reportRow{{Indent: 6, Label: "Queue", Values: []string{"0/100 · 0%"}}}},
+		{"ongoing", true, true, 98, 2.5, "CRITICAL", []reportRow{
+			{Indent: 6, Label: "CRITICAL Queue", Values: []string{"98/100 · 98%", "99% peak · pressure ongoing"}},
+			{Indent: 6, Label: "Growth", Values: []string{"+2.5/s"}},
+		}},
+		{"recovered", true, true, 10, -1.5, "WARN", []reportRow{
+			{Indent: 6, Label: "WARN Queue", Values: []string{"10/100 · 10%", "99% peak · pressure recovered"}},
+			{Indent: 6, Label: "Growth", Values: []string{"-1.5/s"}},
+		}},
+		{"ongoing_without_peak", true, false, 98, 0, "CRITICAL", []reportRow{{Indent: 6, Label: "CRITICAL Queue", Values: []string{"98/100 · 98% · pressure ongoing"}}}},
+		{"recovered_without_peak", true, false, 0, 0, "WARN", []reportRow{{Indent: 6, Label: "WARN Queue", Values: []string{"0/100 · 0% · pressure recovered"}}}},
+		{"historical", false, false, 98, 2.5, "WARN", []reportRow{{Indent: 6, Label: "WARN Queue", Values: []string{"latest unavailable", "99% peak · historical pressure"}}}},
+		{"missing", false, false, 0, 0, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := measurement{component: "backend", role: "exporter", signal: "logs",
+				hasQueue: tc.latest, queueSignals: map[string]bool{"logs": true}, queueSize: tc.size, queueCapacity: 100, queue: tc.size,
+				hasQueuePeak: tc.peak, queuePeak: 99, hasQueueGrowth: true, queueGrowth: tc.growth,
+			}
+			findings := map[findingID]issue{}
+			if tc.severity != "" {
+				findings[findingID{"backend", "logs", "", "queue"}] = issue{severity: tc.severity, value: 99}
+			}
+			component := makeComponent(m, "logs", "backend", findings, false)
+			if !reflect.DeepEqual(component.Details, tc.want) {
+				t.Fatalf("queue details = %#v, want %#v", component.Details, tc.want)
+			}
+		})
 	}
 }

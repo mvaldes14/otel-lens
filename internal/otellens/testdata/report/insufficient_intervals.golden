@@ -3,6 +3,6 @@ Scrapes: 2/3 successful (1 failed)
 ERROR: Insufficient collection intervals: need two consecutive valid scrapes.
 
 RESOURCES
-  Memory RSS          120 MiB · peak 150 MiB
+  Memory RSS          120 MiB  150 MiB peak
   Heap used           60 MiB
   Uptime              2h 0m

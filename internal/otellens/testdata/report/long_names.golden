@@ -8,7 +8,7 @@ LOGS
     processor/long-pipeline-component        123,456,789,012,345.6  12.0
   Exporters                                  records/s
     exporter/long-backend-component          100.0
-      CRITICAL Queue                         20/10,000 · 0% · peak 97% · pressure recovered
+      CRITICAL Queue                         20/10,000 · 0%         97% peak · pressure recovered
       CRITICAL Enqueue failures              0.2/s · 1 total
 
 METRICS
@@ -19,7 +19,7 @@ METRICS
     processor/long-pipeline-component        123,456,789,012,345.6  12.0
   Exporters                                  points/s
     exporter/long-backend-component          100.0
-      CRITICAL Queue                         20/10,000 · 0% · peak 97% · pressure recovered
+      CRITICAL Queue                         20/10,000 · 0%         97% peak · pressure recovered
       CRITICAL Enqueue failures              0.2/s · 1 total
 
 TRACES
@@ -30,5 +30,5 @@ TRACES
     processor/long-pipeline-component        123,456,789,012,345.6  12.0
   Exporters                                  spans/s
     exporter/long-backend-component          100.0
-      CRITICAL Queue                         20/10,000 · 0% · peak 97% · pressure recovered
+      CRITICAL Queue                         20/10,000 · 0%         97% peak · pressure recovered
       CRITICAL Enqueue failures              0.2/s · 1 total

@@ -453,7 +453,7 @@ func TestPartialFailureCoverageKeepsOnlyPositiveRowsAndAvailableQueue(t *testing
 		sampleAt(1, map[seriesKey]float64{refused: 0, send: 0, size: 2, capacity: 10}),
 		sampleAt(3, map[seriesKey]float64{refused: 0, send: 4, size: 3, capacity: 10}),
 	}))
-	for _, want := range []string{"3/10 · 30% · peak 30%", "Send failures", "2.0/s", "4 total"} {
+	for _, want := range []string{"3/10 · 30%", "30% peak", "Send failures", "2.0/s", "4 total"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
@@ -490,14 +490,14 @@ func TestQueueDetailsAlwaysAppearBelowComponent(t *testing.T) {
 
 func TestOngoingQueuePressureIsDistinguishedFromRecovery(t *testing.T) {
 	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true)}))
-	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "90/100 · 90% · peak 90% · pressure ongoing") {
+	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "90/100 · 90%") || !strings.Contains(out, "90% peak · pressure ongoing") {
 		t.Fatalf("ongoing pressure not distinguished:\n%s", out)
 	}
 }
 
 func TestRecoveredQueueKeepsHistoricalSeverityAndCurrentOccupancy(t *testing.T) {
 	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}))
-	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "0/100 · 0% · peak 90% · pressure recovered") || !strings.Contains(out, "WARN · 1 queue recovered · 90% peak occupancy") {
+	if !strings.Contains(out, "WARN Queue") || !strings.Contains(out, "0/100 · 0%") || !strings.Contains(out, "90% peak · pressure recovered") || !strings.Contains(out, "WARN · 1 queue recovered · 90% peak occupancy") {
 		t.Fatalf("recovery lost current occupancy or historical finding:\n%s", out)
 	}
 }
@@ -530,7 +530,7 @@ func TestQueueFindingsRemainIdentityScopedWhenLatestQueueIsMissing(t *testing.T)
 		sampleAt(3, map[seriesKey]float64{sent: 1}),
 	})
 	out := report(r)
-	if !strings.Contains(out, "CRITICAL Queue  pressure · peak 97% (latest observation unavailable)") {
+	if !strings.Contains(out, "CRITICAL Queue  latest unavailable  97% peak · historical pressure") {
 		t.Fatalf("historical identity-scoped queue finding lost:\n%s\ncomponents=%+v", out, r.components)
 	}
 	if strings.Contains(out, "Queue 97/100") || strings.Contains(out, "Queue 0/0") {
@@ -545,7 +545,7 @@ func TestQueueWindowSummaryIncludesSizeCapacityPeakAndAverageGrowth(t *testing.T
 			if m.queueSize != 35 || m.queueCapacity != 100 || m.queue != 35 || m.queuePeak != 35 || m.queueGrowth != 1.5 {
 				t.Fatalf("queue summary=%+v", m)
 			}
-			if out := report(r); !strings.Contains(out, "35/100 · 35% · peak 35%") || !strings.Contains(out, "+1.5/s") {
+			if out := report(r); !strings.Contains(out, "35/100 · 35%") || !strings.Contains(out, "35% peak") || !strings.Contains(out, "+1.5/s") {
 				t.Fatalf("queue summary not rendered:\n%s", out)
 			}
 			return
@@ -589,7 +589,7 @@ func TestContribCapturesReportZeroAndFailureCountersWithQueueUnits(t *testing.T)
 		t.Fatalf("controlled fixture counters incorrect: %+v", failed.components)
 	}
 	failureText := report(failed)
-	for _, want := range []string{"Refused", "Send failures", "Enqueue failures", "4/4 · 100% · peak 100%"} {
+	for _, want := range []string{"Refused", "Send failures", "Enqueue failures", "4/4 · 100%", "100% peak"} {
 		if !strings.Contains(failureText, want) {
 			t.Errorf("missing %q in controlled failure report:\n%s", want, failureText)
 		}

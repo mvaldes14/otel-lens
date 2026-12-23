@@ -2,19 +2,19 @@ OTEL LENS  30s · 3 samples
 Scrapes: 3/4 successful (1 failed)
 
 RESOURCES
-  Memory peak            256 MiB
+  Memory RSS             latest unavailable  256 MiB peak
 
 LOGS
   Receivers              records/s
     failure-only
       Refused            <0.1/s · 1 total
-  Processors             In (records/s)  Out (records/s)
+  Processors             In (records/s)      Out (records/s)
     incoming-only        0.0
-    paired               <0.1            1.0
+    paired               <0.1                1.0
     unmatched-intervals  2.0
   Exporters              records/s
     historical
-      WARN Queue         pressure · peak 99% (latest observation unavailable)
+      WARN Queue         latest unavailable  99% peak · historical pressure
       Send failures      1.5/s · 45 total
     queue-only
       Queue              1/10 · 10%
@@ -23,13 +23,13 @@ METRICS
   Receivers              points/s
     failure-only
       Refused            <0.1/s · 1 total
-  Processors             In (points/s)   Out (points/s)
+  Processors             In (points/s)       Out (points/s)
     incoming-only        0.0
-    paired               <0.1            1.0
+    paired               <0.1                1.0
     unmatched-intervals  2.0
   Exporters              points/s
     historical
-      CRITICAL Queue     pressure · peak 99% (latest observation unavailable)
+      CRITICAL Queue     latest unavailable  99% peak · historical pressure
       Send failures      1.5/s · 45 total
     queue-only
       Queue              1/10 · 10%
@@ -38,13 +38,13 @@ TRACES
   Receivers              spans/s
     failure-only
       Refused            <0.1/s · 1 total
-  Processors             In (spans/s)    Out (spans/s)
+  Processors             In (spans/s)        Out (spans/s)
     incoming-only        0.0
-    paired               <0.1            1.0
+    paired               <0.1                1.0
     unmatched-intervals  2.0
   Exporters              spans/s
     historical
-      WARN Queue         pressure · peak 99% (latest observation unavailable)
+      WARN Queue         latest unavailable  99% peak · historical pressure
       Send failures      1.5/s · 45 total
     queue-only
       Queue              1/10 · 10%
