@@ -364,9 +364,16 @@ func TestPartialFailureCoverageKeepsOnlyPositiveRowsAndAvailableQueue(t *testing
 	}
 }
 
+func TestOngoingQueuePressureIsDistinguishedFromRecovery(t *testing.T) {
+	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true)}))
+	if !strings.Contains(out, "WARN Queue 90/100 · 90% · peak 90% · pressure ongoing") {
+		t.Fatalf("ongoing pressure not distinguished:\n%s", out)
+	}
+}
+
 func TestRecoveredQueueKeepsHistoricalSeverityAndCurrentOccupancy(t *testing.T) {
 	out := report(analyze([]sample{qsample(1, 85, true, true), qsample(2, 90, true, true), qsample(3, 0, true, true)}))
-	if !strings.Contains(out, "WARN Queue 0/100 · 0% · peak 90%") {
+	if !strings.Contains(out, "WARN Queue 0/100 · 0% · peak 90% · pressure recovered") {
 		t.Fatalf("recovery lost current occupancy or historical finding:\n%s", out)
 	}
 }
@@ -399,7 +406,7 @@ func TestQueueFindingsRemainIdentityScopedWhenLatestQueueIsMissing(t *testing.T)
 		sampleAt(3, map[seriesKey]float64{sent: 1}),
 	})
 	out := report(r)
-	if !strings.Contains(out, "CRITICAL Queue >95% sustained · peak 97%") {
+	if !strings.Contains(out, "CRITICAL Queue pressure · peak 97% (latest observation unavailable)") {
 		t.Fatalf("historical identity-scoped queue finding lost:\n%s\ncomponents=%+v", out, r.components)
 	}
 	if strings.Contains(out, "Queue 97/100") || strings.Contains(out, "Queue 0/0") {

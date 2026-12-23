@@ -16,6 +16,8 @@ var reportTemplates embed.FS
 
 var terminalReport = template.Must(template.New("report.tmpl").Funcs(template.FuncMap{
 	"number":   formatNumber,
+	"column":   componentColumnWidth,
+	"heading":  signalColumnWidth,
 	"count":    formatCount,
 	"rate":     formatRate,
 	"percent":  formatPercent,
@@ -40,8 +42,9 @@ type resourceView struct {
 	CPUAvg, CPUPeak, RSS, RSSPeak, Heap, Uptime            float64
 }
 type signalView struct {
-	Name, Unit  string
-	ColumnWidth int
+	Name, Unit string
+	// ColumnWidth is shared with component rows and grows as rows are prepared.
+	ColumnWidth *int
 	Groups      []componentGroupView
 }
 type componentGroupView struct {
@@ -49,18 +52,18 @@ type componentGroupView struct {
 	Components []componentView
 }
 type componentView struct {
-	Name     string
-	Width    int
-	HasRate  bool
-	Rate     float64
-	Queue    *queueView
-	Failures []failureView
+	Name        string
+	ColumnWidth *int
+	HasRate     bool
+	Rate        float64
+	Queue       *queueView
+	Failures    []failureView
 }
 type queueView struct {
-	Current, HasPeak, HasGrowth bool
-	Severity                    string
-	Size, Capacity, Utilization float64
-	Peak, Growth                float64
+	Current, Ongoing, HasPeak, HasGrowth bool
+	Severity                             string
+	Size, Capacity, Utilization          float64
+	Peak, Growth                         float64
 }
 type failureView struct {
 	Kind, Severity string
@@ -117,7 +120,7 @@ func prepareReport(r result) reportView {
 	}
 	groups := groupMeasurements(r.components, findings)
 	for _, signal := range reportSignals {
-		section := signalView{Name: signal.heading, Unit: signal.unit}
+		section := signalView{Name: signal.heading, Unit: signal.unit, ColumnWidth: new(int)}
 		for _, role := range reportRoles {
 			rows := groups[componentGroupKey{signal.name, role.name}]
 			if len(rows) == 0 {
@@ -137,26 +140,16 @@ func prepareReport(r result) reportView {
 				if counts[m.component] > 1 {
 					name = fmt.Sprintf("%s [series %d]", name, seen[m.component])
 				}
-				group.Components = append(group.Components, makeComponent(m, signal.name, name, findings))
+				component := makeComponent(m, signal.name, name, findings)
+				component.ColumnWidth = section.ColumnWidth
+				if len(name) > *section.ColumnWidth {
+					*section.ColumnWidth = len(name)
+				}
+				group.Components = append(group.Components, component)
 			}
 			section.Groups = append(section.Groups, group)
 		}
 		if len(section.Groups) > 0 {
-			for i := range section.Groups {
-				for j := range section.Groups[i].Components {
-					component := &section.Groups[i].Components[j]
-					if len(component.Name) > section.ColumnWidth {
-						section.ColumnWidth = len(component.Name)
-					}
-					component.Width = len(component.Name)
-				}
-			}
-			section.ColumnWidth += 4
-			for i := range section.Groups {
-				for j := range section.Groups[i].Components {
-					section.Groups[i].Components[j].Width = section.ColumnWidth - 4
-				}
-			}
 			view.Signals = append(view.Signals, section)
 		}
 	}
@@ -198,7 +191,8 @@ func makeComponent(m measurement, signal, name string, findings map[findingID]is
 	queueFinding, hasQueueFinding := findings[findingID{m.component, signal, m.identity, "queue"}]
 	if m.queueSignals[signal] && m.hasQueue {
 		component.Queue = &queueView{
-			Current: true, HasPeak: m.hasQueuePeak, HasGrowth: m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1,
+			Current: true, Ongoing: m.queue > queueWarningThreshold,
+			HasPeak: m.hasQueuePeak, HasGrowth: m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1,
 			Severity: queueFinding.severity,
 			Size:     m.queueSize, Capacity: m.queueCapacity, Utilization: m.queue,
 			Peak: m.queuePeak, Growth: m.queueGrowth,
@@ -225,6 +219,8 @@ func countComponents(rows []measurement) map[string]int {
 	return counts
 }
 
+func componentColumnWidth(width *int) int { return *width }
+func signalColumnWidth(width *int) int    { return *width + 4 }
 func formatNumber(value float64) string {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return "0"

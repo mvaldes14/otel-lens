@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	queueWarningThreshold  = 80.0
+	queueCriticalThreshold = 95.0
+)
+
 type viewKey struct{ role, component, signal, labels string }
 type intervalValue struct{ delta, seconds float64 }
 type findingKey struct{ component, signal, kind, identity string }
@@ -136,12 +141,12 @@ func analyze(samples []sample) result {
 				q.peak = pct
 				q.hasPeak = true
 			}
-			if pct > 80 {
+			if pct > queueWarningThreshold {
 				q.warningConsecutive++
 			} else {
 				q.warningConsecutive = 0
 			}
-			if pct > 95 {
+			if pct > queueCriticalThreshold {
 				q.criticalConsecutive++
 			} else {
 				q.criticalConsecutive = 0
