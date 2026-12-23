@@ -3,12 +3,16 @@ package otellens
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
@@ -23,7 +27,7 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return sample{}, fmt.Errorf("metrics endpoint request failed")
+		return sample{}, metricsRequestError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -157,6 +161,44 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	}
 	return out, nil
 }
+
+// metricsRequestError exposes only fixed causes, never transport error text or
+// its wrapped chain: either can contain URLs, credentials, addresses, or bodies.
+func metricsRequestError(err error) error {
+	var dnsError *net.DNSError
+	var certificateError *tls.CertificateVerificationError
+	cause := ""
+	// url.Error.Timeout only checks its immediate cause. Inspect the chain so
+	// a contextual wrapper cannot hide a deeper network timeout.
+	for wrapped := err; wrapped != nil; wrapped = errors.Unwrap(wrapped) {
+		if networkError, ok := wrapped.(net.Error); ok && networkError.Timeout() {
+			cause = "timeout"
+			break
+		}
+	}
+	switch {
+	case cause == "timeout", errors.Is(err, context.DeadlineExceeded):
+		cause = "timeout"
+	case errors.Is(err, context.Canceled):
+		cause = "request canceled"
+	case errors.As(err, &dnsError):
+		cause = "DNS lookup failed"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		cause = "connection refused"
+	case errors.Is(err, syscall.ECONNRESET):
+		cause = "connection reset"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		cause = "network unreachable"
+	case errors.As(err, &certificateError):
+		cause = "TLS certificate verification failed"
+	}
+	message := "metrics endpoint request failed"
+	if cause != "" {
+		message += ": " + cause
+	}
+	return errors.New(message)
+}
+
 func safePodName(name string) bool {
 	if name == "" || len(name) > 253 {
 		return false

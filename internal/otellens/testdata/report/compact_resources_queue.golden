@@ -1,0 +1,13 @@
+OTEL LENS  30s · 4 samples
+No issues observed · 1 queue · 0% peak occupancy
+
+RESOURCES
+  CPU                 41 mCPU avg   48 mCPU peak
+  Memory RSS          197 MiB       205 MiB peak
+  Heap used           38 MiB
+  Uptime              1d 20h 51m
+
+LOGS
+  Exporters           records/s
+    otlp/backend
+      Queue           0/1,000 · 0%  0% peak

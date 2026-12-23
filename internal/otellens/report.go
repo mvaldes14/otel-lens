@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"text/template"
 )
 
@@ -15,18 +14,8 @@ import (
 var reportTemplates embed.FS
 
 var terminalReport = template.Must(template.New("report.tmpl").Funcs(template.FuncMap{
-	"number":           formatNumber,
-	"column":           componentColumnWidth,
-	"heading":          signalColumnWidth,
-	"count":            formatCount,
-	"rate":             formatRate,
-	"percent":          formatPercent,
-	"growth":           formatGrowth,
-	"bytes":            bytesText,
-	"duration":         durationText,
-	"uptime":           uptimeText,
-	"milli":            formatMilli,
-	"hasProcessorPair": hasProcessorPair,
+	"count":    formatCount,
+	"duration": durationText,
 }).ParseFS(reportTemplates, "templates/report.tmpl"))
 
 type reportView struct {
@@ -37,47 +26,23 @@ type reportView struct {
 	Summary               string
 	Scrapes               scrapeView
 	InsufficientIntervals bool
-	Resources             resourceView
+	Layout                reportLayout
+	Resources             []reportRow
 	Signals               []signalView
 }
 type scrapeView struct{ Attempted, Successful, Failed int }
-type resourceView struct {
-	HasAny, HasCPU, HasRSS, HasRSSPeak, HasHeap, HasUptime bool
-	CPUAvg, CPUPeak, RSS, RSSPeak, Heap, Uptime            float64
-}
 type signalView struct {
-	Name, Unit string
-	// ColumnWidth is shared with component rows and grows as rows are prepared.
-	ColumnWidth *int
-	Groups      []componentGroupView
+	Name   string
+	Groups []componentGroupView
 }
 type componentGroupView struct {
-	Name                         string
-	Components                   []componentView
-	RateWidth, InWidth, OutWidth int
+	Header     reportRow
+	Components []componentView
 }
 type componentView struct {
-	Name                         string
-	ColumnWidth                  *int
-	HasRate                      bool
-	Rate                         float64
-	HasProcessorPair             bool
-	ShowProcessorPair            bool
-	Incoming, Outgoing           float64
-	DimIdle                      bool
-	RateWidth, InWidth, OutWidth int
-	Queue                        *queueView
-	Failures                     []failureView
-}
-type queueView struct {
-	Current, Ongoing, HasPeak, HasGrowth, Inline bool
-	Severity                                     string
-	Size, Capacity, Utilization                  float64
-	Peak, Growth                                 float64
-}
-type failureView struct {
-	Kind, Severity string
-	Rate, Total    float64
+	Row     reportRow
+	DimIdle bool
+	Details []reportRow
 }
 type findingID struct{ component, signal, identity, kind string }
 type componentGroupKey struct{ signal, role string }
@@ -100,12 +65,8 @@ func report(r result) string {
 func reportWithStyle(r result, dimIdle bool) string {
 	view := prepareReport(r, dimIdle)
 	var output strings.Builder
-	aligned := tabwriter.NewWriter(&output, 0, 4, 2, ' ', 0)
-	if err := terminalReport.ExecuteTemplate(aligned, "report", view); err != nil {
+	if err := terminalReport.ExecuteTemplate(&output, "report", view); err != nil {
 		panic(fmt.Errorf("render report: %w", err))
-	}
-	if err := aligned.Flush(); err != nil {
-		panic(fmt.Errorf("align report: %w", err))
 	}
 	return output.String()
 }
@@ -119,13 +80,7 @@ func prepareReport(r result, dimIdle bool) reportView {
 		Summary:               operationalSummary(r),
 		Scrapes:               scrapeView{Attempted: r.attempted, Successful: r.samples, Failed: r.attempted - r.samples},
 		InsufficientIntervals: r.samples > 0 && !r.hasValidInterval,
-		Resources: resourceView{
-			HasAny: r.hasCPU || r.hasRSS || r.hasRSSPeak || r.hasHeap || r.hasUptime,
-			HasCPU: r.hasCPU, HasRSS: r.hasRSS, HasRSSPeak: r.hasRSSPeak,
-			HasHeap: r.hasHeap, HasUptime: r.hasUptime,
-			CPUAvg: r.cpuAvg, CPUPeak: r.cpuPeak, RSS: r.rss, RSSPeak: r.rssPeak,
-			Heap: r.heap, Uptime: r.uptime,
-		},
+		Resources:             resourceRows(r),
 	}
 	if r.attempted <= r.samples {
 		view.Scrapes.Attempted = 0
@@ -137,7 +92,7 @@ func prepareReport(r result, dimIdle bool) reportView {
 	}
 	groups := groupMeasurements(r.components, findings)
 	for _, signal := range reportSignals {
-		section := signalView{Name: signal.heading, Unit: signal.unit, ColumnWidth: new(int)}
+		section := signalView{Name: signal.heading}
 		for _, role := range reportRoles {
 			rows := groups[componentGroupKey{signal.name, role.name}]
 			if len(rows) == 0 {
@@ -149,7 +104,7 @@ func prepareReport(r result, dimIdle bool) reportView {
 				}
 				return rows[i].identity < rows[j].identity
 			})
-			group := componentGroupView{Name: role.heading}
+			group := componentGroupView{Header: reportRow{Indent: reportGroupIndent, Label: role.heading, Values: []string{signal.unit}}}
 			counts, seen := countDisplayNames(rows), make(map[string]int)
 			for _, m := range rows {
 				name := displayComponentName(m)
@@ -157,44 +112,14 @@ func prepareReport(r result, dimIdle bool) reportView {
 				if counts[name] > 1 {
 					name = fmt.Sprintf("%s [series %d]", name, seen[displayComponentName(m)])
 				}
-				component := makeComponent(m, signal.name, name, findings)
-				component.ColumnWidth = section.ColumnWidth
-				component.DimIdle = dimIdle && component.HasRate && component.Rate == 0
-				if component.HasProcessorPair {
-					component.DimIdle = dimIdle && component.Incoming == 0 && component.Outgoing == 0
-				}
-				if len(name) > *section.ColumnWidth {
-					*section.ColumnWidth = len(name)
-				}
+				component := makeComponent(m, signal.name, name, findings, dimIdle)
 				group.Components = append(group.Components, component)
 			}
-			groupHasPair := role.name == "processor" && hasProcessorPair(group.Components)
-			if groupHasPair {
-				group.InWidth, group.OutWidth = len("In/s"), len("Out/s")
-			}
-			for i := range group.Components {
-				component := &group.Components[i]
-				component.ShowProcessorPair = groupHasPair
-				if component.HasProcessorPair {
-					if width := len(formatRate(component.Incoming)); width > group.InWidth {
-						group.InWidth = width
-					}
-					if width := len(formatRate(component.Outgoing)); width > group.OutWidth {
-						group.OutWidth = width
-					}
-				} else if component.HasRate {
-					if width := len(formatRate(component.Rate)); width > group.InWidth {
-						group.InWidth = width
-					}
+			for _, component := range group.Components {
+				if len(component.Row.Values) == 2 {
+					group.Header.Values = []string{"In (" + signal.unit + ")", "Out (" + signal.unit + ")"}
+					break
 				}
-				if component.HasRate && len(formatRate(component.Rate)) > group.RateWidth {
-					group.RateWidth = len(formatRate(component.Rate))
-				}
-			}
-			for i := range group.Components {
-				group.Components[i].RateWidth = group.RateWidth
-				group.Components[i].InWidth = group.InWidth
-				group.Components[i].OutWidth = group.OutWidth
 			}
 			section.Groups = append(section.Groups, group)
 		}
@@ -202,6 +127,7 @@ func prepareReport(r result, dimIdle bool) reportView {
 			view.Signals = append(view.Signals, section)
 		}
 	}
+	view.Layout = measureReportLayout(view)
 	return view
 }
 
@@ -235,30 +161,41 @@ func observedForSignal(m measurement, signal string, findings map[findingID]issu
 	return historicalQueueFinding
 }
 
-func makeComponent(m measurement, signal, name string, findings map[findingID]issue) componentView {
+func makeComponent(m measurement, signal, name string, findings map[findingID]issue, dimIdle bool) componentView {
 	processor := m.processors[signal]
-	component := componentView{Name: name, HasRate: m.available[signal], Rate: m.rates[signal]}
+	component := componentView{Row: reportRow{Indent: reportComponentIndent, Label: name}}
+	hasRate, rate := m.available[signal], m.rates[signal]
 	if m.role == "processor" && processor.incoming.available {
-		component.HasRate = true
-		component.Rate = processor.incoming.rate
+		hasRate, rate = true, processor.incoming.rate
+	}
+	if hasRate {
+		component.Row.Values = []string{formatRate(rate)}
+		component.DimIdle = dimIdle && rate == 0
 	}
 	if m.role == "processor" && processor.incoming.available && processor.outgoing.available && sameIntervals(processor.incoming.intervals, processor.outgoing.intervals) {
-		component.HasProcessorPair = true
-		component.Incoming = processor.incoming.rate
-		component.Outgoing = processor.outgoing.rate
+		component.Row.Values = []string{formatRate(processor.incoming.rate), formatRate(processor.outgoing.rate)}
+		component.DimIdle = dimIdle && processor.incoming.rate == 0 && processor.outgoing.rate == 0
 	}
 	queueFinding, hasQueueFinding := findings[findingID{m.component, signal, m.identity, "queue"}]
+	queueLabel := severityLabel(queueFinding.severity, "Queue")
 	if m.queueSignals[signal] && m.hasQueue {
-		component.Queue = &queueView{
-			Current: true, Ongoing: m.queue > queueWarningThreshold,
-			HasPeak: m.hasQueuePeak, HasGrowth: m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1,
-			Inline:   m.queueSize == 0 && m.queuePeak == 0 && !hasQueueFinding && (!m.hasQueueGrowth || math.Abs(m.queueGrowth) < 0.1),
-			Severity: queueFinding.severity,
-			Size:     m.queueSize, Capacity: m.queueCapacity, Utilization: m.queue,
-			Peak: m.queuePeak, Growth: m.queueGrowth,
+		values := []string{formatNumber(m.queueSize) + "/" + formatNumber(m.queueCapacity) + " · " + formatPercent(m.queue)}
+		if m.hasQueuePeak {
+			values = append(values, formatPercent(m.queuePeak)+" peak")
+		}
+		if queueFinding.severity != "" {
+			if m.queue > queueWarningThreshold {
+				values[len(values)-1] += " · pressure ongoing"
+			} else {
+				values[len(values)-1] += " · pressure recovered"
+			}
+		}
+		component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: queueLabel, Values: values})
+		if m.hasQueueGrowth && math.Abs(m.queueGrowth) >= 0.1 {
+			component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: "Growth", Values: []string{formatGrowth(m.queueGrowth) + "/s"}})
 		}
 	} else if hasQueueFinding {
-		component.Queue = &queueView{Severity: queueFinding.severity, HasPeak: true, Peak: queueFinding.value}
+		component.Details = append(component.Details, reportRow{Indent: reportDetailIndent, Label: queueLabel, Values: []string{"latest unavailable", formatPercent(queueFinding.value) + " peak · historical pressure"}})
 	}
 	for _, kind := range []string{"refused", "send", "enqueue"} {
 		failure, ok := m.failures[counterViewKey(signal, kind)]
@@ -266,9 +203,47 @@ func makeComponent(m measurement, signal, name string, findings map[findingID]is
 			continue
 		}
 		finding := findings[findingID{m.component, signal, m.identity, kind}]
-		component.Failures = append(component.Failures, failureView{Kind: kind, Severity: finding.severity, Rate: failure.rate, Total: failure.total})
+		label := map[string]string{"refused": "Refused", "send": "Send failures", "enqueue": "Enqueue failures"}[kind]
+		component.Details = append(component.Details, reportRow{
+			Indent: reportDetailIndent, Label: severityLabel(finding.severity, label),
+			Values: []string{formatRate(failure.rate) + "/s · " + formatNumber(failure.total) + " total"},
+		})
 	}
 	return component
+}
+
+func severityLabel(severity, label string) string {
+	if severity != "" {
+		return severity + " " + label
+	}
+	return label
+}
+
+func resourceRows(r result) []reportRow {
+	var rows []reportRow
+	add := func(label string, values ...string) {
+		rows = append(rows, reportRow{Indent: reportGroupIndent, Label: label, Values: values})
+	}
+	if r.hasCPU {
+		add("CPU", formatMilli(r.cpuAvg)+" avg", formatMilli(r.cpuPeak)+" peak")
+	}
+	if r.hasRSS || r.hasRSSPeak {
+		values := []string{"latest unavailable"}
+		if r.hasRSS {
+			values[0] = bytesText(r.rss)
+		}
+		if r.hasRSSPeak {
+			values = append(values, bytesText(r.rssPeak)+" peak")
+		}
+		add("Memory RSS", values...)
+	}
+	if r.hasHeap {
+		add("Heap used", bytesText(r.heap))
+	}
+	if r.hasUptime {
+		add("Uptime", uptimeText(r.uptime))
+	}
+	return rows
 }
 
 func displayComponentName(m measurement) string {
@@ -392,17 +367,6 @@ func sameIntervals(a, b []int) bool {
 	return len(a) > 0
 }
 
-func hasProcessorPair(components []componentView) bool {
-	for _, component := range components {
-		if component.HasProcessorPair {
-			return true
-		}
-	}
-	return false
-}
-
-func componentColumnWidth(width *int) int { return *width }
-func signalColumnWidth(width *int) int    { return *width + 4 }
 func formatNumber(value float64) string {
 	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return "0"
@@ -429,7 +393,7 @@ func formatRate(value float64) string {
 }
 func formatPercent(value float64) string { return formatNumber(value) + "%" }
 func formatGrowth(value float64) string  { return fmt.Sprintf("%+.1f", value) }
-func formatMilli(value float64) string   { return formatNumber(value*1000) + "m" }
+func formatMilli(value float64) string   { return formatNumber(value*1000) + " mCPU" }
 func commaInteger(value int64) string {
 	negative := value < 0
 	if negative {
