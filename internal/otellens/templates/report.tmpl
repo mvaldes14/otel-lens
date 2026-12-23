@@ -7,7 +7,7 @@
 {{- end}}
 
 {{- define "header" -}}
-{{printf "OTEL LENS                         %s · %s samples" (duration .ElapsedSeconds) (count .Samples)}}{{if .CollectorName}}{{printf " · %s" .CollectorName}}{{end}}{{printf "\n"}}
+{{printf "OTEL LENS                         %s · %s samples" (duration .ElapsedSeconds) (count .Samples)}}{{if .CollectorName}}{{printf " · %s=%s" .CollectorIdentityKind .CollectorName}}{{end}}{{printf "\n"}}
   {{- if .Summary -}}
     {{printf "%s\n" .Summary}}
   {{- end}}

@@ -33,6 +33,7 @@ type reportView struct {
 	Samples               int
 	ElapsedSeconds        float64
 	CollectorName         string
+	CollectorIdentityKind string
 	Summary               string
 	Scrapes               scrapeView
 	InsufficientIntervals bool
@@ -114,6 +115,7 @@ func prepareReport(r result, dimIdle bool) reportView {
 		ElapsedSeconds:        r.elapsed,
 		Samples:               r.samples,
 		CollectorName:         r.collectorName,
+		CollectorIdentityKind: r.collectorIdentityKind,
 		Summary:               operationalSummary(r),
 		Scrapes:               scrapeView{Attempted: r.attempted, Successful: r.samples, Failed: r.attempted - r.samples},
 		InsufficientIntervals: r.samples > 0 && !r.hasValidInterval,

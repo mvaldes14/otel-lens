@@ -40,16 +40,23 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	}
 	out := sample{at: time.Now(), values: map[seriesKey]float64{}}
 	seen, ambiguous := map[seriesKey]bool{}, map[seriesKey]bool{}
-	podNames := map[string]bool{}
+	podNames, targetNames := map[string]bool{}, map[string]bool{}
 	for name, family := range families {
 		if name == "target_info" && family.GetType() == dto.MetricType_GAUGE {
 			for _, metric := range family.GetMetric() {
 				for _, pair := range metric.GetLabel() {
-					if pair.GetName() == "k8s_pod_name" || pair.GetName() == "pod_name" {
+					switch pair.GetName() {
+					case "k8s_pod_name", "pod_name":
 						if safePodName(pair.GetValue()) {
 							podNames[pair.GetValue()] = true
 						} else {
 							out.podNameAmbiguous = true
+						}
+					case "service_name":
+						if safeTargetName(pair.GetValue()) {
+							targetNames[pair.GetValue()] = true
+						} else {
+							out.targetNameAmbiguous = true
 						}
 					}
 				}
@@ -136,6 +143,15 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	if out.podNameAmbiguous {
 		out.podName = ""
 	}
+	for targetName := range targetNames {
+		if out.targetName != "" && out.targetName != targetName {
+			out.targetNameAmbiguous = true
+		}
+		out.targetName = targetName
+	}
+	if out.targetNameAmbiguous {
+		out.targetName = ""
+	}
 	if len(out.values) == 0 {
 		return sample{}, fmt.Errorf("endpoint returned no supported Collector metrics")
 	}
@@ -147,6 +163,18 @@ func safePodName(name string) bool {
 	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' && r != '.' && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func safeTargetName(name string) bool {
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != '-' && r != '.' && r != '_' && r != '/' {
 			return false
 		}
 	}

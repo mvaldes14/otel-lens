@@ -709,12 +709,16 @@ func TestReportDimsOnlyIdleRowsAndNotRedirectedOutput(t *testing.T) {
 func TestCollectorIdentityRequiresUnambiguousTargetInfo(t *testing.T) {
 	values := map[seriesKey]float64{{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}: 1}
 	r := analyze([]sample{sample{at: time.Unix(1, 0), values: values, podName: "collector-0"}, sampleAt(2, values)})
-	if r.collectorName != "collector-0" || !strings.Contains(report(r), "collector-0") {
+	if r.collectorName != "collector-0" || r.collectorIdentityKind != "pod" || !strings.Contains(report(r), "pod=collector-0") {
 		t.Fatalf("stable pod identity omitted: %+v", r)
 	}
 	r = analyze([]sample{{at: time.Unix(1, 0), values: values, podName: "collector-0"}, {at: time.Unix(2, 0), values: values, podName: "collector-1"}})
 	if r.collectorName != "" || strings.Contains(report(r), "collector-0") || strings.Contains(report(r), "collector-1") {
 		t.Fatalf("ambiguous pod identity shown: %+v", r)
+	}
+	r = analyze([]sample{{at: time.Unix(1, 0), values: values, targetName: "/signoz-otel-collector"}, {at: time.Unix(2, 0), values: values, targetName: "/signoz-otel-collector"}})
+	if r.collectorName != "/signoz-otel-collector" || r.collectorIdentityKind != "target" || !strings.Contains(report(r), "target=/signoz-otel-collector") {
+		t.Fatalf("stable target identity omitted: %+v", r)
 	}
 }
 

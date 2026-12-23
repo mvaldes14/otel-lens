@@ -51,11 +51,13 @@ func lookupMetric(name string) (metricDef, bool) {
 
 type seriesKey struct{ name, component, signal, transport, labels string }
 type sample struct {
-	at               time.Time
-	values           map[seriesKey]float64
-	podName          string
-	podNameAmbiguous bool
-	err              string
+	at                  time.Time
+	values              map[seriesKey]float64
+	podName             string
+	podNameAmbiguous    bool
+	targetName          string
+	targetNameAmbiguous bool
+	err                 string
 }
 type failureMeasurement struct{ rate, total float64 }
 
@@ -93,7 +95,7 @@ type result struct {
 	elapsed                                        float64
 	components                                     []measurement
 	issues                                         []issue
-	collectorName                                  string
+	collectorName, collectorIdentityKind           string
 	cpuAvg, cpuPeak, rss, rssPeak, heap, uptime    float64
 	hasCPU, hasRSS, hasRSSPeak, hasHeap, hasUptime bool
 }

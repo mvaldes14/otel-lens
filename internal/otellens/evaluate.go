@@ -25,23 +25,33 @@ type queueState struct {
 
 func analyze(samples []sample) result {
 	r := result{attempted: len(samples)}
-	podName := ""
-	podNameAmbiguous := false
+	podName, targetName := "", ""
+	podNameAmbiguous, targetNameAmbiguous := false, false
 	for _, s := range samples {
-		if s.err != "" || s.podNameAmbiguous {
-			podNameAmbiguous = podNameAmbiguous || s.podNameAmbiguous
+		if s.err != "" {
 			continue
 		}
-		if s.podName == "" {
-			continue
-		}
-		if podName != "" && podName != s.podName {
+		if s.podNameAmbiguous {
 			podNameAmbiguous = true
+		} else if s.podName != "" {
+			if podName != "" && podName != s.podName {
+				podNameAmbiguous = true
+			}
+			podName = s.podName
 		}
-		podName = s.podName
+		if s.targetNameAmbiguous {
+			targetNameAmbiguous = true
+		} else if s.targetName != "" {
+			if targetName != "" && targetName != s.targetName {
+				targetNameAmbiguous = true
+			}
+			targetName = s.targetName
+		}
 	}
-	if !podNameAmbiguous {
-		r.collectorName = podName
+	if !podNameAmbiguous && podName != "" {
+		r.collectorName, r.collectorIdentityKind = podName, "pod"
+	} else if !targetNameAmbiguous && targetName != "" {
+		r.collectorName, r.collectorIdentityKind = targetName, "target"
 	}
 	previous := map[seriesKey]float64(nil)
 	previousAt := time.Time{}

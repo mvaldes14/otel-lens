@@ -45,10 +45,10 @@ func TestScrapeKeepsReceiverTransportAndTargetPodIdentityStructured(t *testing.T
 	body := `# TYPE otelcol_receiver_accepted_spans counter
 otelcol_receiver_accepted_spans{receiver="otlp",transport="grpc"} 2
 # TYPE target_info gauge
-target_info{k8s_pod_name="collector-0"} 1
+target_info{k8s_pod_name="collector-0",service_name="/signoz-otel-collector"} 1
 `
 	s := serveMetrics(t, body)
-	if s.podName != "collector-0" || s.podNameAmbiguous {
+	if s.podName != "collector-0" || s.podNameAmbiguous || s.targetName != "/signoz-otel-collector" || s.targetNameAmbiguous {
 		t.Fatalf("pod identity=%q ambiguous=%v", s.podName, s.podNameAmbiguous)
 	}
 	for k := range s.values {
