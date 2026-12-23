@@ -13,7 +13,10 @@ const (
 )
 
 type viewKey struct{ role, component, signal, labels string }
-type intervalValue struct{ delta, seconds float64 }
+type intervalValue struct {
+	delta, seconds float64
+	window         string
+}
 type findingKey struct{ component, signal, kind, identity string }
 type queueState struct {
 	component, signal                       string
@@ -73,6 +76,7 @@ func analyze(samples []sample) result {
 					stat := series[k]
 					stat.delta += value - old
 					stat.seconds += elapsed
+					stat.window += previousAt.Format(time.RFC3339Nano) + "/" + s.at.Format(time.RFC3339Nano) + ";"
 					series[k] = stat
 				}
 			}
@@ -234,8 +238,28 @@ func analyze(samples []sample) result {
 			rowSignal = signal
 		}
 		m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
-		m.rates[signal] = stat.delta / stat.seconds
-		m.available[signal] = true
+		rate := stat.delta / stat.seconds
+		if def.role == "processor" {
+			if m.processorIncoming == nil {
+				m.processorIncoming = map[string]float64{}
+				m.processorOutgoing = map[string]float64{}
+				m.processorIncomingWindow = map[string]string{}
+				m.processorOutgoingWindow = map[string]string{}
+				m.processorIncomingAvailable = map[string]bool{}
+				m.processorOutgoingAvailable = map[string]bool{}
+			}
+			if k.name == "processor_incoming_items" {
+				m.processorIncoming[signal], m.processorIncomingAvailable[signal] = rate, true
+				m.processorIncomingWindow[signal] = stat.window
+				m.rates[signal], m.available[signal] = rate, true
+			} else {
+				m.processorOutgoing[signal], m.processorOutgoingAvailable[signal] = rate, true
+				m.processorOutgoingWindow[signal] = stat.window
+			}
+		} else {
+			m.rates[signal] = rate
+			m.available[signal] = true
+		}
 	}
 	for id, q := range queues {
 		m := getView(views, viewKey{role: "exporter", component: id.component, signal: id.signal, labels: id.labels})
@@ -409,7 +433,7 @@ func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 	return m
 }
 func isThroughputMetric(name, role string) bool {
-	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && name == "processor_incoming_items" || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
+	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && (name == "processor_incoming_items" || name == "processor_outgoing_items") || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
 }
 func failureKind(name string) string {
 	switch {

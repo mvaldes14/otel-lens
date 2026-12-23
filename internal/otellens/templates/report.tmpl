@@ -62,14 +62,20 @@
 {{- end}}
 
 {{- define "group" -}}
-{{printf "  %s\n" .Name}}
+  {{- if and (eq .Name "Processors") (hasProcessorPair .Components) -}}
+    {{printf "  %-*s  %s  %s\n" (column (index .Components 0).ColumnWidth) .Name "In/s" "Out/s"}}
+  {{- else -}}
+    {{printf "  %s\n" .Name}}
+  {{- end -}}
   {{- range .Components -}}
     {{template "component" .}}
   {{- end}}
 {{- end}}
 
 {{- define "component" -}}
-  {{- if .HasRate -}}
+  {{- if .HasProcessorPair -}}
+    {{printf "    %-*s  %s  %s\n" (column .ColumnWidth) .Name (rate .Incoming) (rate .Outgoing)}}
+  {{- else if .HasRate -}}
     {{printf "    %-*s  %s\n" (column .ColumnWidth) .Name (rate .Rate)}}
   {{- else -}}
     {{printf "    %s\n" .Name}}

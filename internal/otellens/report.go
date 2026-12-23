@@ -15,17 +15,18 @@ import (
 var reportTemplates embed.FS
 
 var terminalReport = template.Must(template.New("report.tmpl").Funcs(template.FuncMap{
-	"number":   formatNumber,
-	"column":   componentColumnWidth,
-	"heading":  signalColumnWidth,
-	"count":    formatCount,
-	"rate":     formatRate,
-	"percent":  formatPercent,
-	"growth":   formatGrowth,
-	"bytes":    bytesText,
-	"duration": durationText,
-	"uptime":   uptimeText,
-	"milli":    formatMilli,
+	"number":           formatNumber,
+	"column":           componentColumnWidth,
+	"heading":          signalColumnWidth,
+	"count":            formatCount,
+	"rate":             formatRate,
+	"percent":          formatPercent,
+	"growth":           formatGrowth,
+	"bytes":            bytesText,
+	"duration":         durationText,
+	"uptime":           uptimeText,
+	"milli":            formatMilli,
+	"hasProcessorPair": hasProcessorPair,
 }).ParseFS(reportTemplates, "templates/report.tmpl"))
 
 type reportView struct {
@@ -52,12 +53,14 @@ type componentGroupView struct {
 	Components []componentView
 }
 type componentView struct {
-	Name        string
-	ColumnWidth *int
-	HasRate     bool
-	Rate        float64
-	Queue       *queueView
-	Failures    []failureView
+	Name               string
+	ColumnWidth        *int
+	HasRate            bool
+	Rate               float64
+	HasProcessorPair   bool
+	Incoming, Outgoing float64
+	Queue              *queueView
+	Failures           []failureView
 }
 type queueView struct {
 	Current, Ongoing, HasPeak, HasGrowth bool
@@ -133,12 +136,12 @@ func prepareReport(r result) reportView {
 				return rows[i].identity < rows[j].identity
 			})
 			group := componentGroupView{Name: role.heading}
-			counts, seen := countComponents(rows), make(map[string]int)
+			counts, seen := countDisplayNames(rows), make(map[string]int)
 			for _, m := range rows {
-				seen[m.component]++
-				name := m.component
-				if counts[m.component] > 1 {
-					name = fmt.Sprintf("%s [series %d]", name, seen[m.component])
+				name := displayComponentName(m)
+				seen[name]++
+				if counts[name] > 1 {
+					name = fmt.Sprintf("%s [series %d]", name, seen[displayComponentName(m)])
 				}
 				component := makeComponent(m, signal.name, name, findings)
 				component.ColumnWidth = section.ColumnWidth
@@ -188,6 +191,11 @@ func observedForSignal(m measurement, signal string, findings map[findingID]issu
 
 func makeComponent(m measurement, signal, name string, findings map[findingID]issue) componentView {
 	component := componentView{Name: name, HasRate: m.available[signal], Rate: m.rates[signal]}
+	if m.role == "processor" && m.processorIncomingAvailable[signal] && m.processorOutgoingAvailable[signal] && m.processorIncomingWindow[signal] == m.processorOutgoingWindow[signal] {
+		component.HasProcessorPair = true
+		component.Incoming = m.processorIncoming[signal]
+		component.Outgoing = m.processorOutgoing[signal]
+	}
 	queueFinding, hasQueueFinding := findings[findingID{m.component, signal, m.identity, "queue"}]
 	if m.queueSignals[signal] && m.hasQueue {
 		component.Queue = &queueView{
@@ -211,12 +219,46 @@ func makeComponent(m measurement, signal, name string, findings map[findingID]is
 	return component
 }
 
-func countComponents(rows []measurement) map[string]int {
+func displayComponentName(m measurement) string {
+	name := m.component
+	if m.role == "receiver" {
+		if transport := verifiedTransport(m.identity); transport != "" {
+			name += "/" + transport
+		}
+	}
+	return name
+}
+
+func countDisplayNames(rows []measurement) map[string]int {
 	counts := make(map[string]int, len(rows))
 	for _, m := range rows {
-		counts[m.component]++
+		counts[displayComponentName(m)]++
 	}
 	return counts
+}
+
+func verifiedTransport(identity string) string {
+	for _, label := range strings.Split(identity, ",") {
+		name, value, ok := strings.Cut(label, "=")
+		if !ok || name != "transport" {
+			continue
+		}
+		value = strings.Trim(value, `"`)
+		switch value {
+		case "grpc", "http":
+			return value
+		}
+	}
+	return ""
+}
+
+func hasProcessorPair(components []componentView) bool {
+	for _, component := range components {
+		if component.HasProcessorPair {
+			return true
+		}
+	}
+	return false
 }
 
 func componentColumnWidth(width *int) int { return *width }

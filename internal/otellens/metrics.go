@@ -60,6 +60,9 @@ type failureMeasurement struct{ rate, total float64 }
 type measurement struct {
 	component, role, signal, identity                       string
 	rates                                                   map[string]float64
+	processorIncoming, processorOutgoing                    map[string]float64
+	processorIncomingWindow, processorOutgoingWindow        map[string]string
+	processorIncomingAvailable, processorOutgoingAvailable  map[string]bool
 	available                                               map[string]bool
 	queueSignals                                            map[string]bool
 	failures                                                map[string]failureMeasurement

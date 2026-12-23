@@ -174,6 +174,64 @@ func TestCPUAverageAndSampledPeakUseElapsedIntervals(t *testing.T) {
 	}
 }
 
+func TestReceiverTransportIdentityIsSafeAndStable(t *testing.T) {
+	grpc := seriesKey{name: "receiver_accepted_spans", component: "otlp", signal: "traces", labels: `receiver="otlp",transport="grpc"`}
+	http := seriesKey{name: "receiver_accepted_spans", component: "otlp", signal: "traces", labels: `receiver="otlp",transport="http"`}
+	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{grpc: 1, http: 2}), sampleAt(2, map[seriesKey]float64{grpc: 2, http: 4})})
+	out := report(r)
+	if !strings.Contains(out, "otlp/grpc") || !strings.Contains(out, "otlp/http") || strings.Contains(out, "series 1") {
+		t.Fatalf("transport labels not rendered safely:\n%s", out)
+	}
+	if got := verifiedTransport(`receiver="otlp",endpoint="grpc://private",transport="tcp"`); got != "" {
+		t.Fatalf("unverified transport exposed: %q", got)
+	}
+}
+
+func TestProcessorThroughputPairsOnlyMatchingSeriesIntervals(t *testing.T) {
+	incoming := seriesKey{name: "processor_incoming_items", component: "filter/drop_stale", signal: "logs", labels: "processor=filter/drop_stale"}
+	outgoing := incoming
+	outgoing.name = "processor_outgoing_items"
+	samples := []sample{
+		sampleAt(1, map[seriesKey]float64{incoming: 100, outgoing: 80}),
+		sampleAt(6, map[seriesKey]float64{incoming: 750, outgoing: 695}),
+	}
+	r := analyze(samples)
+	var row measurement
+	for _, m := range r.components {
+		if m.role == "processor" {
+			row = m
+		}
+	}
+	if !row.processorIncomingAvailable["logs"] || !row.processorOutgoingAvailable["logs"] || row.processorIncoming["logs"] != 130 || row.processorOutgoing["logs"] != 123 {
+		t.Fatalf("processor rates not preserved: %+v", row)
+	}
+	out := report(r)
+	if !strings.Contains(out, "In/s") || !strings.Contains(out, "Out/s") || !strings.Contains(out, "filter/drop_stale") || !strings.Contains(out, "130") || !strings.Contains(out, "123") {
+		t.Fatalf("aligned processor rates not rendered:\n%s", out)
+	}
+	// Inbound and outbound must use same exact valid scrape intervals.
+	partial := analyze([]sample{
+		sampleAt(1, map[seriesKey]float64{incoming: 100, outgoing: 80}),
+		sampleAt(3, map[seriesKey]float64{outgoing: 100}),
+		sampleAt(6, map[seriesKey]float64{incoming: 750, outgoing: 695}),
+	})
+	for _, m := range partial.components {
+		if m.role == "processor" && m.processorIncomingAvailable["logs"] && m.processorOutgoingAvailable["logs"] {
+			if strings.Contains(report(partial), "In/s") {
+				t.Fatalf("partially overlapping intervals paired:\n%s", report(partial))
+			}
+		}
+	}
+	other := outgoing
+	other.labels = "processor=other"
+	r = analyze([]sample{sampleAt(1, map[seriesKey]float64{incoming: 100, other: 80}), sampleAt(6, map[seriesKey]float64{incoming: 750, other: 695})})
+	for _, m := range r.components {
+		if m.role == "processor" && m.processorIncomingAvailable["logs"] && m.processorOutgoingAvailable["logs"] {
+			t.Fatalf("different processor identities paired: %+v", m)
+		}
+	}
+}
+
 func TestProcessorSignalsAndFanoutStaySeparate(t *testing.T) {
 	pLogs := seriesKey{name: "processor_incoming_items", component: "attrs", signal: "logs", labels: "processor=attrs"}
 	pMetrics := seriesKey{name: "processor_incoming_items", component: "attrs", signal: "metrics", labels: "processor=attrs"}
