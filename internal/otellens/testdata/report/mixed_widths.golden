@@ -1,0 +1,37 @@
+OTEL LENS  30s · 4 samples · pod=collector-0
+CRITICAL · 2 queues under pressure · 98% peak occupancy
+
+RESOURCES
+  CPU avg             57m · peak 100m
+  Memory RSS          382 MiB · peak 429 MiB
+  Heap used           170 MiB
+  Uptime              2d 19h 0m
+
+LOGS
+  Receivers           records/s
+    otlp/grpc         <0.1
+  Processors          In (records/s)  Out (records/s)
+    batch             12,345.6        <0.1
+  Exporters           records/s
+    otlp/backend      999.9
+      Queue           0/100 · 0% · peak 0%
+
+METRICS
+  Receivers           points/s
+    otlp/grpc         1,234,567.8
+  Processors          In (points/s)   Out (points/s)
+    batch             0.0             0.0
+  Exporters           points/s
+    otlp/backend      <0.1
+      WARN Queue      90/100 · 90% · peak 90% · pressure ongoing
+      Growth          -1.5/s
+
+TRACES
+  Receivers           spans/s
+    otlp/grpc         0.0
+  Processors          In (spans/s)    Out (spans/s)
+    batch             98.7            123,456.7
+  Exporters           spans/s
+    otlp/backend      12,345,678.9
+      CRITICAL Queue  98/100 · 98% · peak 98% · pressure ongoing
+      Growth          +2.5/s

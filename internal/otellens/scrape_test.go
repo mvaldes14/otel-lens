@@ -1,6 +1,7 @@
 package otellens
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,20 @@ import (
 	"testing"
 	"time"
 )
+
+type failingMetricsTransport struct{}
+
+func (failingMetricsTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("transport detail containing private-secret")
+}
+
+func TestScrapeRedactsTransportErrors(t *testing.T) {
+	client := &http.Client{Transport: failingMetricsTransport{}}
+	_, err := scrape(client, "http://private-user:private-password@private-host/metrics?token=private-token")
+	if err == nil || err.Error() != "metrics endpoint request failed" {
+		t.Fatalf("transport error was not redacted: %v", err)
+	}
+}
 
 func TestScrapeParsesSupportedAndIgnoresOther(t *testing.T) {
 	const body = `# HELP otelcol_receiver_refused_log_records_total refused

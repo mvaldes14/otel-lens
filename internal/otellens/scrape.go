@@ -23,6 +23,7 @@ func scrape(client *http.Client, endpoint string) (sample, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// Transport errors can contain the endpoint URL and credentials.
 		return sample{}, fmt.Errorf("metrics endpoint request failed")
 	}
 	defer resp.Body.Close()
