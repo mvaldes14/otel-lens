@@ -2,7 +2,7 @@
 
 Both samples used read-only pod port-forwards, 60-second windows, and 5-second intervals. Reports are per Collector; no replicas aggregated.
 
-Underlying exposition snippets retain only component, signal, and transport labels; other labels removed.
+Underlying exposition snippets retain only component, signal, and transport labels; other labels removed. Live exposition HELP text defines incoming items as “Number of items passed to the processor” and outgoing items as “Number of items emitted from the processor”; both metric families declare `counter` type.
 
 ## SigNoz gateway · v0.166.0
 
