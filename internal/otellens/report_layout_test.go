@@ -81,6 +81,29 @@ func TestReportLayoutMeasuresResourceAndQueueValues(t *testing.T) {
 	assertReportValueColumns(t, report(reportLongValues()), 22, 55)
 }
 
+func TestReportLayoutLongSecondCellDoesNotWidenPair(t *testing.T) {
+	rows := []reportRow{
+		{Indent: 2, Label: "CPU", Values: []string{"0 mCPU avg", "1 mCPU peak"}},
+		{Indent: 2, Label: "Memory RSS", Values: []string{"1 MiB", "2 MiB peak"}},
+	}
+	view := reportView{Resources: rows}
+	before := measureReportLayout(view)
+	rows[1].Values[1] = strings.Repeat("9", 80) + " MiB peak"
+	after := measureReportLayout(view)
+	if after != before || after.PairWidth != len("0 mCPU avg") {
+		t.Fatalf("long final cell changed layout: before=%+v, after=%+v", before, after)
+	}
+	var output strings.Builder
+	for _, row := range rows {
+		line := after.Render(row)
+		if !strings.HasSuffix(line, row.Values[1]) {
+			t.Fatalf("final cell was truncated or padded: %q", line)
+		}
+		output.WriteString(line + "\n")
+	}
+	assertReportValueColumns(t, output.String(), 22, 34)
+}
+
 func TestReportLayoutRender(t *testing.T) {
 	layout := reportLayout{ValueColumn: 22, PairWidth: 14}
 	for _, tc := range []struct {

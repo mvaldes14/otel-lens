@@ -1,26 +1,75 @@
 package otellens
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-type failingMetricsTransport struct{}
+type failingMetricsTransport struct{ err error }
 
-func (failingMetricsTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("transport detail containing private-secret")
+func (transport failingMetricsTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, transport.err
 }
 
 func TestScrapeRedactsTransportErrors(t *testing.T) {
-	client := &http.Client{Transport: failingMetricsTransport{}}
-	_, err := scrape(client, "http://private-user:private-password@private-host/metrics?token=private-token")
-	if err == nil || err.Error() != "metrics endpoint request failed" {
-		t.Fatalf("transport error was not redacted: %v", err)
+	const endpoint = "http://private-user:private-password@private-host/metrics?token=private-token"
+	const sensitive = "private-secret\nbody: private-body\x1b[31m " + endpoint
+	dialError := func(err error) error {
+		return &net.OpError{
+			Op: "dial", Net: "tcp", Source: &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 12345},
+			Addr: &net.TCPAddr{IP: net.ParseIP("192.0.2.2"), Port: 8888},
+			Err:  &os.SyscallError{Syscall: "connect", Err: err},
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		err   error
+		cause string
+	}{
+		{"unknown", errors.New(sensitive), ""},
+		{"untyped_cause_words", errors.New("timeout: connection refused: DNS lookup failed " + sensitive), ""},
+		{"deadline", context.DeadlineExceeded, "timeout"},
+		{"network_timeout", dialError(syscall.ETIMEDOUT), "timeout"},
+		{"canceled", context.Canceled, "request canceled"},
+		{"dns", &net.DNSError{Err: sensitive, Name: "private-host", Server: "192.0.2.3", IsNotFound: true}, "DNS lookup failed"},
+		{"dns_timeout", &net.DNSError{Err: sensitive, Name: "private-host", IsTimeout: true}, "timeout"},
+		{"refused", dialError(syscall.ECONNREFUSED), "connection refused"},
+		{"reset", dialError(syscall.ECONNRESET), "connection reset"},
+		{"network_unreachable", dialError(syscall.ENETUNREACH), "network unreachable"},
+		{"host_unreachable", dialError(syscall.EHOSTUNREACH), "network unreachable"},
+		{"tls_certificate", &tls.CertificateVerificationError{Err: errors.New(sensitive)}, "TLS certificate verification failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, wrapped := range []bool{false, true} {
+				transportError := tc.err
+				if wrapped {
+					transportError = fmt.Errorf("%s: %w", sensitive, &url.Error{Op: sensitive, URL: endpoint, Err: tc.err})
+				}
+				client := &http.Client{Transport: failingMetricsTransport{err: transportError}}
+				_, err := scrape(client, endpoint)
+				want := "metrics endpoint request failed"
+				if tc.cause != "" {
+					want += ": " + tc.cause
+				}
+				if err == nil || err.Error() != want {
+					t.Fatalf("wrapped=%t: got %v, want %q", wrapped, err, want)
+				}
+				if errors.Unwrap(err) != nil {
+					t.Fatal("sensitive transport error chain was retained")
+				}
+			}
+		})
 	}
 }
 

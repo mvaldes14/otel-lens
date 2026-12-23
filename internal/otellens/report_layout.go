@@ -13,7 +13,8 @@ const (
 )
 
 // reportRow contains unpadded text. Only layout rendering adds column spacing.
-// A missing value has no cell; an observed zero is a formatted value.
+// Values has at most two cells; a missing value has no cell, while an observed
+// zero is a formatted value.
 type reportRow struct {
 	Indent int
 	Label  string
@@ -31,7 +32,8 @@ func measureReportLayout(view reportView) reportLayout {
 	layout := reportLayout{ValueColumn: reportComponentIndent + 16 + reportColumnGap}
 	observe := func(row reportRow) {
 		layout.ValueColumn = max(layout.ValueColumn, row.Indent+utf8.RuneCountInString(row.Label)+reportColumnGap)
-		// Only paired rows need a second column. Detail prose must not widen it.
+		// Only the first cell of a pair needs padding. The final cell has no
+		// following column to align, so its width (or detail prose) must not widen it.
 		if len(row.Values) > 1 {
 			layout.PairWidth = max(layout.PairWidth, utf8.RuneCountInString(row.Values[0]))
 		}
