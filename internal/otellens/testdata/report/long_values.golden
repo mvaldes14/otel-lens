@@ -3,8 +3,8 @@ No issues observed · 1 queue · 78% peak occupancy
 
 RESOURCES
   CPU                 123,456,789 mCPU avg             234,567,891 mCPU peak
-  Memory RSS          12,345 GiB                       23,456 GiB peak
-  Heap used           1,234 GiB
+  Memory RSS          12,641,280 MiB                   24,018,944 MiB peak
+  Heap used           1,263,616 MiB
   Uptime              1d 20h 51m
 
 LOGS
