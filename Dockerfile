@@ -3,6 +3,7 @@ FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d9
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY main.go scrape.go metrics.go evaluate.go report.go ./
+COPY templates/ ./templates/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/otel-lens .
 
 # Distroless static includes system CA roots for future HTTPS scrapes.

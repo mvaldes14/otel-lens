@@ -162,7 +162,7 @@ func TestProcessorSignalsAndFanoutStaySeparate(t *testing.T) {
 	e1 := seriesKey{name: "exporter_sent_spans", component: "one", signal: "traces", labels: "exporter=one"}
 	e2 := seriesKey{name: "exporter_sent_spans", component: "two", signal: "traces", labels: "exporter=two"}
 	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{pLogs: 1, pMetrics: 2, e1: 10, e2: 20}), sampleAt(3, map[seriesKey]float64{pLogs: 5, pMetrics: 8, e1: 14, e2: 28})})
-	if len(rowsForRole(r.components, "processor")) != 1 {
+	if len(measurementsForRole(r.components, "processor")) != 1 {
 		t.Fatalf("processor signals did not share row: %+v", r.components)
 	}
 	var processor measurement
@@ -174,7 +174,7 @@ func TestProcessorSignalsAndFanoutStaySeparate(t *testing.T) {
 	if processor.rates["logs"] != 2 || processor.rates["metrics"] != 3 {
 		t.Fatalf("processor rates=%v", processor.rates)
 	}
-	if len(rowsForRole(r.components, "exporter")) != 2 {
+	if len(measurementsForRole(r.components, "exporter")) != 2 {
 		t.Fatalf("exporters combined: %+v", r.components)
 	}
 }
@@ -182,14 +182,14 @@ func TestExporterSignalsShareRowOnlyWhenUnambiguous(t *testing.T) {
 	logs := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp"}
 	metrics := seriesKey{name: "exporter_sent_metric_points", component: "exp", signal: "metrics", labels: "exporter=exp"}
 	combined := analyze([]sample{sampleAt(1, map[seriesKey]float64{logs: 0, metrics: 0}), sampleAt(2, map[seriesKey]float64{logs: 1, metrics: 2})})
-	rows := rowsForRole(combined.components, "exporter")
+	rows := measurementsForRole(combined.components, "exporter")
 	if len(rows) != 1 || rows[0].rates["logs"] != 1 || rows[0].rates["metrics"] != 2 {
 		t.Fatalf("expected one row with both signals: %+v", rows)
 	}
 	a := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp,stream=a"}
 	b := seriesKey{name: "exporter_sent_log_records", component: "exp", signal: "logs", labels: "exporter=exp,stream=b"}
 	ambiguous := analyze([]sample{sampleAt(1, map[seriesKey]float64{a: 0, b: 0}), sampleAt(2, map[seriesKey]float64{a: 1, b: 1})})
-	if len(rowsForRole(ambiguous.components, "exporter")) != 2 {
+	if len(measurementsForRole(ambiguous.components, "exporter")) != 2 {
 		t.Fatalf("ambiguous series collapsed: %+v", ambiguous.components)
 	}
 }
@@ -353,7 +353,7 @@ func TestQueueIsNotJoinedToThroughputWithDifferentSeriesIdentity(t *testing.T) {
 		sampleAt(2, map[seriesKey]float64{sent: 20, {name: "exporter_queue_size", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}: 3, {name: "exporter_queue_capacity", component: "exp", signal: "logs", labels: "exporter=exp,queue=a"}: 10}),
 	}
 	r := analyze(queue)
-	rows := rowsForRole(r.components, "exporter")
+	rows := measurementsForRole(r.components, "exporter")
 	if len(rows) != 2 {
 		t.Fatalf("different queue and throughput identities were joined: %+v", rows)
 	}
@@ -439,7 +439,7 @@ func TestLastMissingResourceIsNotReportedAsCurrent(t *testing.T) {
 func TestSingleSampleReportsInsufficientEvidence(t *testing.T) {
 	counter := seriesKey{name: "receiver_accepted_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	out := report(analyze([]sample{sampleAt(1, map[seriesKey]float64{counter: 0})}))
-	if strings.Contains(out, "Insufficient collection intervals") || strings.Contains(out, "No issues detected") {
+	if !strings.Contains(out, "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.") || strings.Contains(out, "No issues detected") {
 		t.Fatalf("single sample was overstated:\n%s", out)
 	}
 }
@@ -458,7 +458,7 @@ func TestInsufficientEvidenceAfterFailureGapKeepsLatestResources(t *testing.T) {
 		t.Fatal("failed scrape gap bridged for diagnosis")
 	}
 	out := report(r)
-	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
+	for _, want := range []string{"Scrapes: 2/3 successful (1 failed)", "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.", "Memory    120 MiB", "Heap      60 MiB", "Uptime    2h 0m"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in report:\n%s", want, out)
 		}
@@ -512,11 +512,10 @@ func TestPositiveFailureCounterIncreaseIsActionable(t *testing.T) {
 	}
 }
 
-func TestRateCellPreservesZeroSmallPositiveAndUnavailable(t *testing.T) {
-	m := measurement{rates: map[string]float64{"zero": 0, "small": 0.04, "boundary": 0.1}, available: map[string]bool{"zero": true, "small": true, "boundary": true}}
-	for signal, want := range map[string]string{"zero": "0.0", "small": "<0.1", "boundary": "0.1", "missing": "-"} {
-		if got := rateCell(m, signal); got != want {
-			t.Errorf("%s: got %q want %q", signal, got, want)
+func TestRateTextPreservesZeroAndSmallPositive(t *testing.T) {
+	for value, want := range map[float64]string{0: "0.0", 0.04: "<0.1", 0.1: "0.1"} {
+		if got := rateText(value); got != want {
+			t.Errorf("%v: got %q want %q", value, got, want)
 		}
 	}
 }
@@ -533,6 +532,16 @@ func TestReportAlwaysShowsMeasurementsAndIsStable(t *testing.T) {
 		t.Fatal("report is not deterministic")
 	}
 }
+func measurementsForRole(all []measurement, role string) []measurement {
+	var rows []measurement
+	for _, m := range all {
+		if m.role == role {
+			rows = append(rows, m)
+		}
+	}
+	return rows
+}
+
 func TestAnalyzeCounterResetStillFindsLaterIncrease(t *testing.T) {
 	k := seriesKey{name: "receiver_refused_log_records", component: "otlp", signal: "logs", labels: "receiver=otlp"}
 	r := analyze([]sample{sampleAt(1, map[seriesKey]float64{k: 8}), sampleAt(3, map[seriesKey]float64{k: 2}), sampleAt(5, map[seriesKey]float64{k: 5})})

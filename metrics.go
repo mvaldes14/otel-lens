@@ -60,7 +60,7 @@ type measurement struct {
 	hasQueue, hasQueuePeak, hasQueueGrowth, queueObserved   bool
 	throughputObserved                                      bool
 }
-type issue struct{ severity, component, signal, text, value string }
+type issue struct{ severity, component, signal, kind, text, value string }
 type result struct {
 	attempted, samples                             int
 	hasValidInterval, hasDiagnosticEvidence        bool

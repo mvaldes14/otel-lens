@@ -1,0 +1,21 @@
+{{.Header}}
+{{if .Scrapes}}
+{{.Scrapes}}
+{{end}}{{if .Error}}
+ERROR: {{.Error}}
+{{end}}{{if .Issues}}
+
+ISSUES
+{{range .Issues}}  {{.Severity}} {{.Component}} {{.Text}} {{.Value}}
+{{end}}{{end}}{{range .Signals}}
+
+{{.Name}}
+{{range .Groups}}  {{.Name}}
+{{range .Components}}    {{printf "%-30s %s" .Name .Value}}
+{{if .Queue}}      {{if .QueueSeverity}}{{.QueueSeverity}} {{end}}{{.Queue}}
+{{end}}{{range .Failures}}      {{if .Severity}}{{.Severity}} {{end}}{{.Label}} {{.Rate}}/s · {{.Total}} total
+{{end}}{{end}}{{end}}{{end}}{{if .Resources}}
+
+RESOURCES
+{{range .Resources}}  {{.}}
+{{end}}{{end}}

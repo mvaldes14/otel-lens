@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  BIN: .build/otel-lens
+  BIN: .build/otellens
 
 tasks:
   default:

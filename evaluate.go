@@ -10,7 +10,6 @@ import (
 
 type viewKey struct{ role, component, signal, labels string }
 type intervalValue struct{ delta, seconds float64 }
-type counterKey struct{ name, component, signal, labels string }
 type findingKey struct{ component, signal, kind string }
 type queueState struct {
 	component, signal                       string
@@ -25,7 +24,6 @@ func analyze(samples []sample) result {
 	previous := map[seriesKey]float64(nil)
 	previousAt := time.Time{}
 	series := map[seriesKey]intervalValue{}
-	counterDeltas := map[counterKey]float64{}
 	queues := map[seriesKey]*queueState{}
 	views := map[viewKey]*measurement{}
 	first, last := time.Time{}, time.Time{}
@@ -37,6 +35,7 @@ func analyze(samples []sample) result {
 				m.queue = 0
 				m.queueSize = 0
 				m.queueCapacity = 0
+				clear(m.queueSignals)
 				m.hasQueueGrowth = false
 				m.queueGrowth = 0
 			}
@@ -71,9 +70,6 @@ func analyze(samples []sample) result {
 					stat.delta += value - old
 					stat.seconds += elapsed
 					series[k] = stat
-					if isFailureMetric(k.name) {
-						counterDeltas[counterKey{k.name, k.component, k.signal, k.labels}] += value - old
-					}
 				}
 			}
 		}
@@ -189,7 +185,8 @@ func analyze(samples []sample) result {
 	if !first.IsZero() {
 		r.elapsed = last.Sub(first).Seconds()
 	}
-	// Rates average only valid adjacent intervals for each full series identity.
+	// Rates and failure findings share accumulated deltas by full series identity.
+	largest := map[findingKey]float64{}
 	for k, stat := range series {
 		if stat.seconds <= 0 {
 			continue
@@ -206,6 +203,10 @@ func analyze(samples []sample) result {
 			}
 			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
 			m.failures[counterViewKey(signal, kind)] = failureMeasurement{rate: stat.delta / stat.seconds, total: stat.delta}
+			id := findingKey{k.component, signal, kind}
+			if stat.delta > largest[id] {
+				largest[id] = stat.delta
+			}
 			r.hasDiagnosticEvidence = true
 			switch {
 			case def.role == "receiver" && kind == "refused":
@@ -244,31 +245,11 @@ func analyze(samples []sample) result {
 		}
 	}
 	processResources(&r, samples, series)
-	// Counter findings show largest independent series delta, never a sum across series.
-	largest := map[findingKey]float64{}
-	for key, delta := range counterDeltas {
-		if delta <= 0 {
-			continue
-		}
-		kind := ""
-		switch {
-		case strings.Contains(key.name, "refused_"):
-			kind = "refused"
-		case strings.Contains(key.name, "send_failed_"):
-			kind = "send failures"
-		case strings.Contains(key.name, "enqueue_failed_"):
-			kind = "enqueue failures"
-		}
-		if kind == "" {
-			continue
-		}
-		id := findingKey{key.component, key.signal, kind}
-		if delta > largest[id] {
-			largest[id] = delta
-		}
-	}
+	// Counter findings report the largest independent series delta, never a sum across series.
 	for key, delta := range largest {
-		r.issues = append(r.issues, issue{"WARN", key.component, key.signal, key.kind, fmt.Sprintf("%.0f", delta)})
+		if delta > 0 {
+			r.issues = append(r.issues, issue{severity: "WARN", component: key.component, signal: key.signal, kind: key.kind, text: issueName(key.kind), value: fmt.Sprintf("%.0f", delta)})
+		}
 	}
 	// Preserve highest sustained severity even after a queue later recovers.
 	queueFindings := map[findingKey]issue{}
@@ -292,7 +273,7 @@ func analyze(samples []sample) result {
 		if severity == "CRITICAL" {
 			threshold = ">95% sustained"
 		}
-		queueFindings[id] = issue{severity, q.component, q.signal, "queue " + threshold, fmt.Sprintf("peak %.0f%%", peak)}
+		queueFindings[id] = issue{severity: severity, component: q.component, signal: q.signal, kind: "queue", text: "queue " + threshold, value: fmt.Sprintf("peak %.0f%%", peak)}
 		queuePeaks[id] = peak
 	}
 	for _, v := range queueFindings {
@@ -441,6 +422,18 @@ func getView(views map[viewKey]*measurement, k viewKey) *measurement {
 }
 func isThroughputMetric(name, role string) bool {
 	return role == "receiver" && strings.HasPrefix(name, "receiver_accepted_") || role == "processor" && name == "processor_incoming_items" || role == "exporter" && strings.HasPrefix(name, "exporter_sent_")
+}
+func issueName(kind string) string {
+	switch kind {
+	case "refused":
+		return "refused"
+	case "send":
+		return "send failures"
+	case "enqueue":
+		return "enqueue failures"
+	default:
+		return kind
+	}
 }
 func failureKind(name string) string {
 	switch {
