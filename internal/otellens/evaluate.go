@@ -1,17 +1,20 @@
-package main
+package otellens
 
 import (
-	"fmt"
 	"math"
 	"sort"
 	"strings"
 	"time"
 )
 
+const (
+	queueWarningThreshold  = 80.0
+	queueCriticalThreshold = 95.0
+)
+
 type viewKey struct{ role, component, signal, labels string }
 type intervalValue struct{ delta, seconds float64 }
-type counterKey struct{ name, component, signal, labels string }
-type findingKey struct{ component, signal, kind string }
+type findingKey struct{ component, signal, kind, identity string }
 type queueState struct {
 	component, signal                       string
 	warningConsecutive, criticalConsecutive int
@@ -25,7 +28,6 @@ func analyze(samples []sample) result {
 	previous := map[seriesKey]float64(nil)
 	previousAt := time.Time{}
 	series := map[seriesKey]intervalValue{}
-	counterDeltas := map[counterKey]float64{}
 	queues := map[seriesKey]*queueState{}
 	views := map[viewKey]*measurement{}
 	first, last := time.Time{}, time.Time{}
@@ -37,6 +39,7 @@ func analyze(samples []sample) result {
 				m.queue = 0
 				m.queueSize = 0
 				m.queueCapacity = 0
+				clear(m.queueSignals)
 				m.hasQueueGrowth = false
 				m.queueGrowth = 0
 			}
@@ -71,9 +74,6 @@ func analyze(samples []sample) result {
 					stat.delta += value - old
 					stat.seconds += elapsed
 					series[k] = stat
-					if isFailureMetric(k.name) {
-						counterDeltas[counterKey{k.name, k.component, k.signal, k.labels}] += value - old
-					}
 				}
 			}
 		}
@@ -141,12 +141,12 @@ func analyze(samples []sample) result {
 				q.peak = pct
 				q.hasPeak = true
 			}
-			if pct > 80 {
+			if pct > queueWarningThreshold {
 				q.warningConsecutive++
 			} else {
 				q.warningConsecutive = 0
 			}
-			if pct > 95 {
+			if pct > queueCriticalThreshold {
 				q.criticalConsecutive++
 			} else {
 				q.criticalConsecutive = 0
@@ -189,7 +189,8 @@ func analyze(samples []sample) result {
 	if !first.IsZero() {
 		r.elapsed = last.Sub(first).Seconds()
 	}
-	// Rates average only valid adjacent intervals for each full series identity.
+	// Rates and failure findings share accumulated deltas by full series identity.
+	largest := map[findingKey]float64{}
 	for k, stat := range series {
 		if stat.seconds <= 0 {
 			continue
@@ -206,6 +207,10 @@ func analyze(samples []sample) result {
 			}
 			m := getView(views, viewKey{role: def.role, component: k.component, signal: rowSignal, labels: k.labels})
 			m.failures[counterViewKey(signal, kind)] = failureMeasurement{rate: stat.delta / stat.seconds, total: stat.delta}
+			id := findingKey{k.component, signal, kind, k.labels}
+			if stat.delta > largest[id] {
+				largest[id] = stat.delta
+			}
 			r.hasDiagnosticEvidence = true
 			switch {
 			case def.role == "receiver" && kind == "refused":
@@ -244,59 +249,21 @@ func analyze(samples []sample) result {
 		}
 	}
 	processResources(&r, samples, series)
-	// Counter findings show largest independent series delta, never a sum across series.
-	largest := map[findingKey]float64{}
-	for key, delta := range counterDeltas {
-		if delta <= 0 {
-			continue
-		}
-		kind := ""
-		switch {
-		case strings.Contains(key.name, "refused_"):
-			kind = "refused"
-		case strings.Contains(key.name, "send_failed_"):
-			kind = "send failures"
-		case strings.Contains(key.name, "enqueue_failed_"):
-			kind = "enqueue failures"
-		}
-		if kind == "" {
-			continue
-		}
-		id := findingKey{key.component, key.signal, kind}
-		if delta > largest[id] {
-			largest[id] = delta
-		}
-	}
+	// Counter findings report the largest independent series delta, never a sum across series.
 	for key, delta := range largest {
-		r.issues = append(r.issues, issue{"WARN", key.component, key.signal, key.kind, fmt.Sprintf("%.0f", delta)})
+		if delta > 0 {
+			r.issues = append(r.issues, issue{severity: "WARN", component: key.component, signal: key.signal, identity: key.identity, kind: key.kind, value: delta})
+		}
 	}
-	// Preserve highest sustained severity even after a queue later recovers.
-	queueFindings := map[findingKey]issue{}
-	queuePeaks := map[findingKey]float64{}
-	for _, q := range queues {
+	// Queue state is keyed by full series identity, so recovered and concurrent queues retain separate findings.
+	for id, q := range queues {
 		if q.highest == "" {
 			continue
 		}
-		id := findingKey{q.component, q.signal, "queue"}
-		old, ok := queueFindings[id]
-		severity, peak := q.highest, q.peak
-		if ok {
-			if severityRank(old.severity) > severityRank(severity) {
-				severity = old.severity
-			}
-			if queuePeaks[id] > peak {
-				peak = queuePeaks[id]
-			}
-		}
-		threshold := ">80% sustained"
-		if severity == "CRITICAL" {
-			threshold = ">95% sustained"
-		}
-		queueFindings[id] = issue{severity, q.component, q.signal, "queue " + threshold, fmt.Sprintf("peak %.0f%%", peak)}
-		queuePeaks[id] = peak
-	}
-	for _, v := range queueFindings {
-		r.issues = append(r.issues, v)
+		r.issues = append(r.issues, issue{
+			severity: q.highest, component: id.component, signal: id.signal,
+			identity: id.labels, kind: "queue", value: q.peak,
+		})
 	}
 	for _, m := range views {
 		r.components = append(r.components, *m)
@@ -307,7 +274,7 @@ func analyze(samples []sample) result {
 		if m.role != "exporter" {
 			continue
 		}
-		key := findingKey{m.component, m.signal, ""}
+		key := findingKey{m.component, m.signal, "", m.identity}
 		if m.queueObserved {
 			queueRows[key] = append(queueRows[key], i)
 		}
@@ -354,8 +321,11 @@ func analyze(samples []sample) result {
 		if a.component != b.component {
 			return a.component < b.component
 		}
-		if a.text != b.text {
-			return a.text < b.text
+		if a.kind != b.kind {
+			return a.kind < b.kind
+		}
+		if a.identity != b.identity {
+			return a.identity < b.identity
 		}
 		return a.signal < b.signal
 	})
@@ -377,7 +347,7 @@ func collapseExporterRows(rows []measurement) []measurement {
 		valid := true
 		for _, i := range indices {
 			m := rows[i]
-			if !m.throughputObserved {
+			if !m.throughputObserved || m.identity != rows[indices[0]].identity {
 				valid = false
 				break
 			}
@@ -413,7 +383,6 @@ func collapseExporterRows(rows []measurement) []measurement {
 			remove[i] = true
 		}
 		base.signal = ""
-		base.identity = ""
 		rows[indices[0]] = base
 	}
 	if len(remove) == 0 {

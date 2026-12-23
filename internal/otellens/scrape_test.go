@@ -1,4 +1,4 @@
-package main
+package otellens
 
 import (
 	"net/http"
@@ -70,7 +70,7 @@ otelcol_receiver_accepted_log_records_total{receiver="otlp"} 1
 	}
 }
 func TestScrapeExistingCollectorCapture(t *testing.T) {
-	body, err := os.ReadFile("testdata/runtime/snapshots/contrib-0.166.0/healthy-1.prom")
+	body, err := os.ReadFile("../../testdata/runtime/snapshots/contrib-0.166.0/healthy-1.prom")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestScrapeExistingCollectorCapture(t *testing.T) {
 	}
 }
 func TestScrapeProcessorSignalLabels(t *testing.T) {
-	body, err := os.ReadFile("testdata/runtime/processor-items/contrib-0.166.0-helper/1.prom")
+	body, err := os.ReadFile("../../testdata/runtime/processor-items/contrib-0.166.0-helper/1.prom")
 	if err != nil {
 		t.Fatal(err)
 	}

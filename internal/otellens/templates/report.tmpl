@@ -1,0 +1,111 @@
+{{- define "report" -}}
+{{template "header" .}}
+{{- template "resources" .}}
+{{- range .Signals -}}
+  {{template "signal" .}}
+{{- end}}
+{{- end}}
+
+{{- define "header" -}}
+{{printf "OTEL LENS                         %s · %s samples\n" (duration .ElapsedSeconds) (count .Samples)}}
+  {{- if gt .Scrapes.Attempted 0 -}}
+    {{printf "Scrapes: %s/%s successful (%s failed)\n" (count .Scrapes.Successful) (count .Scrapes.Attempted) (count .Scrapes.Failed)}}
+  {{- end}}
+  {{- if .InsufficientIntervals -}}
+    {{printf "ERROR: Insufficient collection intervals: need two consecutive valid scrapes.\n"}}
+  {{- end}}
+{{- end}}
+
+{{- define "resources" -}}
+  {{- with .Resources -}}
+    {{- if .HasAny -}}
+      {{printf "\nRESOURCES\n"}}
+      {{- template "cpu" .}}
+      {{- template "memory" .}}
+      {{- template "heap" .}}
+      {{- template "uptime" .}}
+    {{- end}}
+  {{- end}}
+{{- end}}
+
+{{- define "cpu" -}}
+  {{- if .HasCPU -}}
+    {{printf "  CPU\t%s avg\t%s peak\n" (milli .CPUAvg) (milli .CPUPeak)}}
+  {{- end}}
+{{- end}}
+
+{{- define "memory" -}}
+  {{- if .HasRSS -}}
+    {{printf "  Memory\t%s" (bytes .RSS)}}{{if .HasRSSPeak}}{{printf "\t%s peak" (bytes .RSSPeak)}}{{end}}{{printf "\n"}}
+  {{- else if .HasRSSPeak -}}
+    {{printf "  Memory\t%s peak\n" (bytes .RSSPeak)}}
+  {{- end}}
+{{- end}}
+
+{{- define "heap" -}}
+  {{- if .HasHeap -}}
+    {{printf "  Heap\t%s\n" (bytes .Heap)}}
+  {{- end}}
+{{- end}}
+
+{{- define "uptime" -}}
+  {{- if .HasUptime -}}
+    {{printf "  Uptime\t%s\n" (uptime .Uptime)}}
+  {{- end}}
+{{- end}}
+
+{{- define "signal" -}}
+{{printf "\n%-*s  %s\n" (heading .ColumnWidth) .Name .Unit}}
+  {{- range .Groups -}}
+    {{template "group" .}}
+  {{- end}}
+{{- end}}
+
+{{- define "group" -}}
+{{printf "  %s\n" .Name}}
+  {{- range .Components -}}
+    {{template "component" .}}
+  {{- end}}
+{{- end}}
+
+{{- define "component" -}}
+  {{- if .HasRate -}}
+    {{printf "    %-*s  %s\n" (column .ColumnWidth) .Name (rate .Rate)}}
+  {{- else -}}
+    {{printf "    %s\n" .Name}}
+  {{- end}}
+  {{- if .Queue -}}
+    {{template "queue" .Queue}}
+  {{- end}}
+  {{- range .Failures -}}
+    {{template "failure" .}}
+  {{- end}}
+{{- end}}
+
+{{- define "queue" -}}
+  {{- if .Current -}}
+    {{printf "      "}}
+    {{- if .Severity}}{{printf "%s " .Severity}}{{- end}}
+    {{- printf "Queue %s/%s · %s" (number .Size) (number .Capacity) (percent .Utilization)}}
+    {{- if .HasPeak}}{{printf " · peak %s" (percent .Peak)}}{{- end}}
+    {{- if .Severity -}}
+      {{- if .Ongoing}}{{printf " · pressure ongoing"}}{{- else}}{{printf " · pressure recovered"}}{{- end}}
+    {{- end}}
+    {{- printf "\n"}}
+    {{- if .HasGrowth -}}
+      {{printf "        Growth %s/s\n" (growth .Growth)}}
+    {{- end}}
+  {{- else if .Severity -}}
+    {{printf "      %s Queue pressure · peak %s (latest observation unavailable)\n" .Severity (percent .Peak)}}
+  {{- end}}
+{{- end}}
+
+{{- define "failure" -}}
+  {{printf "      "}}
+  {{- if .Severity}}{{printf "%s " .Severity}}{{- end}}
+  {{- if eq .Kind "refused"}}{{printf "Refused"}}
+  {{- else if eq .Kind "send"}}{{printf "Send failures"}}
+  {{- else}}{{printf "Enqueue failures"}}
+  {{- end}}
+  {{- printf " %s/s · %s total\n" (rate .Rate) (number .Total)}}
+{{- end}}
